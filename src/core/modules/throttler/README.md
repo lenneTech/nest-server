@@ -68,6 +68,14 @@ Caddy, nginx or an ingress without `trustProxy`, every request arrives from the 
 bucket** — the boot warns about exactly that. Trusting more hops than exist lets a client pick a fresh bucket per
 request. IPv6 addresses are counted by their /64 (`ipv6SubnetPrefix`).
 
+## Reading the headers from another origin
+
+A browser hides every response header but a short safe list from a script on another origin. With `throttler`
+configured, `buildCorsConfig()` lists `Retry-After` and `X-RateLimit-Limit` / `-Remaining` / `-Reset` (with `-<name>`
+for a throttler other than `default`) in `Access-Control-Expose-Headers` (12.12.1), so an app on its own host can show
+how long to wait. REST takes it from the project's `enableCors(buildCorsConfig(…))` in `main.ts`, GraphQL from
+`CoreModule`. A project that builds its CORS options itself adds them there; `setHeaders: false` sends and exposes none.
+
 ## Order with the role guards
 
 The rate limit guard is registered as the **first** global guard, so an over-limit client is refused before

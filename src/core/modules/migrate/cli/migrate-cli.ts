@@ -68,6 +68,10 @@ const FRAMEWORK_PACKAGE = '@lenne.tech/nest-server';
  * `index.ts` of a source run. A CommonJS project keeps the directory, so its migrations stay as they
  * were — a loader that maps no `.js` to `.ts` under `require()` (ts-node) keeps working there.
  *
+ * The path always names the SOURCE core (`<project>/src/core`), also when this CLI runs compiled: `bin/migrate.js`
+ * prefers a build in `dist/`, and its location (`dist/src/core`) put `'../dist/src/core/index.js'` into every migration
+ * created while a build was present (`sourceCoreRoot()`).
+ *
  * @param migrationsDir - Directory the migration is written to, absolute or relative to `cwd`
  * @param cwd - Project directory the package is resolved from
  * @param coreRoot - Root of the core this CLI belongs to
@@ -87,9 +91,35 @@ export function vendoredFrameworkSpecifier(
     return undefined;
   }
   const absoluteMigrationsDir = path.resolve(cwd, migrationsDir);
-  const relativePath = path.relative(absoluteMigrationsDir, coreRoot).split(path.sep).join('/');
+  const relativePath = path.relative(absoluteMigrationsDir, sourceCoreRoot(coreRoot)).split(path.sep).join('/');
   const directory = relativePath.startsWith('.') ? relativePath : `./${relativePath}`;
   return isEsModuleScope(absoluteMigrationsDir) ? `${directory}/index.js` : directory;
+}
+
+/**
+ * The source core a compiled core was built from: `<project>/dist/src/core` → `<project>/src/core` (the layout
+ * `lt fullstack convert-mode` builds), `<project>/dist/core` → `<project>/src/core` (a build with `rootDir: 'src'`).
+ * A migration lives next to the sources, imports the source core, and is compiled together with it, so the relative
+ * path also holds in the build. Without a source core with an `index.ts` beside the build (a deployed image), the core
+ * this CLI runs from is the answer.
+ */
+function sourceCoreRoot(coreRoot: string): string {
+  if (fs.existsSync(path.join(coreRoot, 'index.ts'))) {
+    return coreRoot;
+  }
+  const segments = coreRoot.split(path.sep);
+  for (let index = segments.length - 1; index >= 0; index--) {
+    if (segments[index] !== 'dist') {
+      continue;
+    }
+    for (const replacement of [[], ['src']]) {
+      const candidate = [...segments.slice(0, index), ...replacement, ...segments.slice(index + 1)].join(path.sep);
+      if (candidate && fs.existsSync(path.join(candidate, 'index.ts'))) {
+        return candidate;
+      }
+    }
+  }
+  return coreRoot;
 }
 
 /**

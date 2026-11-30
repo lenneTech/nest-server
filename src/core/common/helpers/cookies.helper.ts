@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 
 import type { ICookiesConfig, ICorsConfig, IServerOptions } from '../interfaces/server-options.interface.js';
+import { throttlerResponseHeaders } from '../../modules/throttler/core-throttler.constants.js';
 
 /**
  * Module-scoped cache of `process.env.NODE_ENV === 'production'`.
@@ -561,6 +562,10 @@ export function resolveServerUrls(input: {
  * `appUrl`/`baseUrl` are resolved via {@link resolveServerUrls}, the same function BetterAuth
  * uses, so all three CORS layers (GraphQL, REST, BetterAuth `trustedOrigins`) agree.
  *
+ * With `throttler` configured (12.12.0+) the config also carries `exposedHeaders`: `Retry-After` and `X-RateLimit-*`
+ * (`throttlerResponseHeaders()`). A browser hides response headers outside a short safe list from a script on another
+ * origin, so an app on its own host saw the 429 but not how long to wait.
+ *
  * Used by both:
  * - `CoreModule.buildCorsConfig()` for GraphQL (Apollo) CORS
  * - `main.ts` reference implementation for REST (Express) CORS
@@ -589,9 +594,14 @@ export function buildCorsConfig(options: Partial<IServerOptions>): Record<string
 
   const corsObj = typeof options?.cors === 'object' ? options.cors : {};
 
+  // Response headers a script on the app's origin must be able to read (the rate limit's wait time)
+  const exposed = throttlerResponseHeaders(options?.throttler);
+  const withExposedHeaders = (cors: Record<string, unknown>): Record<string, unknown> =>
+    exposed.length ? { ...cors, exposedHeaders: exposed } : cors;
+
   // allowAll → mirror request origin (explicit opt-in for dev/test)
   if (corsObj.allowAll) {
-    return { credentials: true, origin: true };
+    return withExposedHeaders({ credentials: true, origin: true });
   }
 
   // Build origin list from the shared URL resolution (appUrl auto-derived from baseUrl,
@@ -618,7 +628,7 @@ export function buildCorsConfig(options: Partial<IServerOptions>): Record<string
   const uniqueOrigins = [...new Set(origins)];
 
   if (uniqueOrigins.length > 0) {
-    return { credentials: true, origin: uniqueOrigins };
+    return withExposedHeaders({ credentials: true, origin: uniqueOrigins });
   }
 
   // No origins resolvable → return empty (secure default — no open CORS with credentials)
