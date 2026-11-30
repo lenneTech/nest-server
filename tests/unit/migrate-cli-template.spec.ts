@@ -148,6 +148,32 @@ describe('migrate create — framework import in vendor-mode projects', () => {
       expect(vendoredFrameworkSpecifier('migrations', root, coreRoot)).toBe('../src/core');
     });
 
+    /**
+     * @regression   12.12.0 (found in a vendor-mode project) — `bin/migrate.js` prefers the compiled CLI in `dist/`,
+     *   and the specifier was computed from the CLI's own location, so every migration created while a build was
+     *   present imported `'../dist/src/core/index.js'`: the build output instead of the sources it is compiled with.
+     * @seen-failing Compute the path from `coreRoot` instead of `sourceCoreRoot(coreRoot)` in
+     *   `vendoredFrameworkSpecifier()` in src/core/modules/migrate/cli/migrate-cli.ts — registered as mutation
+     *   `migrate-create-imports-build-output` in tests/regression-mutations.json.
+     */
+    it('names the source core when the CLI runs from a build in dist/', () => {
+      const { root } = esmVendorProject();
+      for (const build of [join(root, 'dist', 'src', 'core'), join(root, 'dist', 'core')]) {
+        mkdirSync(build, { recursive: true });
+        writeFileSync(join(build, 'index.js'), 'export {};\n');
+        expect(vendoredFrameworkSpecifier('migrations', root, build)).toBe('../src/core/index.js');
+      }
+    });
+
+    it('keeps the core it runs from when no source core is beside the build (a deployed image)', () => {
+      const root = tempProject();
+      writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'api', type: 'module' }));
+      const build = join(root, 'dist', 'src', 'core');
+      mkdirSync(build, { recursive: true });
+      writeFileSync(join(build, 'index.js'), 'export {};\n');
+      expect(vendoredFrameworkSpecifier('migrations', root, build)).toBe('../dist/src/core/index.js');
+    });
+
     it('writes a SQL migration Node loads as an ES module', async () => {
       const { coreRoot, root } = esmVendorProject();
       writeFileSync(join(coreRoot, 'index.js'), "export const runSqlMigration = async () => console.log('RAN');\n");

@@ -532,7 +532,9 @@ directory to the vendored core (e.g. `'../src/core'`). It does so only when the 
 project and the core it runs from has its own `index`; in npm mode the template is written unchanged. In an ES module
 project (`"type": "module"` in the package scope of the migrations directory) the path names the entry file,
 `'../src/core/index.js'`, because ESM resolves no directory (12.12.0; before, `migrate up` stopped with
-`ERR_UNSUPPORTED_DIR_IMPORT`). The same applies to `migrate create --sql`.
+`ERR_UNSUPPORTED_DIR_IMPORT`). The same applies to `migrate create --sql`. The path always names the source core, also
+while a build lies in `dist/`: `bin/migrate.js` then runs the compiled CLI, and until 12.12.1 the path was computed from
+its location, so such a migration imported `'../dist/src/core/index.js'`.
 
 ### TypeScript Loader
 

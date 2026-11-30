@@ -327,6 +327,41 @@ describe('CORS Configuration: buildCorsConfig', () => {
     });
   });
 
+  /**
+   * @regression   12.12.0 (found in a vendor-mode project) — the rate limit answers 429 with `Retry-After`, but CORS
+   *   exposed no header, so an app on its own host (app.example.com → api.example.com) saw the status and could not
+   *   say how long to wait.
+   * @seen-failing Return the config without `exposedHeaders` from `withExposedHeaders()` in buildCorsConfig() in
+   *   src/core/common/helpers/cookies.helper.ts — registered as mutation `cors-hides-rate-limit-headers` in
+   *   tests/regression-mutations.json.
+   */
+  it('exposes the rate limit headers while throttler is configured', () => {
+    const headers = ['Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'];
+    expect(buildCorsConfig({ appUrl: 'https://app.example.com', throttler: {} })).toEqual({
+      credentials: true,
+      exposedHeaders: headers,
+      origin: ['https://app.example.com'],
+    });
+    expect(buildCorsConfig({ cors: { allowAll: true }, throttler: true }).exposedHeaders).toEqual(headers);
+    // A named throttler sets its headers with a suffix
+    expect(
+      buildCorsConfig({
+        appUrl: 'https://app.example.com',
+        throttler: { throttlers: [{ limit: 3, name: 'burst', ttl: 1000 }, { limit: 100, ttl: 60_000 }] },
+      }).exposedHeaders,
+    ).toEqual([...headers.map((header) => `${header}-burst`), ...headers]);
+  });
+
+  it('exposes no header while throttler is off or sends none', () => {
+    for (const throttler of [undefined, false, { enabled: false }, { setHeaders: false }]) {
+      expect(buildCorsConfig({ appUrl: 'https://app.example.com', throttler } as any)).toEqual({
+        credentials: true,
+        origin: ['https://app.example.com'],
+      });
+    }
+    expect(buildCorsConfig({ throttler: {} })).toEqual({});
+  });
+
   // Regression: deployed configs typically set only baseUrl (NSC__BASE_URL) and rely on
   // appUrl being auto-derived from it (api.example.com → example.com). Both this layer and
   // BetterAuth's resolveUrls() now share resolveServerUrls(), so they cannot drift. Without

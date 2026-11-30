@@ -3069,6 +3069,17 @@
       "driverSpecific": false
     },
     {
+      "id": "migrate-create-imports-build-output",
+      "defect": "12.12.0 (found in a vendor-mode project) — bin/migrate.js prefers the compiled CLI in dist/, and a specifier computed from the CLI's location put '../dist/src/core/index.js' into every migration created while a build was present.",
+      "file": "src/core/modules/migrate/cli/migrate-cli.ts",
+      "find": "  const relativePath = path.relative(absoluteMigrationsDir, sourceCoreRoot(coreRoot)).split(path.sep).join('/');\n",
+      "replace": "  const relativePath = path.relative(absoluteMigrationsDir, coreRoot).split(path.sep).join('/');\n",
+      "specs": [
+        "tests/unit/migrate-cli-template.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "migration-status-closed-connection-logged-as-error",
       "defect": "12.0.0 — getMigrationStatus() logged every failure at ERROR level, including the driver's MongoClientClosedError. CoreLegacyAuthDeprecationInitializer reads the status detached from the boot (it must not delay readiness), so any process that closes right after init() — docs:ci (scripts/init-server.ts), scripts, tests — closed the connection under that read and printed 'Error getting migration status: Operation interrupted because client was closed' although nothing had failed.",
       "file": "src/core/modules/better-auth/core-better-auth-user.mapper.ts",
@@ -8845,6 +8856,17 @@
       "replace": "    const seen = await this.store.findOne({\n      $or: [\n        { nextAttemptAt: { $lte: now }, status: MAIL_OUTBOX_STATUS.pending },\n        { lockedUntil: { $lte: now }, status: MAIL_OUTBOX_STATUS.sending },\n      ],\n    } as Where<CoreMailOutboxEntry>);\n    if (!seen) {\n      return null;\n    }\n    return (await this.store.updateOne(\n      { id: seen.id } as Where<CoreMailOutboxEntry>,\n",
       "specs": [
         "tests/mail-outbox.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "cors-hides-rate-limit-headers",
+      "defect": "12.12.0 (found in a vendor-mode project) — the rate limit answers 429 with Retry-After, but without exposedHeaders an app on another origin cannot read it and cannot say how long to wait.",
+      "file": "src/core/common/helpers/cookies.helper.ts",
+      "find": "    exposed.length ? { ...cors, exposedHeaders: exposed } : cors;\n",
+      "replace": "    cors;\n",
+      "specs": [
+        "tests/unit/cookies-cors-config.spec.ts"
       ],
       "driverSpecific": false
     }
