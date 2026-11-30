@@ -3058,6 +3058,17 @@
       "driverSpecific": false
     },
     {
+      "id": "migrate-create-esm-directory-import",
+      "defect": "12.11.3 — in an ES module project (\"type\": \"module\", the starter since 12.0.0) `migrate create` rewrote the framework import to the vendored core DIRECTORY (`../src/core`). ESM resolves no directory, so every migration it wrote stopped `migrate up` with ERR_UNSUPPORTED_DIR_IMPORT until the import was fixed by hand.",
+      "file": "src/core/modules/migrate/cli/migrate-cli.ts",
+      "find": "  return isEsModuleScope(absoluteMigrationsDir) ? `${directory}/index.js` : directory;\n",
+      "replace": "  return directory;\n",
+      "specs": [
+        "tests/unit/migrate-cli-template.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "migration-status-closed-connection-logged-as-error",
       "defect": "12.0.0 — getMigrationStatus() logged every failure at ERROR level, including the driver's MongoClientClosedError. CoreLegacyAuthDeprecationInitializer reads the status detached from the boot (it must not delay readiness), so any process that closes right after init() — docs:ci (scripts/init-server.ts), scripts, tests — closed the connection under that read and printed 'Error getting migration status: Operation interrupted because client was closed' although nothing had failed.",
       "file": "src/core/modules/better-auth/core-better-auth-user.mapper.ts",
@@ -8657,6 +8668,183 @@
       "replace": "  throw new ForbiddenException(message);\n",
       "specs": [
         "tests/tenant-active.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "throttler-decorated-limits-all",
+      "defect": "DEV-4431 — with routes: 'decorated' the rate limit must leave every route without @Throttle() alone; without the per-throttler skipIf turning the feature on limits every route per IP.",
+      "file": "src/core/modules/throttler/core-throttler.module.ts",
+      "find": "      ? { skipIf: (context: ExecutionContext) => !isThrottleDecorated(context, throttler.name) }\n",
+      "replace": "      ? {}\n",
+      "specs": [
+        "tests/unit/throttler.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "throttler-tracks-proxy-address",
+      "defect": "DEV-4431 — behind a reverse proxy the rate limit counted the proxy's address, so every client shared one bucket.",
+      "file": "src/core/modules/throttler/core-throttler.guard.ts",
+      "find": "    const address = req?.ip ?? req?.socket?.remoteAddress;\n",
+      "replace": "    const address = req?.socket?.remoteAddress ?? req?.ip;\n",
+      "specs": [
+        "tests/unit/throttler.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "throttler-skips-addressless-request",
+      "defect": "DEV-4431 review — the rate limit let every request without a readable client address through uncounted: an HTTP client that closed its connection right after sending, and every GraphQL operation over the WebSocket, called a limited route without limit.",
+      "file": "src/core/modules/throttler/core-throttler.guard.ts",
+      "find": "    return !this.requestOf(context);\n",
+      "replace": "    return !this.addressOf(this.requestOf(context));\n",
+      "specs": [
+        "tests/unit/throttler.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "throttler-outage-allows-everything",
+      "defect": "DEV-4431 — while the shared counter store cannot be reached the rate limit must fall back to memory, never to letting every request through.",
+      "file": "src/core/modules/throttler/core-throttler.storages.ts",
+      "find": "      return this.fallback.increment(key, ttl, limit, blockDuration, throttlerName);\n",
+      "replace": "      return { isBlocked: false, timeToBlockExpire: 0, timeToExpire: 1, totalHits: 0 };\n",
+      "specs": [
+        "tests/unit/throttler.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "throttler-database-read-then-write",
+      "defect": "DEV-4431 — the database storage must count with one conditional statement; a read followed by a write lets concurrent requests of two replicas count on the strength of one read, and more than the limit pass.",
+      "file": "src/core/modules/throttler/core-throttler.storages.ts",
+      "find": "      const counted = await this.store.updateOne(\n        { blocked: false, key, windowEndsAt: { $gt: nowDate } },\n        { $inc: { hits: 1 } },\n      );\n",
+      "replace": "      const read = await this.store.findOne({ blocked: false, key, windowEndsAt: { $gt: nowDate } });\n      const counted = read ? await this.store.updateOne({ key }, { $set: { hits: read.hits + 1 } }) : null;\n",
+      "specs": [
+        "tests/throttler.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "audit-log-delete-unreported",
+      "defect": "DEV-4432 — a delete through CrudService of a logged model must leave an entry; an unreported write leaves no trace in the audit log.",
+      "file": "src/core/common/services/crud.service.ts",
+      "after": "  protected async reportAudit(",
+      "find": "    const listener = this.auditListener;\n    if (!listener) {\n",
+      "replace": "    const listener = this.auditListener;\n    if (!listener || action === 'delete') {\n",
+      "specs": [
+        "tests/audit-log.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "audit-log-crud-create-unreported",
+      "defect": "DEV-4432 review — CrudService.create() wrote no audit entry for a model other than the user model (which overrides create()), and the @Audited() decorator was proven by no test.",
+      "file": "src/core/common/services/crud.service.ts",
+      "find": "      async (data) => this.auditCreated(await this.createInProcess(data, serviceOptions), data.input, serviceOptions),\n",
+      "replace": "      async (data) => this.createInProcess(data, serviceOptions),\n",
+      "specs": [
+        "tests/audit-log.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "audit-log-stores-values",
+      "defect": "DEV-4432 — the audit log stores field names only; reporting `name=value` puts e-mail addresses and password hashes into the log.",
+      "file": "src/core/common/services/crud.service.ts",
+      "find": "        auditInputFields(input as Record<string, any>),\n",
+      "replace": "        auditInputFields(input as Record<string, any>).map((key) => `${key}=${(input as any)[key]}`),\n",
+      "specs": [
+        "tests/audit-log.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mail-outbox-no-retry",
+      "defect": "DEV-4433 — a mail the SMTP server refused must be retried with backoff; giving up on the first failure loses it like the direct send did.",
+      "file": "src/core/modules/mail-outbox/core-mail-outbox.service.ts",
+      "find": "    const final = entry.attempts >= this.settings.maxAttempts;\n",
+      "replace": "    const final = true;\n",
+      "specs": [
+        "tests/mail-outbox.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mail-outbox-routes-open-to-users",
+      "defect": "DEV-4433 review — the mail outbox admin endpoints (recipients and subjects of every stored mail, resends) were refused only to anonymous callers in the tests; opened to every signed-in user they stayed green.",
+      "file": "src/core/modules/mail-outbox/core-mail-outbox.module.ts",
+      "find": "      Reflect.defineMetadata('roles', [...new Set([RoleEnum.ADMIN as string, ...extra])], controller);\n",
+      "replace": "      Reflect.defineMetadata('roles', [RoleEnum.S_USER as string], controller);\n",
+      "specs": [
+        "tests/mail-outbox.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mail-outbox-poll-starts-nothing",
+      "defect": "DEV-4433 review — after a failed attempt only the poll retries a mail; a poll timer that starts no delivery run leaves the mail pending for good on a quiet system.",
+      "file": "src/core/modules/mail-outbox/core-mail-outbox.service.ts",
+      "find": "    this.pollTimer = setInterval(() => this.kick(), this.settings.pollIntervalSeconds * 1000);\n",
+      "replace": "    this.pollTimer = setInterval(() => undefined, this.settings.pollIntervalSeconds * 1000);\n",
+      "specs": [
+        "tests/unit/audit-log-outbox.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mail-outbox-full-batch-waits-for-poll",
+      "defect": "12.12.0 release review — a delivery run stops after one batch; when a full batch does not start the next run, a backlog without new mails drains one batch per poll interval and an auth mail queued behind it waits minutes.",
+      "file": "src/core/modules/mail-outbox/core-mail-outbox.service.ts",
+      "find": "        if (attempted >= MAIL_OUTBOX_BATCH) {\n",
+      "replace": "        if (attempted > MAIL_OUTBOX_BATCH) {\n",
+      "specs": [
+        "tests/unit/audit-log-outbox.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "audit-fingerprint-bigint-unhandled",
+      "defect": "12.12.0 release review — a SQL bigint column reads as a BigInt and JSON.stringify refuses it; without the BigInt branch every audited update naming such a field fails (500 on SQL, a rejected but written update on MongoDB).",
+      "file": "src/core/common/persistence/audit-log.registry.ts",
+      "find": "    return { $bigint: value.toString() };\n",
+      "replace": "    return value;\n",
+      "specs": [
+        "tests/unit/audit-log-outbox.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "audit-fingerprint-throws",
+      "defect": "12.12.0 release review — the audit fingerprint runs inside the write it reports on; a fingerprint that throws on a value it cannot read fails the write instead of counting the field as changed.",
+      "file": "src/core/common/persistence/audit-log.registry.ts",
+      "find": "    return `{\"$uncomparable\":${Math.random()}}`;\n",
+      "replace": "    throw new Error('uncomparable');\n",
+      "specs": [
+        "tests/unit/audit-log-outbox.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "leased-interval-ignores-lease",
+      "defect": "DEV-4432 / DEV-4433 review — the retention purges run on one replica per interval through LeasedInterval; a lease that is not checked runs every purge on every replica.",
+      "file": "src/core/common/services/leased-interval.ts",
+      "find": "      if (locks && !(await locks.tryAcquire(this.options.name, this.owner, ttlSeconds))) {\n",
+      "replace": "      if (locks && !(await locks.tryAcquire(this.options.name, this.owner, ttlSeconds)) && false) {\n",
+      "specs": [
+        "tests/unit/audit-log-outbox.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mail-outbox-claim-read-then-write",
+      "defect": "DEV-4433 — a stored mail must be claimed with one conditional statement; a read followed by an unconditional write lets two replicas claim and send the same mail.",
+      "file": "src/core/modules/mail-outbox/core-mail-outbox.service.ts",
+      "find": "    return (await this.store.updateOne(\n      {\n        $or: [\n          { nextAttemptAt: { $lte: now }, status: MAIL_OUTBOX_STATUS.pending },\n          { lockedUntil: { $lte: now }, status: MAIL_OUTBOX_STATUS.sending },\n        ],\n      } as Where<CoreMailOutboxEntry>,\n",
+      "replace": "    const seen = await this.store.findOne({\n      $or: [\n        { nextAttemptAt: { $lte: now }, status: MAIL_OUTBOX_STATUS.pending },\n        { lockedUntil: { $lte: now }, status: MAIL_OUTBOX_STATUS.sending },\n      ],\n    } as Where<CoreMailOutboxEntry>);\n    if (!seen) {\n      return null;\n    }\n    return (await this.store.updateOne(\n      { id: seen.id } as Where<CoreMailOutboxEntry>,\n",
+      "specs": [
+        "tests/mail-outbox.e2e-spec.ts"
       ],
       "driverSpecific": false
     }

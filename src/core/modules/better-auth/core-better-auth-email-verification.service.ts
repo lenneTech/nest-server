@@ -1165,6 +1165,10 @@ export class CoreBetterAuthEmailVerificationService {
       );
       return;
     }
+    if ((info as { queued?: unknown } | null | undefined)?.queued === true) {
+      this.logger.debug(`${kind} email for ${masked} stored in the mail outbox for delivery`);
+      return;
+    }
     this.logger.debug(`${kind} email sent to ${masked}`);
   }
 

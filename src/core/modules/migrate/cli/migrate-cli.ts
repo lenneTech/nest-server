@@ -62,6 +62,12 @@ const FRAMEWORK_PACKAGE = '@lenne.tech/nest-server';
  * In npm mode the package resolves, and in this framework repo `src/core/` has no `index`, so neither
  * is rewritten.
  *
+ * In an ES module project (`"type": "module"` in the package scope of the migrations directory, the
+ * starter's format since 12.0.0) the path names the entry file, `<core>/index.js`: ESM resolves no
+ * directory (ERR_UNSUPPORTED_DIR_IMPORT at `migrate up`), and the TypeScript loader maps `.js` to the
+ * `index.ts` of a source run. A CommonJS project keeps the directory, so its migrations stay as they
+ * were — a loader that maps no `.js` to `.ts` under `require()` (ts-node) keeps working there.
+ *
  * @param migrationsDir - Directory the migration is written to, absolute or relative to `cwd`
  * @param cwd - Project directory the package is resolved from
  * @param coreRoot - Root of the core this CLI belongs to
@@ -80,8 +86,30 @@ export function vendoredFrameworkSpecifier(
   if (!['index.ts', 'index.js'].some((entry) => fs.existsSync(path.join(coreRoot, entry)))) {
     return undefined;
   }
-  const relativePath = path.relative(path.resolve(cwd, migrationsDir), coreRoot).split(path.sep).join('/');
-  return relativePath.startsWith('.') ? relativePath : `./${relativePath}`;
+  const absoluteMigrationsDir = path.resolve(cwd, migrationsDir);
+  const relativePath = path.relative(absoluteMigrationsDir, coreRoot).split(path.sep).join('/');
+  const directory = relativePath.startsWith('.') ? relativePath : `./${relativePath}`;
+  return isEsModuleScope(absoluteMigrationsDir) ? `${directory}/index.js` : directory;
+}
+
+/**
+ * Whether files in `directory` are ES modules: the `type` of the nearest `package.json` above it, as Node decides.
+ * No `package.json`, or one that cannot be read, means CommonJS (Node's default).
+ */
+function isEsModuleScope(directory: string): boolean {
+  for (let dir = directory; ; dir = path.dirname(dir)) {
+    const manifest = path.join(dir, 'package.json');
+    if (fs.existsSync(manifest)) {
+      try {
+        return JSON.parse(fs.readFileSync(manifest, 'utf-8'))?.type === 'module';
+      } catch {
+        return false;
+      }
+    }
+    if (path.dirname(dir) === dir) {
+      return false;
+    }
+  }
 }
 
 /**

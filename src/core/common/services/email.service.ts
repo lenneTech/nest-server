@@ -9,6 +9,7 @@ import { isNonEmptyString, isTrue, returnFalse } from '../helpers/input.helper.j
 import { MailTransportOptions } from '../interfaces/server-options.interface.js';
 import { HUB_EMAIL_CAPTURE } from '../../modules/hub/hub.constants.js';
 import { ConfigService } from './config.service.js';
+import { getMailOutbox, type QueuedMailAttachment, type QueuedSmtpMail } from './mail-outbox.registry.js';
 import { TemplateService } from './template.service.js';
 import type { IHubEmailCapture } from '../../modules/hub/interfaces/hub-config.interface.js';
 
@@ -230,17 +231,28 @@ export class EmailService implements OnModuleDestroy {
       }
     }
 
-    // Reuse transporter if SMTP config hasn't changed (avoids creating new connections per email)
-    // Use hash instead of raw JSON to avoid keeping credentials as a string in memory
-    const smtpKey = createHash('sha256').update(JSON.stringify(smtp)).digest('hex');
-    if (!this.cachedTransporter || this.cachedSmtpConfig !== smtpKey) {
-      this.cachedTransporter = createTransport(smtp);
-      this.cachedSmtpConfig = smtpKey;
-    }
-
     // Send mail; without a Reply-To the header is left out entirely
     const replyTo = this.resolveReplyTo(config.replyTo);
-    return this.cachedTransporter.sendMail({
+    const to = Array.isArray(recipients) ? recipients : [recipients];
+
+    // Mail outbox (`mailOutbox`, DEV-4433): stored first, delivered from the store and retried on a failure. A call with
+    // a transport of its own (`config.smtp`) is sent directly: the outbox delivers with the configured transport and
+    // never stores credentials.
+    const outbox = config.smtp === undefined ? getMailOutbox() : undefined;
+    if (outbox) {
+      const receipt = await outbox.enqueue({
+        ...(attachments?.length ? { attachments: await this.serializeAttachments(attachments) } : {}),
+        from: `"${senderName}" <${senderEmail}>`,
+        ...(html === undefined ? {} : { html }),
+        ...(replyTo ? { replyTo } : {}),
+        subject,
+        ...(text === undefined ? {} : { text }),
+        to,
+      });
+      return { accepted: to, messageId: receipt.messageId, outboxId: receipt.id, queued: true, rejected: [] };
+    }
+
+    return this.transporterFor(smtp).sendMail({
       attachments,
       from: `"${senderName}" <${senderEmail}>`,
       html,
@@ -249,5 +261,85 @@ export class EmailService implements OnModuleDestroy {
       text,
       to: recipients,
     });
+  }
+
+  /**
+   * Deliver a mail the outbox stored, with the configured transport (`email.smtp`) — no template, no Hub capture, no
+   * outbox. Throws what the transport throws; the outbox retries. `messageId` is the same on every attempt, so a mail
+   * delivered twice after a takeover can be recognised as one.
+   */
+  public async deliverQueuedMail(mail: QueuedSmtpMail, messageId: string): Promise<any> {
+    const smtp = this.configService.get('email.smtp');
+    const env = this.configService.getFastButReadOnly<string>('env');
+    if (
+      (env === 'production' || env === 'staging') &&
+      typeof smtp === 'object' &&
+      smtp &&
+      (smtp as any).jsonTransport
+    ) {
+      throw new Error('JSONTransport (jsonTransport: true) is not permitted in production/staging environments.');
+    }
+    this.warnOnImpossibleSmtpTlsCombination(smtp);
+    return this.transporterFor(smtp).sendMail({
+      ...(mail.attachments?.length ? { attachments: mail.attachments as Attachment[] } : {}),
+      from: mail.from,
+      ...(mail.html === undefined ? {} : { html: mail.html }),
+      messageId,
+      ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
+      subject: mail.subject,
+      ...(mail.text === undefined ? {} : { text: mail.text }),
+      to: mail.to,
+    });
+  }
+
+  /**
+   * The transporter for a transport configuration, reused as long as the configuration does not change (no new SMTP
+   * connection per mail). Keyed by a hash, so the credentials are not kept as a string in memory.
+   */
+  protected transporterFor(smtp: MailTransportOptions): Transporter {
+    const smtpKey = createHash('sha256').update(JSON.stringify(smtp)).digest('hex');
+    if (!this.cachedTransporter || this.cachedSmtpConfig !== smtpKey) {
+      this.cachedTransporter = createTransport(smtp);
+      this.cachedSmtpConfig = smtpKey;
+    }
+    return this.cachedTransporter;
+  }
+
+  /**
+   * Attachments in a form the outbox can store: binary and streamed content as base64, text as it is, a `path` /
+   * `href` kept (nodemailer reads it at delivery, so the file must still exist then).
+   */
+  protected async serializeAttachments(attachments: Attachment[]): Promise<QueuedMailAttachment[]> {
+    const serialized: QueuedMailAttachment[] = [];
+    for (const attachment of attachments) {
+      const entry: QueuedMailAttachment = {
+        ...(attachment.cid ? { cid: attachment.cid } : {}),
+        ...(attachment.contentType ? { contentType: attachment.contentType } : {}),
+        ...(attachment.filename !== undefined ? { filename: attachment.filename } : {}),
+      };
+      const content = attachment.content as unknown;
+      if (Buffer.isBuffer(content)) {
+        entry.content = content.toString('base64');
+        entry.encoding = 'base64';
+      } else if (typeof content === 'string') {
+        entry.content = content;
+        if (attachment.encoding) {
+          entry.encoding = attachment.encoding;
+        }
+      } else if (content && typeof (content as any)[Symbol.asyncIterator] === 'function') {
+        const chunks: Buffer[] = [];
+        for await (const chunk of content as AsyncIterable<Buffer | string>) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        entry.content = Buffer.concat(chunks).toString('base64');
+        entry.encoding = 'base64';
+      } else if (typeof attachment.path === 'string') {
+        entry.path = attachment.path;
+      } else if (typeof (attachment as any).href === 'string') {
+        entry.path = (attachment as any).href;
+      }
+      serialized.push(entry);
+    }
+    return serialized;
   }
 }

@@ -529,7 +529,10 @@ This template automatically imports `getDb()` and `uploadFileToGridFS()` from ne
 **Vendor mode (12.0.0+):** a project with the core vendored into `src/core/` has no `@lenne.tech/nest-server` package, so
 `migrate create` rewrites the template's `'@lenne.tech/nest-server'` import to the relative path from the migrations
 directory to the vendored core (e.g. `'../src/core'`). It does so only when the package does not resolve from the
-project and the core it runs from has its own `index`; in npm mode the template is written unchanged.
+project and the core it runs from has its own `index`; in npm mode the template is written unchanged. In an ES module
+project (`"type": "module"` in the package scope of the migrations directory) the path names the entry file,
+`'../src/core/index.js'`, because ESM resolves no directory (12.12.0; before, `migrate up` stopped with
+`ERR_UNSUPPORTED_DIR_IMPORT`). The same applies to `migrate create --sql`.
 
 ### TypeScript Loader
 

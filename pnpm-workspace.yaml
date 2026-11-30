@@ -63,8 +63,10 @@ peerDependencyRules:
     - 'vis-data'
     - 'vis-util'
 
-# Security overrides — ONLY entries that change the resolved tree. Empty from 12.1.0 to 12.9.3; ws since 12.9.4,
-# i18next 26 since 12.10.0 (below). minimatch 11 -> 11.0.9 (12.10.0 to 12.10.1) left in 12.11.0: @nestjs/cli 12.0.15
+# Security overrides — ONLY entries that change the resolved tree. Empty from 12.1.0 to 12.9.3; i18next 26 since
+# 12.10.0 (below). ws 8 -> 8.23.0 (GHSA-37g9-w4hg-h9qr, 12.9.4 to 12.11.3) left in 12.12.0: @nestjs/graphql 14.2.2
+# exact-pins ws 8.23.0 itself; two fresh resolves with and without the entry gave the identical package set and the
+# same audit (verified 2026-11-30). minimatch 11 -> 11.0.9 (12.10.0 to 12.10.1) left in 12.11.0: @nestjs/cli 12.0.15
 # exact-pins 11.0.9 itself; two fresh resolves with and without the entry gave the identical package set. The
 # minimatch 10.x copies (dev tooling) stay: GHSA-c859-jr93-m5j4 has no 10.x fix — once the global database lists it,
 # decide it like GHSA-g3hv (auditConfig).
@@ -85,19 +87,14 @@ peerDependencyRules:
 # Targets are FIXED versions inside the requested major, and key and target move together — see
 # .claude/rules/package-management.md ("Override Targets MUST Be Fixed Versions", "Overrides AGE").
 overrides:
-  # GHSA-37g9-w4hg-h9qr (high, published 2026-11-12): memory-exhaustion DoS through unbounded automatic pong
-  # replies — a client floods ping frames without reading, before any authentication. Patched in 8.23.0. The
-  # GraphQL WebSocket server runs on @nestjs/graphql's own ws, which 14.2.1 (newest) exact-pins at 8.22.1, so
-  # the declared `ws` dependency alone cannot lift it. Target in lockstep with the declared `ws` version
-  # (docs/security-overrides.md). Remove once @nestjs/graphql pins ws >= 8.23.0. Verified 2026-11-14.
-  'ws@>=8.0.0 <8.23.0': '8.23.0'
   # GHSA-5jr9-983r-c8x4 (high, ReDoS in the nesting regexp via an unclosed $t( in interpolated values, patched 26.4.4)
   # and GHSA-6jcc-5g8w-32mx (medium, patched 26.3.4): @compodoc/compodoc 2.0.0 (newest) exact-pins i18next 26.3.3 for
-  # its own UI strings. Dev tooling only (`pnpm run docs`). Target is the oldest 26.x that clears both. Not in GitHub's
-  # global database yet (repository advisories only), so `pnpm audit` did not report them. GHSA-q76c-gcvw-89x9 (high,
-  # process exit on a language code named after an inherited property) is fixed only in 27.1.3, a new major: once the
-  # global database lists it, decide it like GHSA-g3hv (auditConfig). Remove once compodoc pins >= 26.4.4.
-  # Verified 2026-11-19.
+  # its own UI strings. Dev tooling only (`pnpm run docs`). Target is the oldest 26.x that clears both. GHSA-6jcc is in
+  # GitHub's global database since 2026-11-23 (`pnpm audit` reports it without this entry); GHSA-5jr9 is still a
+  # repository advisory only. GHSA-q76c-gcvw-89x9 (high, process exit on a language code named after an inherited
+  # property) is fixed only in 27.1.3, a new major, and is still repository-only: once the global database lists it,
+  # decide it like GHSA-g3hv (auditConfig). Remove once compodoc pins >= 26.4.4. Verified 2026-11-30 (fresh resolve
+  # without the entry: i18next 26.3.3, audit reports GHSA-6jcc).
   'i18next@>=26.0.0 <26.4.4': '26.4.4'
 
 # Supply-chain hold-back: never resolve a version published less than a day ago, so a compromised

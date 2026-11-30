@@ -111,6 +111,84 @@ describe('migrate create — framework import in vendor-mode projects', () => {
     expect(written).toMatch(/export const down = async/);
   });
 
+  /**
+   * @regression   12.11.3 — in an ES module project (`"type": "module"`, the starter since 12.0.0) the rewritten
+   *   specifier named the core DIRECTORY (`'../src/core'`); ESM resolves none, so every migration `migrate create`
+   *   wrote there stopped `migrate up` with ERR_UNSUPPORTED_DIR_IMPORT until its import was fixed by hand (found in a
+   *   vendor-mode project's SQL migration).
+   * @seen-failing Return the directory in every scope from `vendoredFrameworkSpecifier()` in
+   *   src/core/modules/migrate/cli/migrate-cli.ts — registered as mutation `migrate-create-esm-directory-import` in
+   *   tests/regression-mutations.json.
+   */
+  describe('in an ES module project', () => {
+    function esmVendorProject(): { coreRoot: string; root: string } {
+      const project = vendorProject();
+      writeFileSync(join(project.root, 'package.json'), JSON.stringify({ name: 'api', type: 'module' }));
+      return project;
+    }
+
+    it('names the entry file of the vendored core', () => {
+      const { coreRoot, root } = esmVendorProject();
+      expect(vendoredFrameworkSpecifier('migrations', root, coreRoot)).toBe('../src/core/index.js');
+      expect(vendoredFrameworkSpecifier(join(root, 'db', 'migrations'), root, coreRoot)).toBe(
+        '../../src/core/index.js',
+      );
+    });
+
+    it('follows the nearest package.json, as Node does', () => {
+      const { coreRoot, root } = esmVendorProject();
+      mkdirSync(join(root, 'migrations'), { recursive: true });
+      writeFileSync(join(root, 'migrations', 'package.json'), JSON.stringify({ type: 'commonjs' }));
+      expect(vendoredFrameworkSpecifier('migrations', root, coreRoot)).toBe('../src/core');
+    });
+
+    it('keeps the directory in a CommonJS project', () => {
+      const { coreRoot, root } = vendorProject();
+      writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'api', type: 'commonjs' }));
+      expect(vendoredFrameworkSpecifier('migrations', root, coreRoot)).toBe('../src/core');
+    });
+
+    it('writes a SQL migration Node loads as an ES module', async () => {
+      const { coreRoot, root } = esmVendorProject();
+      writeFileSync(join(coreRoot, 'index.js'), "export const runSqlMigration = async () => console.log('RAN');\n");
+      const migrationsDir = join(root, 'migrations');
+      await createMigration('widen-budget', { migrationsDir, sql: true }, coreRoot);
+
+      const [file] = readdirSync(migrationsDir);
+      const written = readFileSync(join(migrationsDir, file), 'utf-8');
+      expect(written).toContain("import { runSqlMigration } from '../src/core/index.js';");
+
+      // Compiled next to the source, as a build leaves it, and loaded the way `migrate up` loads it.
+      const { outputText } = ts.transpileModule(written, {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      });
+      const compiled = join(migrationsDir, file.replace(/\.ts$/, '.js'));
+      writeFileSync(compiled, outputText);
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `const m = await import(${JSON.stringify(pathToFileURL(compiled).href)}); await m.up();`,
+        ],
+        { cwd: root, encoding: 'utf-8' },
+      );
+      expect(result.stderr).toBe('');
+      expect(result.stdout).toContain('RAN');
+    });
+
+    it('rewrites the shipped template to the entry file', async () => {
+      const { coreRoot, root } = esmVendorProject();
+      const migrationsDir = join(root, 'migrations');
+      await createMigration('add-thing', { migrationsDir, templateFile: TEMPLATE }, coreRoot);
+
+      const [file] = readdirSync(migrationsDir);
+      const written = readFileSync(join(migrationsDir, file), 'utf-8');
+      expect(written).toContain("import { getDb, uploadFileToGridFS } from '../src/core/index.js';");
+      expect(written).not.toContain("'@lenne.tech/nest-server'");
+    });
+  });
+
   it('writes a migration from the shipped template that imports the vendored core', async () => {
     const { coreRoot, root } = vendorProject();
     const migrationsDir = join(root, 'migrations');
