@@ -59,6 +59,42 @@ interface StateEntry {
 const INVENTORY: StateEntry[] = [
   {
     because:
+      'The timer of a framework job that runs once per interval across the fleet (audit-log retention, mail-outbox '
+      + 'retention). Every replica runs one; each run takes a lease (Redis, else the SQL lease table, else cron-locks) '
+      + 'for the interval, so the fleet runs the job once per interval. Without any lease store every replica runs it, '
+      + 'which the jobs tolerate: they only delete what is past a horizon computed from the clock.',
+    classification: 'derived',
+    file: 'common/services/leased-interval.ts',
+    name: 'timer',
+  },
+  {
+    because:
+      'The model names of `auditLog.models`, read once from the configuration. Every replica boots with the same '
+      + 'configuration, so all of them log the same models; nothing a request does changes the set.',
+    classification: 'derived',
+    file: 'modules/audit-log/core-audit-log.service.ts',
+    name: 'auditedNames',
+  },
+  {
+    because:
+      'The poll timer of the mail outbox. Every replica polls; what a poll finds is CLAIMED in the database with one '
+      + 'atomic statement, so a mail is delivered by exactly one replica however many poll. The timer holds no mail '
+      + 'and no claim — those live in the shared store.',
+    classification: 'derived',
+    file: 'modules/mail-outbox/core-mail-outbox.service.ts',
+    name: 'pollTimer',
+  },
+  {
+    because:
+      'The Redis connections the throttler hit script is registered on (`defineCommand` is per connection). A cache '
+      + 'of a per-connection registration, weak so a dropped connection is not kept alive; the counters themselves '
+      + 'live in Redis and are shared by every replica.',
+    classification: 'local',
+    file: 'modules/throttler/core-throttler.storages.ts',
+    name: 'prepared',
+  },
+  {
+    because:
       'The RFC 8707 resources this authorization server issues tokens for, besides /ai/mcp (12.10.0). Filled only '
       + 'by createMcpTokenVerifier(), which a project calls while its McpModule is configured at boot, with a value '
       + 'from its own configuration. Every replica runs the same boot with the same config, so two replicas hold '

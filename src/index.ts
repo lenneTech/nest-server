@@ -143,6 +143,7 @@ export * from './core/common/services/core-tenant-context.registry.js';
 export * from './core/common/services/rate-limit-store.js';
 export * from './core/common/services/crud.service.js';
 export * from './core/common/services/email.service.js';
+export * from './core/common/services/leased-interval.js';
 export * from './core/common/services/mailjet.service.js';
 export * from './core/common/services/model-doc.service.js';
 export * from './core/common/services/model-registry.service.js';
@@ -179,6 +180,18 @@ export * from './core/modules/api-token/core-api-token.middleware.js';
 export * from './core/modules/api-token/core-api-token.model.js';
 export * from './core/modules/api-token/core-api-token.module.js';
 export * from './core/modules/api-token/core-api-token.service.js';
+
+// =====================================================================================================================
+// Core - Modules - Audit log
+// =====================================================================================================================
+
+export * from './core/common/persistence/audit-log.registry.js';
+export * from './core/modules/audit-log/audited.decorator.js';
+export * from './core/modules/audit-log/core-audit-log.constants.js';
+export * from './core/modules/audit-log/core-audit-log.controller.js';
+export * from './core/modules/audit-log/core-audit-log.models.js';
+export * from './core/modules/audit-log/core-audit-log.module.js';
+export * from './core/modules/audit-log/core-audit-log.service.js';
 
 // =====================================================================================================================
 // Core - Modules - Auth
@@ -267,6 +280,17 @@ export * from './core/modules/health-check/core-health-check.service.js';
 export * from './core/modules/hub/index.js';
 
 // =====================================================================================================================
+// Core - Modules - Mail outbox
+// =====================================================================================================================
+
+export * from './core/common/services/mail-outbox.registry.js';
+export * from './core/modules/mail-outbox/core-mail-outbox.constants.js';
+export * from './core/modules/mail-outbox/core-mail-outbox.controller.js';
+export * from './core/modules/mail-outbox/core-mail-outbox.models.js';
+export * from './core/modules/mail-outbox/core-mail-outbox.module.js';
+export * from './core/modules/mail-outbox/core-mail-outbox.service.js';
+
+// =====================================================================================================================
 // Core - Modules - Migrate
 // =====================================================================================================================
 
@@ -309,6 +333,18 @@ export * from './core/modules/sync/core-sync.service.js';
 export * from './core/modules/sync/core-sync-state.store.js';
 export * from './core/modules/sync/interfaces/core-sync.interfaces.js';
 export * from './core/modules/sync/models/core-sync-hint.model.js';
+
+// =====================================================================================================================
+// Core - Modules - Throttler (rate limit for a project's routes)
+// =====================================================================================================================
+
+export * from './core/modules/throttler/core-throttler.config.js';
+export * from './core/modules/throttler/core-throttler.constants.js';
+export * from './core/modules/throttler/core-throttler.decorators.js';
+export * from './core/modules/throttler/core-throttler.guard.js';
+export * from './core/modules/throttler/core-throttler.models.js';
+export * from './core/modules/throttler/core-throttler.module.js';
+export * from './core/modules/throttler/core-throttler.storages.js';
 
 // =====================================================================================================================
 // Core - Modules - Tus

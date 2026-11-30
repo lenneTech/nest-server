@@ -147,7 +147,8 @@ export abstract class CoreUserService<
         // Distinguish between different error messages when saving
         try {
           if (!createdUser) {
-            return await this.dataStore.insert(fields);
+            // The audit log (`auditLog`) sees the write CrudService.create() would report — field names only
+            return await this.auditCreated(await this.dataStore.insert(fields), data.input, serviceOptions);
           }
           await createdUser.save();
         } catch (error) {
@@ -159,7 +160,7 @@ export abstract class CoreUserService<
         }
 
         // Return created user
-        return createdUser;
+        return this.auditCreated(createdUser, data.input, serviceOptions);
       },
       { input, serviceOptions },
     );

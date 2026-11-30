@@ -61,6 +61,7 @@ proves the build loads and runs with them unresolvable. Rules: `.claude/rules/pe
 
 | Module | Purpose |
 |--------|---------|
+| **AuditLog** | Opt-in (`auditLog`): who created, changed, deleted or restored which record of the models carrying `@Audited()` / named in `auditLog.models`, field names only, never values; `CrudService` reports through `common/persistence/audit-log.registry.ts`; `GET /audit-log` for admins, retention purge |
 | **ApiToken** | Opt-in bearer tokens: USER tokens (act as their user, no global roles) and TENANT tokens (lowest tenant role, own tenant only); deny by default via `@ApiTokenScopes()`; signed short-lived assertions |
 | **Auth** | JWT authentication, refresh tokens, role-based access |
 | **BetterAuth** | Modern auth integration (2FA, Passkey, Social) |
@@ -68,10 +69,12 @@ proves the build loads and runs with them unresolvable. Rules: `.claude/rules/pe
 | **File** | File upload/download with GridFS storage |
 | **HealthCheck** | Application health monitoring |
 | **Hub** | Build-free ADMIN-gated operator cockpit at `/hub` (config-gated per environment; 17 panels, runtime collectors, mailbox, admin actions) |
+| **MailOutbox** | Opt-in (`mailOutbox`): every `EmailService` mail stored first, delivered by exactly one replica (atomic claim), retried with backoff, failed mails listed for admins |
 | **Migrate** | Database migration utilities |
 | **Permissions** | ADMIN-gated security-map report (routes + roles + `@Restricted` fields); also surfaced in the Hub's "Routes / Permissions" panel |
 | **Sync** | Opt-in (`sync`) offline sync for models declared `@PersistedModel({ sync })`: pull by cursor, push with idempotency and conflict strategies, resync on access loss — through the model's CrudService; change hints over SSE and GraphQL, filtered per subscriber; hourly tombstone purge under a lease |
 | **SystemSetup** | Initial admin creation for fresh deployments |
+| **Throttler** | Opt-in (`throttler`): rate limit for a project's routes on top of `@nestjs/throttler` (`@Throttle()` / `@SkipThrottle()`), first global guard, counters in memory, Redis or the project's database |
 | **Tus** | Resumable file uploads via tus.io protocol |
 | **User** | Core user management functionality |
 

@@ -2569,6 +2569,20 @@ export interface IServerOptions {
   apiTokens?: boolean | IApiTokens;
 
   /**
+   * Audit log (DEV-4432): who created, changed, deleted or restored which record of the models a project names, and
+   * which fields a change touched — names only, never values. Presence implies enabled — `true` / `{}` enable it with
+   * the defaults, `{ enabled: false }` pre-configures. Absent: no collection or table, no route, no work per request.
+   *
+   * Logged are the models carrying `@Audited()` and those named in `auditLog.models`, written through `CrudService`
+   * (`create()`, `update()`, `delete()` and their `Force` / `Raw` variants); a project logs further actions (restore)
+   * with `CoreAuditLogService.record()`. Readable by admins (`GET /audit-log`).
+   *
+   * @see IAuditLog
+   * @since 12.12.0
+   */
+  auditLog?: boolean | IAuditLog;
+
+  /**
    * Authentication system configuration
    *
    * Controls Legacy Auth endpoints and behavior.
@@ -3347,6 +3361,17 @@ export interface IServerOptions {
   logExceptions?: boolean;
 
   /**
+   * Mail outbox (DEV-4433): every mail of `EmailService` — the framework's auth mails included — is stored first and
+   * delivered from the store; a failed delivery is retried with backoff up to `maxAttempts`, and with several replicas
+   * exactly one delivers each mail. Presence implies enabled — `true` / `{}` enable it with the defaults,
+   * `{ enabled: false }` pre-configures. Absent: mail is sent directly, as before.
+   *
+   * @see IMailOutbox
+   * @since 12.12.0
+   */
+  mailOutbox?: boolean | IMailOutbox;
+
+  /**
    * Configuration for Mongoose
    */
   mongoose?: {
@@ -3951,6 +3976,30 @@ export interface IServerOptions {
   };
 
   /**
+   * Rate limit for a project's routes, on top of `@nestjs/throttler` (DEV-4431): `@Throttle()` on a route or a
+   * controller limits it per client IP, over the limit it answers 429 with `Retry-After`. Presence implies enabled —
+   * `true` / `{}` enable it with the defaults, `{ enabled: false }` pre-configures. Absent: no guard, no storage, no
+   * table — nothing changes.
+   *
+   * Counted per client IP as `request.ip` reports it, so `trustProxy` must name the proxies in front of the app.
+   * The counters live in memory (default), in Redis (default when `redis` is configured) or in the project's database
+   * (`storage: 'database'`, MongoDB or SQL, exact across replicas without Redis).
+   *
+   * @see IThrottler
+   * @since 12.12.0
+   *
+   * @example
+   * ```typescript
+   * throttler: { storage: 'database' },
+   *
+   * // on the route
+   * @Throttle({ default: { limit: 5, ttl: 60_000 } })
+   * @Post('contact')
+   * ```
+   */
+  throttler?: boolean | IThrottler;
+
+  /**
    * Express `trust proxy` setting — how far up the `X-Forwarded-For` chain this app believes.
    *
    * **This is what makes `request.ip` correct, and every IP-keyed rate limit depends on it.**
@@ -3985,7 +4034,7 @@ export interface IServerOptions {
    * — i.e. AFTER your `main.ts` runs. A configured value therefore takes precedence over an
    * `app.set('trust proxy', …)` of your own.
    *
-   * When this is unset and an IP-keyed rate limiter (`auth.rateLimit` / `betterAuth.rateLimit`) is
+   * When this is unset and an IP-keyed rate limiter (`auth.rateLimit` / `betterAuth.rateLimit` / `throttler`) is
    * enabled, the framework logs a warning at boot naming the shared-bucket consequence.
    *
    * @default false (Express default — the forwarded chain is not trusted)
@@ -4271,6 +4320,222 @@ export interface IS3Config {
    * @default same as `bucket`
    */
   stagingBucket?: string;
+}
+
+/**
+ * One named throttler of `throttler.throttlers` — `@nestjs/throttler`'s `ThrottlerOptions` in the form a
+ * configuration can carry (numbers, no functions).
+ */
+export interface IThrottlerLimit {
+  /**
+   * How long a client stays refused once it went over the limit, in milliseconds.
+   * @default the throttler's `ttl`
+   */
+  blockDuration?: number;
+
+  /** Requests a client may make per window */
+  limit: number;
+
+  /**
+   * Name `@Throttle()` / `@SkipThrottle()` address the throttler by (`@Throttle({ <name>: { limit, ttl } })`).
+   * @default 'default'
+   */
+  name?: string;
+
+  /** Length of the window, in milliseconds (the unit of `@nestjs/throttler`) */
+  ttl: number;
+}
+
+/**
+ * Rate limit for a project's routes (`throttler`, presence implies enabled). See
+ * `src/core/modules/throttler/README.md`.
+ *
+ * @since 12.12.0
+ */
+export interface IThrottler {
+  /**
+   * How long a client stays refused once it went over the `default` throttler's limit, in milliseconds.
+   * @default the `ttl`
+   */
+  blockDuration?: number;
+
+  /**
+   * Pre-configure without enabling.
+   * @default true (when the object is present)
+   */
+  enabled?: boolean;
+
+  /**
+   * Message of the 429 answer.
+   * @default ErrorCode.RATE_LIMIT_EXCEEDED ('#LTNS_0020: Too many requests')
+   */
+  errorMessage?: string;
+
+  /** User agents never limited (`@nestjs/throttler`'s `ignoreUserAgents`) — from `config.env.ts` only */
+  ignoreUserAgents?: RegExp[];
+
+  /**
+   * Prefix length an IPv6 address is counted by, so a client cannot rotate addresses inside its own network.
+   * @default 64
+   */
+  ipv6SubnetPrefix?: number;
+
+  /**
+   * Requests per window of the `default` throttler. An invalid value (not a positive number) falls back to the
+   * default with a warning.
+   * @default 10
+   */
+  limit?: number;
+
+  /**
+   * Which routes are limited:
+   * - `'decorated'` — only routes whose method or controller carries `@Throttle()`; a route is limited by the
+   *   throttlers its decorator names. Turning the feature on changes no other route.
+   * - `'all'` — every HTTP route and GraphQL operation, by every throttler, unless `@SkipThrottle()` exempts it
+   *   (the behaviour of a plain `ThrottlerModule`). Keep in mind that every client behind one NAT shares an address.
+   * @default 'decorated'
+   */
+  routes?: 'all' | 'decorated';
+
+  /**
+   * Send `X-RateLimit-Limit` / `-Remaining` / `-Reset` (and `Retry-After` on a refusal).
+   * @default true
+   */
+  setHeaders?: boolean;
+
+  /**
+   * Where the counters live:
+   * - `'memory'` — in the process (`@nestjs/throttler`'s own storage); each replica counts for itself.
+   * - `'redis'` — in Redis (`redis` must be configured); exact across replicas.
+   * - `'database'` — in the project's database through the persistence layer (MongoDB or SQL, the table
+   *   `throttler_counters`); exact across replicas without Redis.
+   *
+   * An explicitly chosen storage that is not available stops the boot. While Redis or the database cannot be reached,
+   * the counters fall back to memory (logged), never to "no limit".
+   * @default 'redis' when `redis` is configured, otherwise 'memory'
+   */
+  storage?: 'database' | 'memory' | 'redis';
+
+  /**
+   * Named throttlers. When given, they replace the `default` throttler built from `limit` / `ttl` / `blockDuration`
+   * (name one of them `default` to keep `@Throttle({ default: … })` working).
+   */
+  throttlers?: IThrottlerLimit[];
+
+  /**
+   * Window of the `default` throttler, in milliseconds. An invalid value falls back to the default with a warning.
+   * @default 60000
+   */
+  ttl?: number;
+}
+
+/**
+ * Audit log (`auditLog`, presence implies enabled): who created, changed, deleted or restored which record, and which
+ * fields a change touched — names only, never values. See `src/core/modules/audit-log/README.md`.
+ *
+ * @since 12.12.0
+ */
+export interface IAuditLog {
+  /**
+   * Pre-configure without enabling.
+   * @default true (when the object is present)
+   */
+  enabled?: boolean;
+
+  /**
+   * Names of the models logged (as registered, e.g. `'Institution'`), in addition to every model class carrying
+   * `@Audited()`. A model in neither is not logged.
+   * @default []
+   */
+  models?: string[];
+
+  /**
+   * Route prefix of the read endpoint (`GET /<path>`).
+   * @default 'audit-log'
+   */
+  path?: string;
+
+  /**
+   * Days an entry is kept; older entries are removed every hour (on one replica). `false` keeps them for good. An
+   * invalid value (not a positive number) falls back to the default, never to "for good".
+   * @default 365
+   */
+  retentionDays?: false | number;
+
+  /**
+   * Roles that may read the log. ADMIN always may.
+   * @default [RoleEnum.ADMIN]
+   */
+  roles?: string[];
+}
+
+/**
+ * Mail outbox (`mailOutbox`, presence implies enabled): every mail of `EmailService` — the framework's auth mails
+ * included — is stored first and delivered from the store, retried with backoff on a failure, by exactly one replica.
+ * See `src/core/modules/mail-outbox/README.md`.
+ *
+ * @since 12.12.0
+ */
+export interface IMailOutbox {
+  /**
+   * Pre-configure without enabling.
+   * @default true (when the object is present)
+   */
+  enabled?: boolean;
+
+  /**
+   * How long one replica holds a mail it is delivering before another may take it over, in seconds. Keep it above the
+   * SMTP timeouts: a mail taken over while the first send still runs is sent twice.
+   * @default 900
+   */
+  lockSeconds?: number;
+
+  /**
+   * Delivery attempts before a mail counts as failed for good.
+   * @default 10
+   */
+  maxAttempts?: number;
+
+  /**
+   * Upper bound of the delay between two attempts, in seconds.
+   * @default 3600
+   */
+  maxRetryDelaySeconds?: number;
+
+  /**
+   * Route prefix of the admin endpoints (`GET /<path>`, `POST /<path>/:id/retry`).
+   * @default 'mail-outbox'
+   */
+  path?: string;
+
+  /**
+   * How often each replica looks for due mails, in seconds. A new mail is sent at once; this is for retries.
+   * @default 10
+   */
+  pollIntervalSeconds?: number;
+
+  /**
+   * How long entries are kept (the purge runs every hour on one replica). A sent mail keeps only its metadata
+   * (recipients, subject, times) — its content is removed when it was delivered. `false` keeps entries for good.
+   */
+  retention?: {
+    /** Days a failed mail stays visible @default 30 */
+    failedDays?: false | number;
+    /** Days a sent mail's metadata stays @default 7 */
+    sentDays?: false | number;
+  };
+
+  /**
+   * Delay before the second attempt, in seconds; doubled for every further attempt up to `maxRetryDelaySeconds`.
+   * @default 30
+   */
+  retryDelaySeconds?: number;
+
+  /**
+   * Roles that may list the outbox and retry a failed mail. ADMIN always may.
+   * @default [RoleEnum.ADMIN]
+   */
+  roles?: string[];
 }
 
 /**
@@ -5489,6 +5754,51 @@ export interface ICoreModuleOverrides {
   apiToken?: {
     model?: Type<any>;
     service?: Type<any>;
+  };
+
+  /**
+   * Override the audit log's read endpoint and/or service (`auditLog` config).
+   *
+   * - `controller` must extend `CoreAuditLogController`
+   * - `service` must extend `CoreAuditLogService` (e.g. to decide per record whether it is logged)
+   *
+   * @example
+   * ```typescript
+   * { auditLog: { service: AuditLogService } }
+   * ```
+   */
+  auditLog?: {
+    controller?: Type<any>;
+    service?: Type<any>;
+  };
+
+  /**
+   * Override the mail outbox's admin endpoints and/or service (`mailOutbox` config).
+   *
+   * - `controller` must extend `CoreMailOutboxController`
+   * - `service` must extend `CoreMailOutboxService` (e.g. to change the backoff)
+   *
+   * @example
+   * ```typescript
+   * { mailOutbox: { service: MailOutboxService } }
+   * ```
+   */
+  mailOutbox?: {
+    controller?: Type<any>;
+    service?: Type<any>;
+  };
+
+  /**
+   * Override the rate limit guard (`throttler` config). `guard` must extend `CoreThrottlerGuard` (e.g. to count a
+   * signed-in user by id instead of by IP: override `getTracker()`).
+   *
+   * @example
+   * ```typescript
+   * { throttler: { guard: ThrottlerGuard } }
+   * ```
+   */
+  throttler?: {
+    guard?: Type<any>;
   };
 
   /**

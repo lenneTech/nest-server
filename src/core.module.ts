@@ -72,6 +72,7 @@ import { MailjetService } from './core/common/services/mailjet.service.js';
 import { ModelDocService } from './core/common/services/model-doc.service.js';
 import { TemplateService } from './core/common/services/template.service.js';
 import { CoreAiModule } from './core/modules/ai/core-ai.module.js';
+import { CoreAuditLogModule } from './core/modules/audit-log/core-audit-log.module.js';
 import { isLegacyJwt } from './core/modules/better-auth/core-better-auth-token.helper.js';
 import { CoreBetterAuthUserMapper } from './core/modules/better-auth/core-better-auth-user.mapper.js';
 import { CoreBetterAuthModule } from './core/modules/better-auth/core-better-auth.module.js';
@@ -83,11 +84,14 @@ import { applyFileRoles, warnOnPresignedDownloadsWithRestrictedRoles } from './c
 import { CoreHealthCheckModule } from './core/modules/health-check/core-health-check.module.js';
 import { CoreHubModule } from './core/modules/hub/core-hub.module.js';
 import { isHubEnabled, isHubQueriesEnabled } from './core/modules/hub/hub-config.helper.js';
+import { CoreMailOutboxModule } from './core/modules/mail-outbox/core-mail-outbox.module.js';
 import { CorePermissionsModule } from './core/modules/permissions/core-permissions.module.js';
 import { CoreSystemSetupModule } from './core/modules/system-setup/core-system-setup.module.js';
 import { CoreApiTokenModule } from './core/modules/api-token/core-api-token.module.js';
 import { CoreSyncModule } from './core/modules/sync/core-sync.module.js';
 import { CoreTenantModule } from './core/modules/tenant/core-tenant.module.js';
+import { resolveThrottlerConfig } from './core/modules/throttler/core-throttler.config.js';
+import { CoreThrottlerModule } from './core/modules/throttler/core-throttler.module.js';
 
 /** Configuration warnings of `forRoot()`, through Nest's logger so log levels and a project's logger apply. */
 const coreModuleLogger = new Logger('CoreModule');
@@ -355,6 +359,10 @@ export class CoreModule implements NestModule {
     // combination has legitimate uses, it just should not be reached by accident.
     warnOnPresignedDownloadsWithRestrictedRoles(config.s3, config.file);
 
+    // Rate limit for a project's routes (`throttler`, presence implies enabled). Resolved here so an explicit storage that
+    // cannot work stops the boot before anything connects.
+    const throttlerConfig = resolveThrottlerConfig(config);
+
     // Check secrets
     const jwtConfig = config.jwt;
     if (jwtConfig?.secret && jwtConfig.secret && jwtConfig.refresh && jwtConfig.refresh.secret === jwtConfig.secret) {
@@ -486,6 +494,12 @@ export class CoreModule implements NestModule {
       // The metadata of S3 and filesystem files, routed like every model: on a SQL default source it lives in tables
       CorePersistenceModule.forFeature(FILE_METADATA_MODELS),
     ];
+
+    // The rate limit guard comes FIRST: global guards run in the order their modules are registered, and an over-limit
+    // client must be refused before authentication runs (also on a route that would answer it with 401)
+    if (throttlerConfig) {
+      imports.unshift(CoreThrottlerModule.forRoot({ config: throttlerConfig, guard: overrides?.throttler?.guard }));
+    }
 
     if (isGraphQlEnabled && config.graphQl) {
       imports.push(
@@ -714,6 +728,38 @@ export class CoreModule implements NestModule {
                   (syncConfig.hints.graphql === false || syncConfig.hints.enabled === false)))
             ),
           path: typeof syncConfig === 'object' ? syncConfig.path : undefined,
+        }),
+      );
+    }
+
+    // Add CoreAuditLogModule when auditLog is configured (boolean shorthand, presence implies enabled). Without it there
+    // is no model, no route and no listener CrudService reports its writes to.
+    const auditLogConfig = config.auditLog;
+    if (
+      auditLogConfig === true ||
+      (typeof auditLogConfig === 'object' && auditLogConfig !== null && auditLogConfig.enabled !== false)
+    ) {
+      imports.push(
+        CoreAuditLogModule.forRoot({
+          ...overrides?.auditLog,
+          path: typeof auditLogConfig === 'object' ? auditLogConfig.path : undefined,
+          roles: typeof auditLogConfig === 'object' ? auditLogConfig.roles : undefined,
+        }),
+      );
+    }
+
+    // Add CoreMailOutboxModule when mailOutbox is configured (boolean shorthand, presence implies enabled). Without it
+    // EmailService sends directly, as before.
+    const mailOutboxConfig = config.mailOutbox;
+    if (
+      mailOutboxConfig === true ||
+      (typeof mailOutboxConfig === 'object' && mailOutboxConfig !== null && mailOutboxConfig.enabled !== false)
+    ) {
+      imports.push(
+        CoreMailOutboxModule.forRoot({
+          ...overrides?.mailOutbox,
+          path: typeof mailOutboxConfig === 'object' ? mailOutboxConfig.path : undefined,
+          roles: typeof mailOutboxConfig === 'object' ? mailOutboxConfig.roles : undefined,
         }),
       );
     }

@@ -85,12 +85,13 @@ export class CoreTrustProxyInitializer implements OnApplicationBootstrap, OnModu
   /**
    * Which IP-keyed limiters are on.
    *
-   * Read from config rather than injected, so this provider stays free of import edges to the auth
-   * and better-auth modules. Both follow "presence implies enabled". The AI limiter is deliberately
-   * absent: it keys on the user id, so `trust proxy` does not affect it.
+   * Read from config rather than injected, so this provider stays free of import edges to the auth,
+   * better-auth and throttler modules. All three follow "presence implies enabled" (`throttler` also
+   * takes `true`). The AI limiter is deliberately absent: it keys on the user id, so `trust proxy`
+   * does not affect it.
    */
   protected enabledIpRateLimiters(): string[] {
-    return (['auth.rateLimit', 'betterAuth.rateLimit'] as const).filter((path) => {
+    return (['auth.rateLimit', 'betterAuth.rateLimit', 'throttler'] as const).filter((path) => {
       const config = ConfigService.getFastButReadOnly<{ enabled?: boolean } | boolean>(path);
       if (config === undefined || config === null || config === false) {
         return false;

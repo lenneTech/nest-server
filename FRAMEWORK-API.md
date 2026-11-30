@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-11-25 (v12.11.3)
+> Auto-generated from source code as of 2026-11-26 (v12.12.0)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -15,6 +15,7 @@
   - `ai?`: `boolean | IAi` — Configuration for the AI assistant module.
   - `appUrl?`: `string` — Base URL of the frontend/app application.
   - `apiTokens?`: `boolean | IApiTokens` (default: `undefined (disabled)`) — API tokens: bearer credentials for machine clients and embedded pages that cannot carry a session
+  - `auditLog?`: `boolean | IAuditLog` — Audit log (DEV-4432): who created, changed, deleted or restored which record of the models a project names, and
   - `auth?`: `IAuth` — Authentication system configuration
   - `automaticObjectIdFiltering?`: `boolean` — Automatically detect ObjectIds in string values in FilterQueries
   - `baseUrl?`: `string` — Base URL of the API server.
@@ -43,6 +44,7 @@
   - `jwt?`: `IJwt & JwtModuleOptions & { refresh?: IJwt & { renewal?: boolean; }; sameToke...` — Configuration of JavaScript Web Token (JWT) module
   - `loadLocalConfig?`: `string | boolean` (default: `false`) — Load a local configuration file and merge it over this environment's configuration
   - `logExceptions?`: `boolean` — Log exceptions (for better debugging)
+  - `mailOutbox?`: `boolean | IMailOutbox` — Mail outbox (DEV-4433): every mail of `EmailService` — the framework's auth mails included — is stored first and
   - `mongoose?`: `{ collation?: CollationOptions; modelDocumentation?: boolean; options?: Mongo...` — Configuration for Mongoose
   - `multiTenancy?`: `IMultiTenancy` (default: `undefined (disabled)`) — Multi-tenancy configuration for tenant-based data isolation.
   - `permissions?`: `boolean | IPermissions` (default: `undefined (disabled)`) — Permissions report module (development tool).
@@ -57,6 +59,7 @@
   - `swagger?`: `boolean` (default: `undefined (served only in `local`, `ci` and `e2e`)`) — Whether `setupSwagger()` serves the API documentation (12.7.0+), decided by `isSwaggerEnabled()`.
   - `systemSetup?`: `ISystemSetup` — System setup configuration for initial admin creation.
   - `templates?`: `{ engine?: string; path?: string; }` — Templates
+  - `throttler?`: `boolean | IThrottler` — Rate limit for a project's routes, on top of `@nestjs/throttler` (DEV-4431): `@Throttle()` on a route or a
   - `trustProxy?`: `string | number | boolean | string[]` (default: `false (Express default — the forwarded chain is not trusted)`) — Express `trust proxy` setting — how far up the `X-Forwarded-For` chain this app believes.
   - `tus?`: `boolean | ITusConfig` — TUS resumable upload configuration.
 
@@ -226,6 +229,9 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
 ### ICoreModuleOverrides
 
   - `apiToken?`: `{ model?: Type<any>; service?: Type<any>; }` — Override API token collaborators with project-specific subclasses (`apiTokens` config).
+  - `auditLog?`: `{ controller?: Type<any>; service?: Type<any>; }` — Override the audit log's read endpoint and/or service (`auditLog` config).
+  - `mailOutbox?`: `{ controller?: Type<any>; service?: Type<any>; }` — Override the mail outbox's admin endpoints and/or service (`mailOutbox` config).
+  - `throttler?`: `{ guard?: Type<any>; }` — Override the rate limit guard (`throttler` config). `guard` must extend `CoreThrottlerGuard` (e.g. to count a
   - `sync?`: `{ controller?: Type<any>; hintsController?: Type<any>; resolver?: Type<any>; ...` — Override the offline sync endpoints, the hint subscription and their service (`sync` config).
   - `ai?`: `{ budgetService?: Type<any>; connectionResolver?: Type<any>; connectionServic...` — Override AI module collaborators with project-specific subclasses.
   - `betterAuth?`: `{ controller?: Type<any>; resolver?: Type<any>; }` — Override BetterAuth controller and/or resolver.
@@ -326,6 +332,7 @@ Generic: `CrudService<Model, CreateInput, UpdateInput>`
 - `async aggregateForce(pipeline: PipelineStage[], serviceOptions?: ServiceOptions)`: `Promise<T>` — Aggregate without checks or restrictions
 - `async aggregateRaw(pipeline: PipelineStage[], serviceOptions?: ServiceOptions)`: `Promise<T>` — Aggregate without checks, restrictions or preparations
 - `async create(input: PlainObject<CreateInput>, serviceOptions?: ServiceOptions)`: `Promise<Model>` — Create item
+- `async createInProcess(data: { input?: any; }, serviceOptions?: ServiceOptions)`: `Promise<any>` — The write of `create()`, inside `process()`
 - `async createForce(input: PlainObject<CreateInput>, serviceOptions?: ServiceOptions)`: `Promise<Model>` — Create item without checks or restrictions
 - `async createRaw(input: PlainObject<CreateInput>, serviceOptions?: ServiceOptions)`: `Promise<Model>` — Create item without checks, restrictions or preparations
 - `distinct(property: string, serviceOptions?: ServiceOptions)`: `Promise<string[]>` — Get distinct values of a property
@@ -355,6 +362,10 @@ Generic: `CrudService<Model, CreateInput, UpdateInput>`
 - `async updateForce(id: string, input: PlainObject<UpdateInput>, serviceOptions?: ServiceOptions)`: `Promise<Model>` — Update item via ID without checks or restrictions
 - `async updateRaw(id: string, input: PlainObject<UpdateInput>, serviceOptions?: ServiceOptions)`: `Promise<Model>` — Update item via ID without checks, restrictions or preparations
 - `async delete(id: string, serviceOptions?: ServiceOptions)`: `Promise<Model>` — Delete item via ID
+- `auditBefore(stored: Record<string, any>, input: unknown)`: `Map<string, string>` — The stored values of the fields an update names, compared after the write; `undefined` when nobody logs
+- `async auditCreated(created: R, input: unknown, serviceOptions?: ServiceOptions)`: `Promise<R>` — Log a created record with the names of the fields its input set; answers the record
+- `async auditUpdated(id: string, before: Map<string, string>, written: Record<string, any>, serviceOptions?: ServiceOptions)`: `Promise<void>` — Log an update with the names of the fields whose value changed; an update that changed nothing is not logged
+- `async reportAudit(action: AuditAction, recordId: string, fields: string[], serviceOptions?: ServiceOptions)`: `Promise<void>` — Hand a successful write to the audit log — names only, never values. A no-op without the module or for a model it
 - `withTombstones(query: Q, serviceOptions?: ServiceOptions)`: `Q` — A Mongoose query or aggregation that also sees tombstones when the caller asked (`includeTombstones`)
 - `expectedVersionOf(serviceOptions?: ServiceOptions)`: `number` — `serviceOptions.expectedVersion`, checked; only a synchronized model has a version
 - `assertVersion(id: string, stored: any, expectedVersion: number)`: `void` — The early answer to a conditional change on a record that already has another version
@@ -382,17 +393,20 @@ Generic: `CrudService<Model, CreateInput, UpdateInput>`
 |--------|------|------|
 | `ai` | README, CHECKLIST | `src/core/modules/ai/` |
 | `api-token` | README, CHECKLIST | `src/core/modules/api-token/` |
+| `audit-log` | README | `src/core/modules/audit-log/` |
 | `auth` | README | `src/core/modules/auth/` |
 | `better-auth` | README, CHECKLIST | `src/core/modules/better-auth/` |
 | `error-code` | CHECKLIST | `src/core/modules/error-code/` |
 | `file` | README, CHECKLIST | `src/core/modules/file/` |
 | `health-check` | — | `src/core/modules/health-check/` |
 | `hub` | README, CHECKLIST | `src/core/modules/hub/` |
+| `mail-outbox` | README | `src/core/modules/mail-outbox/` |
 | `migrate` | README | `src/core/modules/migrate/` |
 | `permissions` | README, CHECKLIST | `src/core/modules/permissions/` |
 | `sync` | README, CHECKLIST | `src/core/modules/sync/` |
 | `system-setup` | README, CHECKLIST | `src/core/modules/system-setup/` |
 | `tenant` | README, CHECKLIST | `src/core/modules/tenant/` |
+| `throttler` | README | `src/core/modules/throttler/` |
 | `tus` | README, CHECKLIST | `src/core/modules/tus/` |
 | `user` | — | `src/core/modules/user/` |
 

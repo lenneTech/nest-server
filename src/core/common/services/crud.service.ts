@@ -10,6 +10,14 @@ import { mergePlain, prepareServiceOptionsForCreate } from '../helpers/input.hel
 import { ServiceOptions } from '../interfaces/service-options.interface.js';
 import type { FindOptions, Where } from '../persistence/data-store.interface.js';
 import { getModelDescriptor } from '../persistence/model-metadata.registry.js';
+import {
+  type AuditAction,
+  auditChangedFields,
+  auditInputFields,
+  auditSnapshot,
+  getAuditLogListener,
+} from '../persistence/audit-log.registry.js';
+import { resolveAuditActorId } from '../persistence/policies/audit.policy.js';
 import { getSyncAccessListener } from '../persistence/sync-access.registry.js';
 import { UnsupportedCapabilityError } from '../persistence/unsupported-capability.error.js';
 import { isDuplicateIdError } from '../persistence/mongoose-data-store.js';
@@ -84,41 +92,42 @@ export abstract class CrudService<
   async create(input: PlainObject<CreateInput>, serviceOptions?: ServiceOptions): Promise<Model> {
     serviceOptions = prepareServiceOptionsForCreate(serviceOptions);
     return this.process(
-      async (data) => {
-        const currentUserId = serviceOptions?.currentUser?.id;
-        const createId = serviceOptions?.createId;
-        if (this.usesNeutralStore) {
-          return this.syncChanged(
-            await this.dataStore.insert({
-              ...data.input,
-              ...(createId === undefined || createId === null ? {} : { id: createId }),
-              createdBy: currentUserId,
-              updatedBy: currentUserId,
-            } as any),
-          );
-        }
-        const build = (id?: string) =>
-          new (this.mainDbModel as MongooseModel<Document & Model>)({
-            ...data.input,
-            ...(id === undefined ? {} : { _id: id }),
-            createdBy: currentUserId,
-            updatedBy: currentUserId,
-          });
-        const sync = this.mongoSync;
-        if (!sync) {
-          return build(createId ?? undefined).save();
-        }
-        // A synchronized model keeps a client's id in its format and replaces a taken server id (plan §3.3, E6)
-        const supplied = createId ?? suppliedId(data.input ?? {});
-        if (supplied !== undefined && supplied !== null) {
-          return this.syncChanged(
-            await build(assertClientId(supplied, sync.idFormat, this.mainDbModel.modelName)).save(),
-          );
-        }
-        return this.syncChanged(await insertWithServerId(sync.idFormat, (id) => build(id).save(), isDuplicateIdError));
-      },
+      async (data) => this.auditCreated(await this.createInProcess(data, serviceOptions), data.input, serviceOptions),
       { input, serviceOptions },
     );
+  }
+
+  /** The write of `create()`, inside `process()` */
+  protected async createInProcess(data: { input?: any }, serviceOptions?: ServiceOptions): Promise<any> {
+    const currentUserId = serviceOptions?.currentUser?.id;
+    const createId = serviceOptions?.createId;
+    if (this.usesNeutralStore) {
+      return this.syncChanged(
+        await this.dataStore.insert({
+          ...data.input,
+          ...(createId === undefined || createId === null ? {} : { id: createId }),
+          createdBy: currentUserId,
+          updatedBy: currentUserId,
+        } as any),
+      );
+    }
+    const build = (id?: string) =>
+      new (this.mainDbModel as MongooseModel<Document & Model>)({
+        ...data.input,
+        ...(id === undefined ? {} : { _id: id }),
+        createdBy: currentUserId,
+        updatedBy: currentUserId,
+      });
+    const sync = this.mongoSync;
+    if (!sync) {
+      return build(createId ?? undefined).save();
+    }
+    // A synchronized model keeps a client's id in its format and replaces a taken server id (plan §3.3, E6)
+    const supplied = createId ?? suppliedId(data.input ?? {});
+    if (supplied !== undefined && supplied !== null) {
+      return this.syncChanged(await build(assertClientId(supplied, sync.idFormat, this.mainDbModel.modelName)).save());
+    }
+    return this.syncChanged(await insertWithServerId(sync.idFormat, (id) => build(id).save(), isDuplicateIdError));
   }
 
   /**
@@ -718,6 +727,7 @@ export abstract class CrudService<
           // The same write as on MongoDB: the stored record merged with the input, written back whole — minus
           // the id, which never changes, and the update time, which the store stamps
           const before = this.syncAccessSnapshot(stored);
+          const auditBefore = this.auditBefore(stored, data.input);
           const merged = mergePlain(stored, data.input, { updatedBy: serviceOptions?.currentUser?.id });
           const { _id: _mongoId, id: _id, updatedAt: _updatedAt, ...patch } = merged as Record<string, any>;
           const updated =
@@ -729,6 +739,7 @@ export abstract class CrudService<
           if (updated) {
             await this.reportSyncAccessMove(before, merged);
             this.reportSyncChange(before, merged);
+            await this.auditUpdated(id, auditBefore, merged, serviceOptions);
           }
           return updated;
         },
@@ -744,6 +755,7 @@ export abstract class CrudService<
       async (data) => {
         const currentUserId = serviceOptions?.currentUser?.id;
         const before = this.syncAccessSnapshot(dbObject);
+        const auditBefore = this.auditBefore(dbObject, data.input);
         const merged = mergePlain(dbObject, data.input, { updatedBy: currentUserId });
         const query =
           expectedVersion === undefined
@@ -760,6 +772,7 @@ export abstract class CrudService<
         }
         await this.reportSyncAccessMove(before, merged);
         this.reportSyncChange(before, merged);
+        await this.auditUpdated(id, auditBefore, merged, serviceOptions);
         return updated;
       },
       { dbObject, input, serviceOptions },
@@ -801,6 +814,7 @@ export abstract class CrudService<
         async () => {
           await this.removeOrTombstone(id, expectedVersion);
           this.reportSyncChange(stored);
+          await this.reportAudit('delete', id, [], serviceOptions);
           return stored;
         },
         { dbObject: stored, serviceOptions },
@@ -824,10 +838,91 @@ export abstract class CrudService<
         } else {
           await this.mainDbModel.findByIdAndDelete(id).exec();
         }
+        await this.reportAudit('delete', id, [], serviceOptions);
         return dbObject;
       },
       { dbObject, serviceOptions },
     );
+  }
+
+  // -- audit log (`auditLog` config, DEV-4432) ---------------------------------------------------------------
+
+  /** The audit log's listener when it logs this model; `undefined` otherwise — one check without the module */
+  protected get auditListener() {
+    const listener = getAuditLogListener();
+    return listener?.isAudited(this.auditModelName, this.mainModelConstructor) ? listener : undefined;
+  }
+
+  /** The name the audit log knows this service's model by: the registered model name */
+  protected get auditModelName(): string {
+    return this.dataStore?.modelName ?? this.mainDbModel?.modelName ?? this.mainModelConstructor?.name;
+  }
+
+  /** The stored values of the fields an update names, compared after the write; `undefined` when nobody logs */
+  protected auditBefore(stored: Record<string, any> | undefined, input: unknown): Map<string, string> | undefined {
+    return this.auditListener ? auditSnapshot(stored, input as Record<string, any>) : undefined;
+  }
+
+  /** Log a created record with the names of the fields its input set; answers the record */
+  protected async auditCreated<R>(created: R, input: unknown, serviceOptions?: ServiceOptions): Promise<R> {
+    const record = created as Record<string, any>;
+    const id = record?.id ?? record?._id;
+    if (id !== undefined && id !== null) {
+      await this.reportAudit(
+        'create',
+        String(getStringIds(id)),
+        auditInputFields(input as Record<string, any>),
+        serviceOptions,
+      );
+    }
+    return created;
+  }
+
+  /** Log an update with the names of the fields whose value changed; an update that changed nothing is not logged */
+  protected async auditUpdated(
+    id: string,
+    before: Map<string, string> | undefined,
+    written: Record<string, any>,
+    serviceOptions?: ServiceOptions,
+  ): Promise<void> {
+    if (!before) {
+      return;
+    }
+    const fields = auditChangedFields(before, written);
+    if (fields.length) {
+      await this.reportAudit('update', id, fields, serviceOptions);
+    }
+  }
+
+  /**
+   * Hand a successful write to the audit log — names only, never values. A no-op without the module or for a model it
+   * does not log; a failure is logged, never thrown: the write it follows has happened.
+   */
+  protected async reportAudit(
+    action: AuditAction,
+    recordId: string,
+    fields: string[],
+    serviceOptions?: ServiceOptions,
+  ): Promise<void> {
+    const listener = this.auditListener;
+    if (!listener) {
+      return;
+    }
+    const model = this.auditModelName;
+    try {
+      await listener.recordWrite({
+        action,
+        fields,
+        model,
+        recordId: String(getStringIds(recordId)),
+        userId: serviceOptions?.currentUser?.id ? String(serviceOptions.currentUser.id) : resolveAuditActorId(),
+      });
+    } catch (error) {
+      Logger.error(
+        `Audit log entry for ${action} of ${model} ${recordId} not written: ${(error as Error)?.message ?? error}`,
+        this.constructor.name,
+      );
+    }
   }
 
   // -- synchronized models (`@PersistedModel({ sync })`) ------------------------------------------------------

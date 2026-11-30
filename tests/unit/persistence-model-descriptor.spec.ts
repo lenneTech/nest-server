@@ -34,6 +34,9 @@ import { CoreApiTokenModel } from '../../src/core/modules/api-token/core-api-tok
 import { CoreTenantMemberModel } from '../../src/core/modules/tenant/core-tenant-member.model';
 import { FILE_METADATA_MODELS } from '../../src/core/modules/file/file-metadata.models';
 import { SyncMutationSchema, SyncStateSchema } from '../../src/core/modules/sync/core-sync-infrastructure.models';
+import { AuditLogEntrySchema } from '../../src/core/modules/audit-log/core-audit-log.models';
+import { MailOutboxEntrySchema } from '../../src/core/modules/mail-outbox/core-mail-outbox.models';
+import { ThrottlerCounterSchema } from '../../src/core/modules/throttler/core-throttler.models';
 import { FileInfo } from '../../src/server/modules/file/file-info.model';
 import { User } from '../../src/server/modules/user/user.model';
 
@@ -254,6 +257,9 @@ describe('persistence model descriptor', () => {
       ['AiMcpOAuthRefreshToken', AiMcpOAuthRefreshTokenSchema],
       ['SyncMutation', SyncMutationSchema],
       ['SyncState', SyncStateSchema],
+      ['CoreAuditLogEntry', AuditLogEntrySchema],
+      ['CoreMailOutboxEntry', MailOutboxEntrySchema],
+      ['CoreThrottlerCounter', ThrottlerCounterSchema],
     ];
     for (const [name, schema] of inline) {
       const declared = new DeclaredSchema({ definition: schema.obj, options: schema.options });
