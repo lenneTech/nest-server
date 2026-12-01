@@ -1,6 +1,6 @@
 import type { FieldDescriptor, IndexDescriptor, ModelDescriptor } from '../../model-descriptor.interface.js';
 import { UnsupportedQueryError } from '../sql-errors.js';
-import { columnName, quoteIdentifier, SqlLiterals, sqlLiteral } from '../sql-naming.js';
+import { columnName, quoteIdentifier, quoteRoleName, SqlLiterals, sqlLiteral } from '../sql-naming.js';
 import { schemaHash, shortName, tableName } from '../sql-schema.shared.js';
 import { isLiveFilter, SYNC_SEQUENCE_FIELD } from '../../sync-model.js';
 import { compilePostgresWhere } from './postgres-where.compiler.js';
@@ -303,7 +303,7 @@ export function addCheckStatement(table: string, check: DesiredCheck): string {
 }
 
 export function grantStatement(table: string, appRole: string): string {
-  return `GRANT SELECT, INSERT, UPDATE, DELETE ON ${quoteIdentifier(table)} TO ${quoteIdentifier(appRole)}`;
+  return `GRANT SELECT, INSERT, UPDATE, DELETE ON ${quoteIdentifier(table)} TO ${quoteRoleName(appRole)}`;
 }
 
 /**
@@ -346,7 +346,7 @@ export function syncTableStatements(table: string, sync: DesiredSync, appRole: s
   const sequence = quoteIdentifier(sync.sequence);
   return [
     `CREATE SEQUENCE IF NOT EXISTS ${sequence}`,
-    `GRANT USAGE ON SEQUENCE ${sequence} TO ${quoteIdentifier(appRole)}`,
+    `GRANT USAGE ON SEQUENCE ${sequence} TO ${quoteRoleName(appRole)}`,
     `CREATE TRIGGER ${quoteIdentifier(SYNC_TRIGGER)} BEFORE INSERT OR UPDATE ON ${quoted} FOR EACH ROW EXECUTE FUNCTION ${quoteIdentifier(SYNC_STAMP_FUNCTION)}(${sqlLiteral(sync.sequence)})`,
     `UPDATE ${quoted} AS t SET "sync_seq" = n.seq FROM (SELECT "id", nextval(${sqlLiteral(sync.sequence)}::regclass) AS seq FROM (SELECT "id" FROM ${quoted} WHERE "sync_seq" IS NULL ORDER BY "id") AS o) AS n WHERE t."id" = n."id"`,
   ];

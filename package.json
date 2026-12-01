@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "12.12.1",
+  "version": "12.12.2",
   "type": "module",
   "description": "Server framework in TypeScript on top of NestJS: GraphQL and REST APIs on MongoDB, PostgreSQL, MySQL or MariaDB, with authentication, field-level permissions, multi-tenancy, offline sync and an AI assistant.",
   "keywords": [
@@ -288,8 +288,8 @@
     "nodemon": "3.1.14",
     "otpauth": "9.6.0",
     "oxfmt": "0.80.0",
-    "oxlint": "1.94.0",
-    "oxlint-tsgolint": "7.0.2008",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "pg": "8.23.1",
     "playwright-core": "1.65.1",
     "rimraf": "6.1.4",

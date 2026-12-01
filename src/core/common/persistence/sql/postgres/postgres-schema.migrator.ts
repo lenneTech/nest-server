@@ -1,7 +1,7 @@
 import type { ModelDescriptor } from '../../model-descriptor.interface.js';
 import { isForeignColumn } from '../../persistence-runtime.registry.js';
 import type { SqlExecutor, SqlQueryResult, SqlStatement, SqlTenantScope } from '../sql-executor.interface.js';
-import { quoteIdentifier } from '../sql-naming.js';
+import { quoteIdentifier, quoteRoleName } from '../sql-naming.js';
 import {
   LOCK_MODEL,
   type SchemaChange,
@@ -157,7 +157,7 @@ export async function planPostgresSchema(
     changes.push({
       description: `let ${options.appRole} use schema ${catalog.schema}`,
       kind: 'automatic',
-      statements: [`GRANT USAGE ON SCHEMA ${quoteIdentifier(catalog.schema)} TO ${quoteIdentifier(options.appRole)}`],
+      statements: [`GRANT USAGE ON SCHEMA ${quoteIdentifier(catalog.schema)} TO ${quoteRoleName(options.appRole)}`],
     });
   }
   for (const table of tables) {

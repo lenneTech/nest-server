@@ -152,7 +152,7 @@ describe('Story: Better-Auth Privilege-Escalation Prevention', () => {
 
   describe('POST /iam/update-user cannot self-set `roles`', () => {
     it('SECURITY: rejects {"roles":["admin"]} from a non-admin AND leaves roles unchanged', async () => {
-      const { email, token, userId } = await createSignedInUser('roles-attack');
+      const { email, token } = await createSignedInUser('roles-attack');
       expect(token).not.toBe('');
 
       // Sanity: the freshly registered user starts with no roles.
@@ -179,8 +179,6 @@ describe('Story: Better-Auth Privilege-Escalation Prevention', () => {
       // And the resolver-level role check must agree.
       const model = await userService.getViaEmail(email);
       expect(model.hasRole(RoleEnum.ADMIN)).toBe(false);
-
-      void userId;
     });
 
     it('SECURITY: rejects {"verified":true} from a non-admin AND leaves verified false (email-verification bypass)', async () => {
