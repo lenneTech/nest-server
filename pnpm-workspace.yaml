@@ -95,9 +95,17 @@ auditConfig:
     # (minimatch ^3, 3.1.5 resolved) no longer pulls an affected version and left the declaration.
     - GHSA-g3hv-75wg-m249
     - GHSA-3g3m-2fjr-6pw4
+    # GHSA-qxr8-q827-836c (glob >= 13.0.5 <= 14.0.5, moderate), since 11.46.8. Verified 2026-12-01: the fix exists only
+    # in glob 14.0.6 (13.0.7 is still in range), and @nestjs/cli 11.0.24 (the newest 11.x) pins glob 13.0.6 exactly.
+    # rimraf 6.1.4 moved to glob ^14.0.3 (14.0.7 resolved), so the CLI is the only consumer left; that also took
+    # rimraf out of the GHSA-3g3m-2fjr-6pw4 declaration above, whose fix glob now also backported to 13.0.7 — which the
+    # CLI's exact 13.0.6 pin cannot take either. The CLI's glob matches the developer's own build patterns, never
+    # request input.
+    - GHSA-qxr8-q827-836c
   unusableFixConsumers:
     GHSA-g3hv-75wg-m249: '@swc/cli@0.8.1 + @ts-morph/common@0.29.0 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
-    GHSA-3g3m-2fjr-6pw4: '@nestjs/cli@11.0.24 + rimraf@6.1.3 cannot use 14.0.2'
+    GHSA-3g3m-2fjr-6pw4: '@nestjs/cli@11.0.24 cannot use 13.0.7, 14.0.2'
+    GHSA-qxr8-q827-836c: '@nestjs/cli@11.0.24 cannot use 14.0.6'
 
 peerDependencyRules:
   allowedVersions:
@@ -506,7 +514,7 @@ overrides:
   # (memory leak) and well above the 2.0.5 that fixes GHSA-frvp-7c67-39w9 (static-file path
   # traversal). Keeping it would have held the package at 2.0.11 for no benefit. The old comment's
   # "regresses to 1.19.14" is stale - that was true while the SDK declared ^1.19.9 alone.
-  # Security: i18next — GHSA-6jcc-5g8w-32mx (medium, patched 26.3.4; in GitHub's global database since 2026-11-24, so
+  # Security: i18next — GHSA-6jcc-5g8w-32mx (medium, patched 26.3.4; in GitHub's global database since 2026-11-23, so
   #   `pnpm audit` reports it) and GHSA-5jr9-983r-c8x4 (high, ReDoS in the nesting regexp, patched 26.4.4):
   #   @compodoc/compodoc 2.0.0 (newest) exact-pins i18next 26.3.3 for its own UI strings. Dev tooling only
   #   (`pnpm run docs`). Target is the oldest 26.x that clears both, as on the current line since 12.10.0. Remove once

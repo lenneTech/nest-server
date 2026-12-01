@@ -8,7 +8,7 @@
 ARG API_DIR=.
 
 # Stage 1: Install dependencies
-FROM node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd AS deps
+FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS deps
 WORKDIR /app
 
 # Build tools for bcrypt native addon
@@ -40,7 +40,7 @@ RUN npm install -g "$(node -p "require('./package.json').packageManager.split('+
 RUN pnpm install --frozen-lockfile --ignore-scripts && pnpm rebuild bcrypt
 
 # Stage 2: Build
-FROM node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd AS builder
+FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS builder
 ARG API_DIR=.
 WORKDIR /app
 
@@ -58,7 +58,7 @@ RUN cd ${API_DIR} && pnpm run build
 RUN CI=true pnpm install --frozen-lockfile --prod --ignore-scripts
 
 # Stage 3: Production runner
-FROM node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 ARG API_DIR=.
 WORKDIR /app
 ENV NODE_ENV=production
