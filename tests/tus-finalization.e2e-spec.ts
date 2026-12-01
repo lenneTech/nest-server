@@ -49,7 +49,7 @@ const FILE_BUCKET = `nest-server-tus-final-${Date.now()}-p${process.pid}`;
 const STAGING_BUCKET = `${FILE_BUCKET}-staging`;
 
 const START_CONTAINER
-  = 'docker run -d --name nest-server-2985-rustfs -p 9102:9000 -e RUSTFS_ROOT_USER=rustfs '
+  = 'docker run -d --name nest-server-2985-rustfs -p 127.0.0.1:9102:9000 -e RUSTFS_ROOT_USER=rustfs '
     + '-e RUSTFS_ROOT_PASSWORD=rustfs-secret -e RUSTFS_VOLUMES=/data rustfs/rustfs:1.0.0-rc.1 server /data';
 
 const s3Config = {

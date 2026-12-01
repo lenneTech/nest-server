@@ -534,7 +534,8 @@ project (`"type": "module"` in the package scope of the migrations directory) th
 `'../src/core/index.js'`, because ESM resolves no directory (12.12.0; before, `migrate up` stopped with
 `ERR_UNSUPPORTED_DIR_IMPORT`). The same applies to `migrate create --sql`. The path always names the source core, also
 while a build lies in `dist/`: `bin/migrate.js` then runs the compiled CLI, and until 12.12.1 the path was computed from
-its location, so such a migration imported `'../dist/src/core/index.js'`.
+its location, so such a migration imported `'../dist/src/core/index.js'` (`'../dist/core/index.js'` with
+`rootDir: 'src'`).
 
 ### TypeScript Loader
 

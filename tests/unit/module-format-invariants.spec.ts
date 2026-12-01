@@ -181,7 +181,9 @@ function topLevelAwaits(fileName: string, text: string): string[] {
   return found;
 }
 
-describe('module format invariants of shipped source', () => {
+// Four cases read and scan every file of the core synchronously: each under 2 s alone, but two of them timed out at the
+// 5 s default on a machine with a load average of 45 to 58 (2026-12-01), with nothing wrong in the source.
+describe('module format invariants of shipped source', { timeout: 30_000 }, () => {
   it('has no relative dynamic import() in src/', () => {
     const offenders = sourceFiles(SRC).flatMap((file) =>
       relativeDynamicImports(relative(SRC, file), readFileSync(file, 'utf8')),

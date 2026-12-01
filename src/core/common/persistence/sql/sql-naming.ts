@@ -46,6 +46,26 @@ export function quoteIdentifier(name: string): string {
 }
 
 /**
+ * A role name as PostgreSQL deployments actually spell it. Wider than {@link IDENTIFIER} by `-` and `$`, both harmless
+ * inside double quotes; a double quote, a backslash, whitespace or any other character still never gets through.
+ */
+const ROLE_NAME = /^[A-Za-z_][\w$-]*$/;
+
+/**
+ * Double-quote a database ROLE name (the application role a GRANT names) after checking it is one.
+ *
+ * Not {@link quoteIdentifier}: a table or column name comes from a model, a role name from the operator — the user of
+ * `NSC__DATABASE__URL`. Platforms name roles with hyphens (`<project>-<stage>-<service>-app`), which is a valid role
+ * in PostgreSQL once quoted, and `quoteIdentifier()` refused it: the boot stopped at the first GRANT.
+ */
+export function quoteRoleName(name: string): string {
+  if (!ROLE_NAME.test(name) || name.length > MAX_IDENTIFIER_LENGTH) {
+    throw new UnsupportedQueryError(`"${name}" is not a valid role name`);
+  }
+  return `"${name}"`;
+}
+
+/**
  * Backtick-quote an identifier for MySQL / MariaDB after checking it is one — with the same limit as PostgreSQL's
  * (MySQL allows 64), so a model's names are valid on every SQL database alike.
  */

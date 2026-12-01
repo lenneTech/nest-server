@@ -24,7 +24,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { PASSWORD_RESET_PATHS } from '../../src/core/modules/better-auth/core-better-auth-api.middleware';
@@ -32,7 +32,6 @@ import { PASSWORD_RESET_PATHS } from '../../src/core/modules/better-auth/core-be
 // Resolved from the workspace root rather than through `require.resolve`, which needs
 // `createRequire(import.meta.url)` and therefore an ESM module target this config does not use.
 const betterAuthDist = resolve(process.cwd(), 'node_modules/better-auth/dist');
-void dirname;
 
 /** Where each route's body schema lives in the installed package, and how to find it there. */
 const UPSTREAM_ROUTES = [

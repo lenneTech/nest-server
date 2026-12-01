@@ -18,7 +18,7 @@ const RUN_BUCKET = `nest-server-e2e-${Date.now()}-p${process.pid}`;
 // container `containerMatches()` rejects, so the next `pnpm test` tears it down
 // and recreates it — for a developer who followed the instructions.
 const START_CONTAINER
-  = 'docker run -d --name nest-server-2985-rustfs -p 9102:9000 -e RUSTFS_ROOT_USER=rustfs '
+  = 'docker run -d --name nest-server-2985-rustfs -p 127.0.0.1:9102:9000 -e RUSTFS_ROOT_USER=rustfs '
     + '-e RUSTFS_ROOT_PASSWORD=rustfs-secret -e RUSTFS_VOLUMES=/data rustfs/rustfs:1.0.0-rc.1 server /data';
 
 function createService(options: { autoCreateBucket?: boolean } = {}): CoreS3Service {

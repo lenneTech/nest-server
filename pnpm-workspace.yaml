@@ -95,7 +95,11 @@ overrides:
   # property) is fixed only in 27.1.3, a new major, and is still repository-only: once the global database lists it,
   # decide it like GHSA-g3hv (auditConfig). Remove once compodoc pins >= 26.4.4. Verified 2026-11-30 (fresh resolve
   # without the entry: i18next 26.3.3, audit reports GHSA-6jcc).
-  'i18next@>=26.0.0 <26.4.4': '26.4.4'
+  # 2026-12-01: raised 26.4.4 -> 26.7.2, key with it, as nest-server-starter did for 12.12.1. No new advisory covers
+  # 26.4.4, but the oldest-that-clears target held a generated project that hoists the starter's file and asks `^26` three
+  # minors back. 26.7.2 (published 2026-11-05) is the newest 26.x; 26.4.5 to 26.7.2 are fix-only releases. GHSA-q76c
+  # (`< 27.1.3`) still covers it, same assessment as above.
+  'i18next@>=26.0.0 <26.7.2': '26.7.2'
 
 # Supply-chain hold-back: never resolve a version published less than a day ago, so a compromised
 # release has time to be detected and unpublished. pnpm 11's own default, set explicitly so the policy

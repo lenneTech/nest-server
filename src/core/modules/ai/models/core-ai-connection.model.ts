@@ -316,13 +316,11 @@ export class CoreAiConnection extends CorePersistenceModel {
    * Compute the non-secret {@link hasApiKey} indicator and strip the encrypted
    * key from every output. Runs via the CheckSecurityInterceptor on responses.
    */
-  override securityCheck(user?: any, force?: boolean) {
+  override securityCheck(_user?: any, _force?: boolean) {
     this.hasApiKey = !!this.apiKeyEncrypted;
     this.apiKeyEncrypted = undefined;
     // Access to the whole model is already gated by @Restricted(ADMIN); nothing
-    // else to filter here. `force` and `user` are kept for signature symmetry.
-    void force;
-    void user;
+    // else to filter here. The parameters are kept for signature symmetry.
     return this;
   }
 }

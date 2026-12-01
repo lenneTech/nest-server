@@ -14,7 +14,7 @@ import type { ConfigService } from '../src/core/common/services/config.service';
  */
 const RUN_PREFIX = `nest-server-e2e-${Date.now()}-p${process.pid}`;
 
-const START_CONTAINER = 'docker run -d --name nest-server-2985-redis -p 6380:6379 redis:7.4-alpine';
+const START_CONTAINER = 'docker run -d --name nest-server-2985-redis -p 127.0.0.1:6380:6379 redis:7.4-alpine';
 
 function createService(): CoreRedisService {
   const redisConfig = {

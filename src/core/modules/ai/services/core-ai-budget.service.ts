@@ -134,10 +134,10 @@ export class CoreAiBudgetService extends CrudService<
   /**
    * Block the run with HTTP 429 if the user OR tenant has hit a finite limit.
    *
-   * @param language Deprecated and unused — the error-code translation layer now
+   * @param _language Deprecated and unused — the error-code translation layer now
    *   localizes the 429 message. Kept for call-site backward compatibility.
    */
-  async assertWithinBudget(userId?: string, tenantId?: string, language?: string): Promise<void> {
+  async assertWithinBudget(userId?: string, tenantId?: string, _language?: string): Promise<void> {
     for (const [scope, refId] of [
       ['user', userId],
       ['tenant', tenantId],
@@ -152,7 +152,6 @@ export class CoreAiBudgetService extends CrudService<
       const usage = await this.getUsage(scope === 'user' ? { userId: refId } : { tenantId: refId }, limit.period);
       if (this.exceeded(usage, limit)) {
         // Message is translated (de/en) by the error-code translation layer.
-        void language;
         throw new HttpException(ErrorCode.AI_BUDGET_EXCEEDED, HttpStatus.TOO_MANY_REQUESTS);
       }
     }

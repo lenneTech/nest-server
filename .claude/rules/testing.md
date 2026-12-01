@@ -215,14 +215,19 @@ pnpm run test:cleanup
   separate probe at all — its `beforeAll` IS the boot.
 
   ```bash
-  docker run -d --name nest-server-2985-redis -p 6380:6379 redis:7.4-alpine
-  docker run -d --name nest-server-2985-rustfs -p 9102:9000 -e RUSTFS_ROOT_USER=rustfs -e RUSTFS_ROOT_PASSWORD=rustfs-secret -e RUSTFS_VOLUMES=/data rustfs/rustfs:1.0.0-rc.1 server /data
+  docker run -d --name nest-server-2985-redis -p 127.0.0.1:6380:6379 redis:7.4-alpine
+  docker run -d --name nest-server-2985-rustfs -p 127.0.0.1:9102:9000 -e RUSTFS_ROOT_USER=rustfs -e RUSTFS_ROOT_PASSWORD=rustfs-secret -e RUSTFS_VOLUMES=/data rustfs/rustfs:1.0.0-rc.1 server /data
   ```
 
   Both tags are pinned, and these hints must stay identical to the tags in
   `scripts/test-infra.mjs` / `.github/actions/test-infra/action.yml`. `containerMatches()` compares
   the running container's image against the pinned one, so a hint that says `:latest` starts a
   container the next `pnpm test` tears down and recreates.
+
+  The same holds for the address. The script publishes every port on `127.0.0.1` only
+  (`bindAddress()`), because a `-p` without an address binds every interface, and the test databases
+  with their placeholder passwords were reachable from the network the machine was on.
+  `containerMatches()` compares the address too, so a container started without it is recreated.
 
   | Service | Port | Overridable via |
   |---------|------|-----------------|
@@ -413,7 +418,7 @@ pnpm run check:mutations -- --id=<id>       # one mutation
 pnpm run check:mutations -- --list          # the registry, without running anything
 pnpm run check:mutations -- --allow-dirty   # when the fix and its evidence share a working tree
 pnpm run check:mutations -- --jobs=4        # N mutations at a time (default: 2, or 4 on >=12 cores)
-pnpm run check:mutations -- --no-infra      # only the 531 that need no MongoDB
+pnpm run check:mutations -- --no-infra      # only the 535 that need no MongoDB
 pnpm run check:mutations -- --since=<ref>   # only mutations touching files changed since <ref>
 pnpm run check:mutations -- --shard=2/4     # this job's quarter of the selection (CI splits the full run)
 ```
@@ -433,7 +438,7 @@ when the registry, a vitest config or a setup file changed, since those can move
 commit, and in CI alongside the publish without blocking it. The price of caching is a cache that
 has to model each spec's full dependency closure correctly, and getting that wrong produces a stale
 PASS for a test that has since gone vacuous — exactly what the gate is there to prevent. Bad trade
-at 789 mutations.
+at 793 mutations.
 
 **Decided 2026-10-03 (repo owner): keep the full run.** Measured at 128 mutations, the CI job for
 11.41.6 took **14 minutes**. The trigger to revisit is that wall time, not the mutation count —
@@ -506,7 +511,7 @@ exactly the environment where the answer matters.
 
 Worth knowing before optimising the wrong thing: the specs behind all 258 e2e mutations add up to
 **~40 seconds**. The step takes ~740s. The remaining ~700s is paying vitest's startup — process
-spawn, transform, module graph, mongod connect, DB create and drop — once per mutation, 789 times.
+spawn, transform, module graph, mongod connect, DB create and drop — once per mutation, 793 times.
 That work is largely single-threaded I/O and barely scales with cores: the full registry measures
 **744s on a 12-core laptop and 777s on a 4-vCPU CI runner**.
 

@@ -170,12 +170,36 @@ function isLocal(host) {
   return ['0.0.0.0', '::', '::1', '127.0.0.1', 'localhost'].includes(host);
 }
 
+/**
+ * The address a container publishes its ports on: the loopback interface, never every interface.
+ *
+ * `docker run -p <host port>:<container port>` without an address binds 0.0.0.0 (and [::]), so every test
+ * database was reachable from each network the machine joined, a public WLAN included. They hold only test data,
+ * but under the placeholder passwords this file sets, so nothing else keeps a stranger out. The suites dial the
+ * host their env var names (`localhost` by default), so loopback is all they need. A host configured as an IPv6
+ * address gets the IPv6 loopback, because an IPv4 binding would not answer it.
+ */
+function bindAddress(host) {
+  return host === '::1' || host === '::' ? '::1' : '127.0.0.1';
+}
+
+/** The `docker run -p` value of one `[hostPort, containerPort]` pair, published on the container's bind address. */
+function publishSpec(container, [hostPort, containerPort]) {
+  const ip = bindAddress(container.host);
+  return `${ip.includes(':') ? `[${ip}]` : ip}:${hostPort}:${containerPort}`;
+}
+
+/** Every published port of a container, for the log lines. */
+function describePorts(container) {
+  return container.ports.map((pair) => publishSpec(container, pair)).join(', ');
+}
+
 const CONTAINERS = [
   {
     host: REDIS_HOST,
     image: 'redis:7.4-alpine',
     name: 'nest-server-2985-redis',
-    ports: [`${REDIS_PORT}:6379`],
+    ports: [[REDIS_PORT, 6379]],
     ready: (name) => run('docker', ['exec', name, 'redis-cli', 'ping']).stdout.trim() === 'PONG',
   },
   {
@@ -189,7 +213,7 @@ const CONTAINERS = [
     host: s3Url.host,
     image: 'rustfs/rustfs:1.0.0-rc.1',
     name: 'nest-server-2985-rustfs',
-    ports: [`${s3Url.port}:9000`],
+    ports: [[s3Url.port, 9000]],
     // No shell client to ping with, so probe the HTTP port directly.
     ready: () => httpReady(s3Url.host === '0.0.0.0' || s3Url.host === '::' ? '127.0.0.1' : s3Url.host, s3Url.port),
   },
@@ -202,7 +226,7 @@ const CONTAINERS = [
     host: PG_HOST,
     image: 'postgres:18.6-alpine3.24',
     name: 'nest-server-2985-postgres',
-    ports: [`${PG_PORT}:5432`],
+    ports: [[PG_PORT, 5432]],
     ready: postgresReady,
   },
   {
@@ -210,7 +234,7 @@ const CONTAINERS = [
     host: MYSQL_HOST,
     image: 'mysql:8.4.10',
     name: 'nest-server-2985-mysql',
-    ports: [`${MYSQL_PORT}:3306`],
+    ports: [[MYSQL_PORT, 3306]],
     ready: mysqlReady('mysql'),
   },
   {
@@ -218,7 +242,7 @@ const CONTAINERS = [
     host: MARIADB_HOST,
     image: 'mariadb:11.8.8',
     name: 'nest-server-2985-mariadb',
-    ports: [`${MARIADB_PORT}:3306`],
+    ports: [[MARIADB_PORT, 3306]],
     ready: mysqlReady('mariadb'),
   },
   {
@@ -226,7 +250,7 @@ const CONTAINERS = [
     host: MONGO_RS_HOST,
     image: 'mongo:8.0.4',
     name: 'nest-server-2985-mongo-rs',
-    ports: [`${MONGO_RS_PORT}:27017`],
+    ports: [[MONGO_RS_PORT, 27017]],
     ready: mongoReplicaSetReady,
   },
 ];
@@ -291,6 +315,10 @@ function containerState(name) {
  * forever, so the suites dial a port nothing is bound to. Comparing first means
  * the escape hatch works on an existing machine, not only on a fresh one.
  *
+ * The comparison includes the ADDRESS a port is published on. A container created before the ports moved to the
+ * loopback interface (`bindAddress()`) is still published on every interface, and without the address in the
+ * comparison it would stay reachable from the network until somebody removed it by hand.
+ *
  * A container we cannot inspect is left alone — never destroy on a failed probe.
  */
 function containerMatches(container) {
@@ -305,17 +333,19 @@ function containerMatches(container) {
   const bindings = run('docker', [
     'inspect',
     '-f',
-    '{{range $port, $conf := .HostConfig.PortBindings}}{{$port}}={{(index $conf 0).HostPort}} {{end}}',
+    '{{range $port, $conf := .HostConfig.PortBindings}}{{$port}}={{(index $conf 0).HostIp}}:{{(index $conf 0).HostPort}} {{end}}',
     container.name,
   ]);
   if (bindings.status !== 0) {
     return true;
   }
-  const actual = bindings.stdout.trim();
-  return container.ports.every((mapping) => {
-    const [hostPort, containerPort] = mapping.split(':');
-    return actual.includes(`${containerPort}/tcp=${hostPort}`);
-  });
+  // One token per published port, `6379/tcp=127.0.0.1:6380`; a port published on every interface reads
+  // `6379/tcp=:6380`. Whole tokens, so 6380 does not match a binding on 63801.
+  const actual = bindings.stdout.trim().split(/\s+/);
+  const ip = bindAddress(container.host);
+  return container.ports.every(([hostPort, containerPort]) =>
+    actual.includes(`${containerPort}/tcp=${ip}:${hostPort}`),
+  );
 }
 
 /**
@@ -371,7 +401,7 @@ async function up() {
     const state = containerState(container.name);
 
     if (state === 'running' && containerMatches(container)) {
-      console.log(`[test-infra] ${container.name} already running (${container.ports.join(', ')})`);
+      console.log(`[test-infra] ${container.name} already running (${describePorts(container)})`);
     } else {
       if (state) {
         // Exited/created from an earlier run, or running with a stale image /
@@ -379,8 +409,8 @@ async function up() {
         removeContainer(container.name);
       }
       const args = ['run', '-d', '--name', container.name];
-      for (const port of container.ports) {
-        args.push('-p', port);
+      for (const pair of container.ports) {
+        args.push('-p', publishSpec(container, pair));
       }
       for (const [key, value] of Object.entries(container.env ?? {})) {
         args.push('-e', `${key}=${value}`);
@@ -392,11 +422,11 @@ async function up() {
         // Include docker's own message: the realistic failure is "port is already
         // allocated", and without it the developer only learns THAT it failed.
         console.error(
-          `[test-infra] could not start ${container.name} (${container.ports.join(', ')}): ${describeFailure(created)}`,
+          `[test-infra] could not start ${container.name} (${describePorts(container)}): ${describeFailure(created)}`,
         );
         return false;
       }
-      console.log(`[test-infra] started ${container.name} (${container.ports.join(', ')})`);
+      console.log(`[test-infra] started ${container.name} (${describePorts(container)})`);
     }
 
     if (!(await waitFor(container))) {
@@ -436,7 +466,7 @@ function status() {
     return;
   }
   for (const container of CONTAINERS) {
-    const where = isLocal(container.host) ? container.ports.join(', ') : `external: ${container.host}`;
+    const where = isLocal(container.host) ? describePorts(container) : `external: ${container.host}`;
     console.log(`[test-infra] ${container.name}: ${containerState(container.name) || 'absent'} (${where})`);
   }
 }
