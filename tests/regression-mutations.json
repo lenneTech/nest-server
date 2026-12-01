@@ -7042,6 +7042,28 @@
       "driverSpecific": false
     },
     {
+      "id": "test-infra-publishes-on-all-interfaces",
+      "defect": "test-infra — up() published the containers without an address, so docker bound every interface and the test databases were reachable from the network.",
+      "file": "scripts/test-infra.mjs",
+      "find": "  return `${ip.includes(':') ? `[${ip}]` : ip}:${hostPort}:${containerPort}`;\n",
+      "replace": "  return `${hostPort}:${containerPort}`;\n",
+      "specs": [
+        "tests/unit/test-infra-bind-address.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "test-infra-ignores-published-address",
+      "defect": "test-infra — containerMatches() compared only the host port, so a running container published on every interface was reused and stayed reachable from the network.",
+      "file": "scripts/test-infra.mjs",
+      "find": "    actual.includes(`${containerPort}/tcp=${ip}:${hostPort}`),\n",
+      "replace": "    actual.some((token) => token.startsWith(`${containerPort}/tcp=`) && token.endsWith(`:${hostPort}`)),\n",
+      "specs": [
+        "tests/unit/test-infra-bind-address.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "session-cookie-object-accepted",
       "defect": "DEV-4138 — extractTokenFromRequest() passed a non-string cookie value (cookie-parser's parse of a `j:` cookie) on as the token, which the session lookup read as a MongoDB operator.",
       "file": "src/core/modules/better-auth/better-auth-token.service.ts",

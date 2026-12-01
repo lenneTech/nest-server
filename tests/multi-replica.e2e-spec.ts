@@ -159,7 +159,7 @@ describe('Multi-replica behavior (real Redis)', () => {
       await probe.onApplicationShutdown();
       throw new Error(
         'This suite needs a Redis on localhost:6380. Start one with:\n'
-        + '  docker run -d --name nest-server-2985-redis -p 6380:6379 redis:7.4-alpine\n'
+        + '  docker run -d --name nest-server-2985-redis -p 127.0.0.1:6380:6379 redis:7.4-alpine\n'
         + `Original error: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error },
       );
     }
