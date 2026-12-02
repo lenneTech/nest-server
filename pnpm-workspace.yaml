@@ -102,10 +102,18 @@ auditConfig:
     # CLI's exact 13.0.6 pin cannot take either. The CLI's glob matches the developer's own build patterns, never
     # request input.
     - GHSA-qxr8-q827-836c
+    # GHSA-c859-jr93-m5j4 (minimatch >= 7.4.0 <= 11.0.7, moderate: the output of `minimatch.escape()` matches more or
+    # less than the literal it escaped), since 2026-12-02. Owner decision 2026-11-15 ("as GHSA-g3hv"), applied when the
+    # global advisory database listed it (2026-12-01). Fixed only in 11.0.8; the same four consumers as GHSA-g3hv hold
+    # the copies below it, and none calls `minimatch.escape()` (@ts-morph/common, @swc/cli and nodemon call
+    # `minimatch(path, pattern)`; glob 13.0.6 re-exports `escape`, and @nestjs/cli 11, its only parent, never calls it).
+    # fork-ts-checker-webpack-plugin's minimatch 3.1.5 lies below the range.
+    - GHSA-c859-jr93-m5j4
   unusableFixConsumers:
     GHSA-g3hv-75wg-m249: '@swc/cli@0.8.1 + @ts-morph/common@0.29.0 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
     GHSA-3g3m-2fjr-6pw4: '@nestjs/cli@11.0.24 cannot use 13.0.7, 14.0.2'
     GHSA-qxr8-q827-836c: '@nestjs/cli@11.0.24 cannot use 14.0.6'
+    GHSA-c859-jr93-m5j4: '@swc/cli@0.8.1 + @ts-morph/common@0.29.0 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.8'
 
 peerDependencyRules:
   allowedVersions:
