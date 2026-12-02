@@ -7,6 +7,7 @@ import type {
   SqlTransaction,
 } from './sql-executor.interface.js';
 import { createMysqlExecutor } from './mysql/mysql-executor.js';
+import { toDrizzleSql } from './positional-placeholders.js';
 import { APPLY_SCOPE_SQL, guardPool, runInOwnTransaction, scopeParams } from './sql-session.js';
 
 /**
@@ -245,14 +246,9 @@ async function createDrizzleExecutor(options: SqlExecutorOptions): Promise<SqlEx
   const pool = await createPgPool(options);
   const db = drizzlePg.drizzle({ client: pool });
 
-  // Positional statement → Drizzle SQL with the values bound as parameters again. Only `$<digits>` placeholders
-  // are split, and the framework's compilers never emit one inside a literal. `sql.param()`, not `sql\`${value}\``:
-  // the template expands an array into a list of parameters, which turns a `text[]` into a row.
-  const toSql = (text: string, params: readonly unknown[]) =>
-    sql.join(
-      text.split(/\$(\d+)/).map((part, index) => (index % 2 ? sql.param(params[Number(part) - 1]) : sql.raw(part))),
-      sql.raw(''),
-    );
+  // Positional statement → Drizzle SQL with the values bound as parameters again. A `$<digits>` inside a quoted
+  // identifier, a literal or a dollar-quoted body is text, as on the server (`positional-placeholders.ts`).
+  const toSql = (text: string, params: readonly unknown[]) => toDrizzleSql(sql, text, params);
 
   return {
     close: () => pool.end(),

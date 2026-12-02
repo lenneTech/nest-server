@@ -145,6 +145,21 @@ describe.each(ENGINES)('SQL executor contract — %s (e2e)', (engine) => {
     expect((await executor.transaction((tx) => tx.run(statement, NONE))).rows).toEqual(expected);
   });
 
+  /**
+   * @regression   12.12.2 — the Drizzle executor bound every `$<digits>` of a statement inside a transaction, also in a
+   *   quoted identifier or a literal. A role name such as `app$7` (allowed since 12.12.2) or a column default such as
+   *   `'Price $5'` then went out as a placeholder with a stray value, and the schema GRANT stopped the boot.
+   * @seen-failing Let the Drizzle executor in src/core/common/persistence/sql/sql-executor.factory.ts split on every
+   *   `$<digits>` again instead of calling toDrizzleSql() — registered as mutation
+   *   `drizzle-executor-bypasses-placeholder-tokenizer` in tests/regression-mutations.json.
+   */
+  it('reads a $<digits> inside a quoted identifier or a literal as text, also inside a transaction', async () => {
+    const statement = { params: [5], text: `SELECT 'Price $7' AS "label$3", $1::int AS n` };
+    const expected = [{ label$3: 'Price $7', n: 5 }];
+    expect((await executor.run(statement, NONE)).rows).toEqual(expected);
+    expect((await executor.transaction((tx) => tx.run(statement, NONE))).rows).toEqual(expected);
+  });
+
   it('runs a transaction on one connection: commits together, rolls back when the callback throws', async () => {
     await executor.transaction(async (tx) => {
       await tx.run({ params: ['c-1'], text: "INSERT INTO items (id, label) VALUES ($1, 'first')" }, NONE);
