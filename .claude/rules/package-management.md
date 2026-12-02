@@ -452,6 +452,12 @@ glob (@nestjs/cli 11.0.24 pins glob 13.0.6 exactly, rimraf 6.1.3 needs ^13); the
 production tree and allows minimatch there only under `@ts-morph/common` (ts-morph, the Permissions module's
 scanner, matching globs the developer writes) — its `prodVia` form.
 
+Since 11.46.8 `GHSA-qxr8-q827-836c` (glob, @nestjs/cli 11.0.24 only), and since 2026-12-02 `GHSA-c859-jr93-m5j4`
+(minimatch `>= 7.4.0 <= 11.0.7`, moderate: `minimatch.escape()` output matches more or less than the literal; owner
+decision 2026-11-15, "as GHSA-g3hv"), fixed only in 11.0.8 and held below it by the same four consumers as
+GHSA-g3hv, none of which calls `minimatch.escape()`. It waited for GitHub's global advisory database (listed
+2026-12-01): a suppression of a GHSA the database does not know is `UNVERIFIED` and fails under `CI`.
+
 `GHSA-vfj7-8cjw-p6xm` (braces, via nodemon / npm-watch) was listed from 2026-10-11 until 11.43.4: a
 dev-tooling-only path of an advisory with no patched release at all, withdrawn by GitHub on 2026-10-23.
 **Before adding an entry, and before copying one into nest-server-starter:** since lt CLI 1.42.0 the

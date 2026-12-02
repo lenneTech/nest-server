@@ -81,6 +81,8 @@ const DEV_ONLY_SUPPRESSIONS: { ghsa: string; pkg: string; prodVia?: string; vuln
   { ghsa: 'GHSA-3g3m-2fjr-6pw4', pkg: 'glob', vulnerableInProd: /glob@/ },
   { ghsa: 'GHSA-qxr8-q827-836c', pkg: 'glob', vulnerableInProd: /glob@/ },
   { ghsa: 'GHSA-g3hv-75wg-m249', pkg: 'minimatch', prodVia: '@ts-morph/common', vulnerableInProd: /minimatch@/ },
+  // GHSA-c859 (minimatch <= 11.0.7, since 2026-12-02): the same production path as GHSA-g3hv, nothing else.
+  { ghsa: 'GHSA-c859-jr93-m5j4', pkg: 'minimatch', prodVia: '@ts-morph/common', vulnerableInProd: /minimatch@/ },
 ];
 
 describe('audit suppressions stay within their justification', () => {
