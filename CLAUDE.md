@@ -178,7 +178,7 @@ pnpm run check:esm      # Compiles what a vendor project receives as a "type": "
                         # named import Node cannot see in a CJS package, a type imported as a value,
                         # a missing `.js`; see .claude/rules/architecture.md → "Module Format"
 pnpm run check:vendor-lint # The core in the vendor layout, linted with nest-server-starter's .oxlintrc.json
-                        # (main on GitHub, or --starter=<path>), type-aware, warnings fail. A vendor
+                        # (release/12.6.x on GitHub, or --starter=<path>), type-aware, warnings fail. A vendor
                         # project lints with the STARTER's file: an exception only .oxlintrc.json here
                         # has is green in `lint` and a warning there. Unreachable: skipped locally, red in CI
 pnpm run check:without-mongodb # dist/ with mongoose, @nestjs/mongoose and mongodb unresolvable: loads, boots on

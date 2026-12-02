@@ -221,8 +221,8 @@ describe('check-vendor-lint — where the configuration comes from', () => {
 
     expect(result.error).toBeUndefined();
     expect(requested).toEqual([
-      'https://raw.githubusercontent.com/lenneTech/nest-server-starter/main/.oxlintrc.json',
-      'https://raw.githubusercontent.com/lenneTech/nest-server-starter/main/.oxlintignore',
+      'https://raw.githubusercontent.com/lenneTech/nest-server-starter/release/12.6.x/.oxlintrc.json',
+      'https://raw.githubusercontent.com/lenneTech/nest-server-starter/release/12.6.x/.oxlintignore',
     ]);
   });
 
