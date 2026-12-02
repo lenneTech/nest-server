@@ -81,6 +81,8 @@ const ROOT = join(__dirname, '../..');
  */
 const DEV_ONLY_SUPPRESSIONS: { ghsa: string; pkg: string; prodVia?: string; vulnerableInProd: RegExp }[] = [
   { ghsa: 'GHSA-g3hv-75wg-m249', pkg: 'minimatch', prodVia: '@ts-morph/common', vulnerableInProd: /minimatch@/ },
+  // GHSA-c859 (minimatch <= 11.0.7, since 2026-12-02): the same production path as GHSA-g3hv, nothing else.
+  { ghsa: 'GHSA-c859-jr93-m5j4', pkg: 'minimatch', prodVia: '@ts-morph/common', vulnerableInProd: /minimatch@/ },
 ];
 
 describe('audit suppressions stay within their justification', () => {
