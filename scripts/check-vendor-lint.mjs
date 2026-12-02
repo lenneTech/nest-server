@@ -20,7 +20,7 @@
  *      vendor project unnoticed.
  *
  * Where the starter's configuration comes from: the checkout named by `--starter=<path>` or NEST_SERVER_STARTER_PATH,
- * otherwise the starter's `main` on GitHub, which is what `lt fullstack init` gives a new project. An implicit sibling
+ * otherwise the starter's `release/12.6.x` on GitHub, the line a 12.6 project was created from. An implicit sibling
  * checkout is deliberately NOT used: a stale one answers about a configuration nobody gets any more. When the
  * configuration cannot be read, the gate warns and passes locally (offline work stays possible) and FAILS under `CI`,
  * where a skip nobody reads would be indistinguishable from a check that ran (the rule `check-overrides.mjs` follows).
@@ -46,7 +46,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TAG = '[vendor-lint]';
-const STARTER_RAW_URL = 'https://raw.githubusercontent.com/lenneTech/nest-server-starter/main';
+// The maintenance line checks against the starter of ITS line: a 12.6 vendor project carries the starter's
+// release/12.6.x configuration, and the starter's main moves on to oxlint rules this line's oxlint does not know.
+const STARTER_RAW_URL = 'https://raw.githubusercontent.com/lenneTech/nest-server-starter/release/12.6.x';
 const CONFIG_FILES = ['.oxlintrc.json', '.oxlintignore'];
 
 /**
@@ -145,7 +147,7 @@ export async function readStarterConfig({ fetchImpl = globalThis.fetch, starterP
       return { error: `${url} is not reachable (${error?.cause?.code || error?.message || error})` };
     }
   }
-  return { files, source: `${STARTER_RAW_URL} (nest-server-starter main)` };
+  return { files, source: `${STARTER_RAW_URL} (nest-server-starter release/12.6.x)` };
 }
 
 /**
