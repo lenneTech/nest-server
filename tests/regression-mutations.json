@@ -8913,6 +8913,39 @@
         "tests/unit/persistence-sql-role-name.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "drizzle-placeholder-split-ignores-quotes",
+      "defect": "12.12.2 \u2014 the Drizzle executor split every $<digits> of a statement into a bound parameter, also inside a quoted role name (allowed since 12.12.2), a literal or a dollar-quoted body, so GRANT \u2026 TO \"app$7\" went out as \"app$1\" with one bound value and the boot stopped on the Drizzle engine.",
+      "file": "src/core/common/persistence/sql/positional-placeholders.ts",
+      "find": "  /(\"(?:[^\"]|\"\")*\"|[Ee]'(?:[^'\\\\]|\\\\[\\s\\S]|'')*'|'(?:[^']|'')*'|\\$([A-Za-z_]\\w*)?\\$[\\s\\S]*?\\$\\2\\$|--[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/)|\\$(\\d+)/g;\n",
+      "replace": "  /()()\\$(\\d+)/g;\n",
+      "specs": [
+        "tests/unit/sql-positional-placeholders.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "drizzle-placeholder-comment-opens-literal",
+      "defect": "12.12.2 review of the Drizzle fix (never released) \u2014 the tokenizer read the apostrophe in a -- comment of a hand-written runSqlMigration({ engine: drizzle }) statement as the start of a literal, kept the placeholders up to the next quote as text, and Drizzle bound the next value to them: WHERE c = $2 received the value of $1.",
+      "file": "src/core/common/persistence/sql/positional-placeholders.ts",
+      "find": "  /(\"(?:[^\"]|\"\")*\"|[Ee]'(?:[^'\\\\]|\\\\[\\s\\S]|'')*'|'(?:[^']|'')*'|\\$([A-Za-z_]\\w*)?\\$[\\s\\S]*?\\$\\2\\$|--[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/)|\\$(\\d+)/g;\n",
+      "replace": "  /(\"(?:[^\"]|\"\")*\"|[Ee]'(?:[^'\\\\]|\\\\[\\s\\S]|'')*'|'(?:[^']|'')*'|\\$([A-Za-z_]\\w*)?\\$[\\s\\S]*?\\$\\2\\$)|\\$(\\d+)/g;\n",
+      "specs": [
+        "tests/unit/sql-positional-placeholders.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "drizzle-executor-bypasses-placeholder-tokenizer",
+      "defect": "12.12.2 \u2014 the Drizzle executor split every $<digits> of a statement inside a transaction into a bound parameter, also inside a quoted identifier or a literal, so a role name such as app$7 or a default such as 'Price $5' went out with a stray placeholder and the schema GRANT stopped the boot.",
+      "file": "src/core/common/persistence/sql/sql-executor.factory.ts",
+      "find": "  const toSql = (text: string, params: readonly unknown[]) => toDrizzleSql(sql, text, params);\n",
+      "replace": "  const toSql = (text: string, params: readonly unknown[]) =>\n    sql.join(\n      text.split(/\\$(\\d+)/).map((part: string, index: number) => (index % 2 ? sql.param(params[Number(part) - 1]) : sql.raw(part))),\n      sql.raw(''),\n    );\n",
+      "specs": [
+        "tests/persistence-sql-executor.e2e-spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

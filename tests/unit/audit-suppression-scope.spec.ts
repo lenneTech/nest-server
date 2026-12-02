@@ -25,13 +25,15 @@ const ROOT = join(__dirname, '../..');
 /**
  * Packages whose advisories are currently suppressed, and the production reach each justification allows.
  *
- * Since 2026-10-31 (owner decision, DEV-3899), one entry with a fix only in a new major that no consumer can take yet
+ * Since 2026-10-31 (owner decision, DEV-3899), entries with a fix only in a new major that no consumer can take yet
  * (`unusableFixConsumers` in `pnpm-workspace.yaml`, re-tested by `check:overrides`). GHSA-3g3m-2fjr-6pw4 (glob, via
  * rimraf) was the second until 2026-11-09, when rimraf 6.1.4 moved to glob 14:
  *
  * - GHSA-g3hv-75wg-m249 (minimatch): dev tooling only (nodemon, @swc/cli). Until 2026-11-19 it reached production
  *   through ts-morph's `@ts-morph/common`, guarded here in the `prodVia` form; @ts-morph/common 0.29.1 moved to
  *   minimatch 11, so no vulnerable minimatch (< 11) may appear in the production tree at all any more.
+ * - GHSA-c859-jr93-m5j4 (minimatch, since 2026-12-02, owner decision 2026-11-15): the same two dev tools, fixed only
+ *   in 11.0.8. Every production parent is on minimatch 11.0.9, so no minimatch up to 11.0.7 may appear there.
  *
  * Empty from 2026-10-24 until then. GHSA-vfj7-8cjw-p6xm (braces, via nodemon / npm-watch > chokidar@3)
  * had an entry here from 2026-10-11, an advisory with NO patched release at all, reached only
@@ -82,6 +84,8 @@ const ROOT = join(__dirname, '../..');
 const DEV_ONLY_SUPPRESSIONS: { ghsa: string; pkg: string; prodVia?: string; vulnerableInProd: RegExp }[] = [
   // Vulnerable range is < 11.0.1; the production tree carries minimatch 11 only (via @ts-morph/common 0.29.1).
   { ghsa: 'GHSA-g3hv-75wg-m249', pkg: 'minimatch', vulnerableInProd: /minimatch@(?:\d|10)\.|minimatch@11\.0\.0\b/ },
+  // Vulnerable range is >= 7.4.0 <= 11.0.7; the production tree carries minimatch 11.0.9 only.
+  { ghsa: 'GHSA-c859-jr93-m5j4', pkg: 'minimatch', vulnerableInProd: /minimatch@(?:\d|10)\.|minimatch@11\.0\.[0-7]\b/ },
 ];
 
 describe('audit suppressions stay within their justification', () => {

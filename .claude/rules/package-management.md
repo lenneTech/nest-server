@@ -496,6 +496,12 @@ out of the production tree. Until nest-server 12.10.1 it allowed one production 
 second entry until 2026-11-09 (nest-server 12.8.4), when rimraf 6.1.4 moved to glob 14.0.4 and no affected
 glob remained.
 
+**Second entry since 2026-12-02 (owner decision 2026-11-15, "as GHSA-g3hv").** `GHSA-c859-jr93-m5j4` (minimatch
+`>= 7.4.0 <= 11.0.7`, moderate: `minimatch.escape()` output matches more or less than the literal), fixed only in
+11.0.8, held below it by the same two dev tools. Neither calls `minimatch.escape()`. It waited for GitHub's global
+advisory database (listed 2026-12-01): a suppression of a GHSA the database does not know is `UNVERIFIED` and fails
+under `CI`. Its guard in `audit-suppression-scope.spec.ts` keeps minimatch up to 11.0.7 out of the production tree.
+
 **Before that, no entry from 2026-10-24.** `GHSA-vfj7-8cjw-p6xm` (braces, via nodemon / npm-watch) was
 listed from 2026-10-11 to 2026-10-24: a dev-tooling-only path of an advisory with no patched release
 at all. GitHub withdrew the advisory on 2026-10-23, and `check:overrides` reported the entry as
