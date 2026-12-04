@@ -23,6 +23,18 @@ import {
 } from './core-health-check.helpers.js';
 
 /**
+ * How long a database ping (MongoDB and every SQL source) may take before the health check reports the database as
+ * down, unless `healthCheck.configs.database.options.timeout` sets another value.
+ *
+ * 2 s, not the former 300 ms (MongoDB) / 1000 ms (SQL): on the STACKIT cluster every nest-server project with a
+ * managed database outside the cluster logged several hundred false "database down" alarms a month at 300 ms, while
+ * the database answered in a few milliseconds; a single slow round trip (DNS, a new connection through the egress)
+ * was enough, and three in a row took the pod out of the readiness rotation. 2 s still fails a database that does not
+ * answer and stays below the readiness probe timeout of the lt charts (3 s).
+ */
+export const DEFAULT_DATABASE_PING_TIMEOUT_MS = 2000;
+
+/**
  * Core health check service
  * Inspired by https://mobileappcircular.com/marketplace-backend-creating-a-health-check-endpoint-in-nestjs-app-using-terminus-25727e96c7d2
  *
@@ -165,22 +177,19 @@ export class CoreHealthCheckService {
         // `timeout` stays part of the config contract, but @nestjs/terminus 12 deprecated it on the
         // indicator in favour of `.withTimeout()` on the returned attempt — translate it here, so the
         // configuration keeps working once the option is gone from the indicator.
-        // Same effective timeouts as before: 300 ms without configured options, otherwise the
-        // configured `timeout`, otherwise Terminus' own default (1000 ms).
-        const { timeout, ...options } = this.config.get<MongoosePingCheckSettings>(
-          'healthCheck.configs.database.options',
-        ) ?? { timeout: 300 };
-        const attempt = this.db.pingCheck(
-          this.config.get<string>('healthCheck.configs.database.key') ?? 'database',
-          options,
-        );
-        return timeout === undefined ? attempt : attempt.withTimeout(timeout);
+        const { timeout = DEFAULT_DATABASE_PING_TIMEOUT_MS, ...options } =
+          this.config.get<MongoosePingCheckSettings>('healthCheck.configs.database.options') ?? {};
+        return this.db
+          .pingCheck(this.config.get<string>('healthCheck.configs.database.key') ?? 'database', options)
+          .withTimeout(timeout);
       });
     }
     // Every SQL source answers on its own key, next to the MongoDB ping: `<key>:<source>` (`database:default`). A
     // database the application cannot reach is down, whichever one it is
     const key = this.config.get<string>('healthCheck.configs.database.key') ?? 'database';
-    const timeout = this.config.get<MongoosePingCheckSettings>('healthCheck.configs.database.options')?.timeout ?? 1000;
+    const timeout =
+      this.config.get<MongoosePingCheckSettings>('healthCheck.configs.database.options')?.timeout ??
+      DEFAULT_DATABASE_PING_TIMEOUT_MS;
     if (this.indicators) {
       for (const source of getPersistenceRuntime()?.sqlSources() ?? []) {
         healthIndicatorFunctions.push(() =>
@@ -198,7 +207,8 @@ export class CoreHealthCheckService {
    * Build identity (commit / version / env) — always reported as "up", so it surfaces under `info`/`details` without
    * ever affecting the overall health status. Lets ops/monitoring detect a drifted or stale container after a partial
    * rollout (the same commit-SHA signal the admin UI compares). The commit is baked into the image at build time
-   * (APP_VERSION_COMMIT, fed from the CI commit SHA); `version`/`env` come from the config. Opt out with
+   * (APP_VERSION_COMMIT, fed from the CI commit SHA); `version`/`env` come from the config, and with a build number
+   * (APP_VERSION_BUILD, the CI pipeline counter) `build` is reported and `version` becomes <Major>.<Minor>.<Build>. Opt out with
    * `healthCheck.configs.build.enabled: false`.
    */
   protected buildHealthIndicators(): HealthIndicatorFunction[] {

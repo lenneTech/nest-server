@@ -9045,6 +9045,28 @@
         "tests/unit/tenant-selection.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "entrypoint-missing-cli-starts",
+      "defect": "12.13.1 - docker-entrypoint.sh skipped bundled migrations when the image held no migrate CLI and started, serving a schema without them behind a green health check.",
+      "file": "docker-entrypoint.sh",
+      "find": "elif [ \"$MIGRATE_FAILURE_POLICY\" = \"warn\" ]; then\n  echo \"[entrypoint] WARNING: migrations are bundled",
+      "replace": "elif true; then\n  echo \"[entrypoint] WARNING: migrations are bundled",
+      "specs": [
+        "tests/unit/docker-entrypoint.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "entrypoint-core-cli-run-directly",
+      "defect": "12.13.1 - docker-entrypoint.sh would start the compiled core migrate CLI as `node <file>`; as an ES module its CommonJS require.main guard never fires, so it exits 0 without migrating and the start reports \"Migrations applied.\".",
+      "file": "docker-entrypoint.sh",
+      "find": "  run_migrations run_core_cli \"$CORE_MIGRATE\"\n",
+      "replace": "  run_migrations node \"$CORE_MIGRATE\"\n",
+      "specs": [
+        "tests/unit/docker-entrypoint.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }
