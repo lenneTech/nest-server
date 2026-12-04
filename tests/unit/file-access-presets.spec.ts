@@ -198,6 +198,44 @@ describe('decideFileAccess', () => {
     ).toBe(true);
   });
 
+  /**
+   * @regression   12.13.0 — the 'tenant' preset let every ADMIN read every tenant's files although
+   *   `multiTenancy.adminBypass: false` withholds tenant content from platform administrators
+   *   everywhere else (the Mongoose tenant plugin, the tenant guard, the AI tool registry).
+   * @seen-failing Drop the `adminBypass === false` condition from the ADMIN pass in
+   *   src/core/modules/file/file-access.helper.ts — registered as mutation
+   *   `file-tenant-preset-ignores-admin-bypass` in tests/regression-mutations.json.
+   */
+  it('tenant: under adminBypass false an ADMIN reads only as a member of the file\'s tenant', () => {
+    const ask = (tenantId: string | undefined, fileTenant: string, adminBypass?: boolean) =>
+      decideFileAccess({
+        adminBypass,
+        checkInputType: 'id',
+        currentUser: ADMIN,
+        preset: 'tenant',
+        raw: inTenant(fileTenant),
+        tenantId,
+      });
+    // Withheld: another tenant, and no tenant in context at all.
+    expect(ask('t1', 't2', false)).toBe(false);
+    expect(ask(undefined, 't2', false)).toBe(false);
+    // The membership path still works — the administrator is an ordinary member there.
+    expect(ask('t1', 't1', false)).toBe(true);
+    // Only an explicit false withholds; unset and true keep the platform pass.
+    expect(ask(undefined, 't2')).toBe(true);
+    expect(ask(undefined, 't2', true)).toBe(true);
+    // A listing stays refused, as for everybody else.
+    expect(
+      decideFileAccess({ adminBypass: false, checkInputType: 'filterArgs', currentUser: ADMIN, preset: 'tenant' }),
+    ).toBe(false);
+  });
+
+  it('owner: adminBypass is a multi-tenancy setting and does not touch the owner preset', () => {
+    expect(
+      decideFileAccess({ adminBypass: false, checkInputType: 'id', currentUser: ADMIN, preset: 'owner', raw: { metadata: { ownerId: 'x' } } }),
+    ).toBe(true);
+  });
+
   it('tenant: refuses a LISTING for the same reason as owner', () => {
     expect(decideFileAccess({ checkInputType: 'filterArgs', currentUser: ALICE, preset: 'tenant', tenantId: 't1' })).toBe(
       false,

@@ -27,6 +27,7 @@ import { DataSourceConfigError } from '../../common/persistence/data-source.conf
 import type { DataStore } from '../../common/persistence/data-store.interface.js';
 import { getStoreToken } from '../../common/persistence/persistence.tokens.js';
 import { getSyncAccessListener } from '../../common/persistence/sync-access.registry.js';
+import type { IServerOptions } from '../../common/interfaces/server-options.interface.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { ResolvedTenantContext, setTenantContextResolver } from '../../common/services/core-tenant-context.registry.js';
 import { CoreRedisService } from '../../common/services/core-redis.service.js';
@@ -41,7 +42,13 @@ import { ErrorCode } from '../error-code/error-codes.js';
 import { CoreTenantMemberModel } from './core-tenant-member.model.js';
 import { routedMemberStore } from './core-tenant-member.store.js';
 import { registerActiveTenantGuard } from './core-tenant-guard.registry.js';
-import { SKIP_TENANT_CHECK_KEY } from './core-tenant.decorators.js';
+import {
+  readCookieValue,
+  type ResolvedTenantSelectionCookie,
+  resolveTenantSelectionCookie,
+  writeTenantSelectionCookie,
+} from './core-tenant-selection.helper.js';
+import { RESOLVE_TENANT_SELECTION_KEY, SKIP_TENANT_CHECK_KEY } from './core-tenant.decorators.js';
 import { TENANT_MEMBER_MODEL_TOKEN, TenantMemberStatus } from './core-tenant.enums.js';
 import {
   checkRoleAccess,
@@ -422,6 +429,166 @@ export class CoreTenantGuard implements CanActivate, OnApplicationBootstrap, OnM
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const allowed = await this.decideTenantAccess(context);
+    if (allowed) {
+      await this.completeTenantSelection(context);
+    }
+    return allowed;
+  }
+
+  /**
+   * After access was granted: establish the tenant on a `@ResolveTenantSelection()` route that the
+   * decision left without one, and remember a validated tenant header in the selection cookie.
+   *
+   * Runs AFTER the decision on purpose. The selection never decides access — a route the decision
+   * refused never reaches it, and a 403 never carries a fresh cookie.
+   */
+  protected async completeTenantSelection(context: ExecutionContext): Promise<void> {
+    const serverConfig = ConfigService.configFastButReadOnly;
+    const config = serverConfig?.multiTenancy;
+    if (!config || config.enabled === false) {
+      return;
+    }
+    const request = this.getRequest(context);
+    if (!request) {
+      return;
+    }
+
+    const cookie = resolveTenantSelectionCookie({
+      baseUrl: serverConfig?.baseUrl,
+      env: serverConfig?.env,
+      multiTenancy: config,
+    });
+    const headerTenantId = this.readTenantHeader(request, config);
+
+    if (
+      !request.tenantId &&
+      this.reflector.getAllAndOverride<boolean>(RESOLVE_TENANT_SELECTION_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ])
+    ) {
+      await this.applyTenantSelection(context, request, config, cookie, headerTenantId);
+    }
+
+    // Remember a header the decision VALIDATED (request.tenantId names it only then). Not for API
+    // tokens — no browser holds them — and only when the browser does not already send that value.
+    if (
+      cookie &&
+      headerTenantId &&
+      request.tenantId === headerTenantId &&
+      !getApiTokenContext(request.user) &&
+      readCookieValue(request.headers?.cookie, cookie.name) !== headerTenantId
+    ) {
+      writeTenantSelectionCookie(request.res, cookie, headerTenantId);
+    }
+  }
+
+  /**
+   * The tenant of a `@ResolveTenantSelection()` route: header → selection cookie → the caller's only
+   * active membership. Every candidate becomes the tenant only through an active membership in an
+   * active tenant ({@link memberTenantContext}); an administrator under `adminBypass` needs none.
+   */
+  protected async applyTenantSelection(
+    context: ExecutionContext,
+    request: any,
+    config: NonNullable<IServerOptions['multiTenancy']>,
+    cookie: ResolvedTenantSelectionCookie | undefined,
+    headerTenantId: string | undefined,
+  ): Promise<void> {
+    const user = request.user;
+    if (!user?.id) {
+      return;
+    }
+    // A token is no browser: it names its tenant through the header (or its restriction, decided
+    // above) and nothing else. A token restricted to one tenant that established none there (its
+    // membership ended, the tenant was deactivated) would otherwise be moved by the cookie or the
+    // only remaining membership into a tenant it was never restricted to.
+    const fromApiToken = !!getApiTokenContext(user);
+    const cookieTenantId =
+      cookie && !fromApiToken
+        ? this.normalizeTenantId(readCookieValue(request.headers?.cookie, cookie.name))
+        : undefined;
+
+    if (config.adminBypass !== false && user.roles?.includes(RoleEnum.ADMIN)) {
+      // The guard's own rule for administrators: the named tenant without a membership, or no tenant.
+      request.isAdminBypass = true;
+      const named = headerTenantId ?? cookieTenantId;
+      if (named) {
+        request.tenantId = named;
+      }
+      return;
+    }
+
+    if (headerTenantId) {
+      const member = await this.memberTenantContext(user, headerTenantId);
+      if (member) {
+        request.tenantId = member.tenantId;
+        request.tenantRole = member.tenantRole;
+        return;
+      }
+      // An explicit request for a foreign tenant: refused like on every other route, unless the
+      // route is public — there it only stays without a tenant. Never a fallback to another tenant.
+      if (this.grantsEveryone(context)) {
+        return;
+      }
+      throw new ForbiddenException(ErrorCode.NOT_TENANT_MEMBER);
+    }
+
+    if (cookieTenantId) {
+      const member = await this.memberTenantContext(user, cookieTenantId);
+      if (member) {
+        request.tenantId = member.tenantId;
+        request.tenantRole = member.tenantRole;
+        return;
+      }
+      // A stale selection (membership ended, tenant deactivated): ignored, and removed so the browser
+      // stops sending it.
+      writeTenantSelectionCookie(request.res, cookie, null);
+    }
+
+    // The only membership is the only possible answer. Several and no selection: no tenant.
+    if (fromApiToken) {
+      return;
+    }
+    const carrier: { tenantIds?: string[]; user: any } = { user };
+    await this.resolveUserTenantIds(carrier);
+    if (carrier.tenantIds?.length === 1) {
+      const member = await this.memberTenantContext(user, carrier.tenantIds[0]);
+      if (member) {
+        request.tenantId = member.tenantId;
+        request.tenantRole = member.tenantRole;
+      }
+    }
+  }
+
+  /** The tenant header of a request, trimmed and bounded like everywhere in this guard. */
+  private readTenantHeader(request: any, config: NonNullable<IServerOptions['multiTenancy']>): string | undefined {
+    const headerName = (config.headerName ?? 'x-tenant-id').toLowerCase();
+    return this.normalizeTenantId(request.headers?.[headerName]);
+  }
+
+  private normalizeTenantId(value: unknown): string | undefined {
+    if (typeof value !== 'string' || value.length > 128) {
+      return undefined;
+    }
+    const trimmed = value.trim();
+    return trimmed || undefined;
+  }
+
+  /** Whether the route is public by its method-level system roles — the rule `decideTenantAccess()` applies. */
+  private grantsEveryone(context: ExecutionContext): boolean {
+    const rolesMetadata = this.reflector.getAll<string[][]>('roles', [context.getHandler(), context.getClass()]);
+    const methodRoles: string[] = rolesMetadata[0] ?? [];
+    const systemCheckRoles = methodRoles.length > 0 ? methodRoles : mergeRolesMetadata(rolesMetadata);
+    return systemCheckRoles.includes(RoleEnum.S_EVERYONE);
+  }
+
+  /**
+   * The access decision. Returns `true` or throws; {@link canActivate} completes the tenant selection
+   * afterwards.
+   */
+  protected async decideTenantAccess(context: ExecutionContext): Promise<boolean> {
     const config = ConfigService.configFastButReadOnly?.multiTenancy;
     if (!config || config.enabled === false) {
       return true;

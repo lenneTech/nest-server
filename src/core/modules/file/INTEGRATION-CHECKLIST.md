@@ -132,10 +132,12 @@ What the presets do, and what they deliberately do not:
 
 - `'owner'` / `'tenant'` read `metadata.ownerId` / `metadata.tenantId`, which `CoreFileService` **stamps
   as it writes** once one of them is active — so an upload through the service is authorizable with no
-  project code. ADMIN is never locked out, writes fall through to the role gate (an upload has no owner
+  project code. ADMIN is never locked out — except under `'tenant'` with `multiTenancy.adminBypass: false`,
+  where an administrator needs an active membership in the file's tenant (12.13.0) — writes fall through to the role gate (an upload has no owner
   to compare against yet), a LISTING is refused, and a missing user or a missing owner field FAILS
   CLOSED.
-- **Files written before you enabled the preset carry no such metadata and are therefore ADMIN-only.**
+- **Files written before you enabled the preset carry no such metadata and are therefore ADMIN-only**
+  (under `'tenant'` with `adminBypass: false`: readable by nobody).
   That is the fail-closed direction; a one-off backfill fixes it.
 - `'public'` / `'authenticated'` add no data rule at all. They exist so that "no per-file rule" is a
   DECISION in `config.env.ts` rather than an omission — and that is what silences the boot warning.
@@ -198,7 +200,8 @@ personal or medical, a per-file rule is not optional.
       tenant or not. Declaring `'public'` / `'authenticated'` is a valid answer; leaving it unset is
       not
 - [ ] **On `file.access: 'owner'` / `'tenant'`: is old data backfilled?** Files uploaded before the
-      preset was enabled carry no `ownerId` / `tenantId` and stay ADMIN-only until they do
+      preset was enabled carry no `ownerId` / `tenantId` and stay ADMIN-only until they do (readable by
+      nobody under `'tenant'` with `adminBypass: false`)
 - [ ] **If you wrote your own rule, does it cover all four branches?** `'id'`, `'filename'`, `'filterArgs'` and the writes.
       `'filename'` is not redundant (the presigned path authorizes on the by-name lookup alone, and
       `deleteFileByName()` authorizes by name only), and `'filterArgs'` must be **refused** — a yes/no

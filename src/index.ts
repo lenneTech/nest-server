@@ -362,6 +362,7 @@ export * from './core/modules/tenant/core-tenant.enums.js';
 export * from './core/modules/tenant/core-tenant.guard.js';
 export * from './core/modules/tenant/core-role-scope.registry.js';
 export * from './core/modules/tenant/core-tenant-role.helper.js';
+export * from './core/modules/tenant/core-tenant-selection.helper.js';
 export * from './core/modules/tenant/core-tenant.helpers.js';
 export * from './core/modules/tenant/core-tenant.module.js';
 export * from './core/modules/tenant/core-tenant.service.js';

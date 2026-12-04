@@ -643,7 +643,10 @@ statements run in the session the framework set up (strict mode, UTC). On MongoD
 `mysql2`'s client-side escaping (`sql-escaper`), and `/iam/update-user` accepts any JSON for `name` and `image`. From
 `sql-escaper` 1.5.1 on, an object turns into `key = value` pairs only after a bare `SET ?`, which Kysely never writes
 (it writes `col = ?`); before that, `{"name": {"roles": "[\"admin\"]"}}` assigned `roles` — a signed-in user making
-themselves an administrator. The peer range (`>= 3.24.6`) guarantees the fixed escaper; never lower it.
+themselves an administrator. The peer range (`>= 3.24.6`; `>= 3.25.0` since 12.13.0, for GHSA-f763-mv98-7rv9)
+guarantees the fixed escaper; never lower it. mysql2 3.26.0 refuses `caching_sha2_password` (MySQL 8.4's default)
+over a connection without TLS unless `allowPublicKeyRetrieval` or `serverPublicKey` is set
+(`PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, measured 2026-12-04); raising the floor to it needs that decision first.
 
 **Sign-up holds a pool connection while it hashes (accepted).** Better-Auth runs its Kysely adapter with transactions
 on a `pg` pool, and `/sign-up/email` hashes the password inside its transaction — on the framework's application pool

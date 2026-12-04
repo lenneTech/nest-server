@@ -137,6 +137,35 @@ describe('file.access wiring in CoreFileService', () => {
     expect(await inTenant('t1')).toBe(true);
     expect(await inTenant('t2')).toBe(false);
   });
+
+  /**
+   * @regression   12.13.0 — `multiTenancy.adminBypass: false` did not reach the 'tenant' preset, so
+   *   an administrator read every tenant's files through the file routes.
+   * @seen-failing Drop the `adminBypass` argument from the decideFileAccess() call in
+   *   src/core/modules/file/core-file.service.ts — registered as mutation
+   *   `file-service-drops-admin-bypass` in tests/regression-mutations.json.
+   */
+  it('hands multiTenancy.adminBypass to the tenant preset', async () => {
+    const ADMIN = { hasRole: (roles: string[]) => roles.includes('admin'), id: 'root' };
+    const ask = async (adminBypass: boolean | undefined) => {
+      ConfigService.setConfig(
+        {
+          env: 'test',
+          file: { access: 'tenant' },
+          mongoose: { uri: 'mongodb://localhost/x' },
+          multiTenancy: adminBypass === undefined ? {} : { adminBypass },
+        } as unknown as IServerOptions,
+        { reInit: true },
+      );
+      const service = new WiredFileService();
+      service.stored = { metadata: { tenantId: 't2' } };
+      return RequestContext.run({ currentUser: ADMIN, tenantId: 't1' } as any, () =>
+        service.ask('id', { checkInputType: 'id', currentUser: ADMIN }),
+      );
+    };
+    expect(await ask(false)).toBe(false);
+    expect(await ask(undefined)).toBe(true);
+  });
 });
 
 /**

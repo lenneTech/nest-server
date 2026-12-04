@@ -160,6 +160,27 @@ Three consequences worth knowing about the merged read path:
 `s3-files` and `filesystem-files` are created on their first WRITE, never on a read — a deployment
 that only ever uses GridFS never grows them.
 
+### Moving GridFS files to S3 under their ids (12.13.0)
+
+Forward-only means nothing HAS to move. When the GridFS copies should go (one store to back up, no
+MongoDB for bytes), `CoreFileService.importGridFsFilesToS3()` moves them, each under the id it already
+has, so links and `{{fileUrl:<id>}}` placeholders in other records keep working. Filename, content type,
+upload date and `metadata` (`ownerId`, `tenantId`) are taken over unchanged.
+
+```typescript
+// a migration or script with an application context; s3 configured
+const result = await app.get(FileService).importGridFsFilesToS3(); // check the result
+const done = await app.get(FileService).importGridFsFilesToS3({ removeSource: true }); // then remove the copies
+// { imported, skipped, removed, failed: [{ id, error }] }
+```
+
+It is idempotent (a file already in S3 is skipped and not read again) and reports a failed file instead
+of stopping. `filter` narrows it to a GridFS `files` filter (`{ 'metadata.tenantId': id }`). Finish with
+`removeSource: true`: reads find the S3 copy first, but a delete removes only the copy it finds first, so
+a file deleted while its GridFS copy is still there becomes readable again. For files from another
+system, `S3FileHelper.importFile(s3Service, collection, { _id, body, filename, … })` is the same step for
+one file.
+
 The boot log names the driver in use, so it never has to be inferred from where files stopped
 appearing:
 
@@ -257,21 +278,34 @@ refuses it. Give the copy its own metadata or its own name.
 The four common project shapes are presets, so the rule below is only needed for the fifth — a project
 whose rights the framework cannot guess.
 
-| `file.access`        | project class                                          | own `checkRights()`? |
-| -------------------- | ------------------------------------------------------ | -------------------- |
-| `'public'`           | open: anyone may read and write                        | no                   |
-| `'authenticated'`    | login-restricted: every signed-in user                 | no                   |
-| `'owner'`            | per-user: only the uploader (plus ADMIN)               | no                   |
-| `'tenant'`           | per-tenant: only the own validated tenant (plus ADMIN) | no                   |
-| `'custom'` (default) | anything else — you write the rule                     | yes                  |
+| `file.access`        | project class                                           | own `checkRights()`? |
+| -------------------- | ------------------------------------------------------- | -------------------- |
+| `'public'`           | open: anyone may read and write                         | no                   |
+| `'authenticated'`    | login-restricted: every signed-in user                  | no                   |
+| `'owner'`            | per-user: only the uploader (plus ADMIN)                | no                   |
+| `'tenant'`           | per-tenant: only the own validated tenant (plus ADMIN¹) | no                   |
+| `'custom'` (default) | anything else — you write the rule                      | yes                  |
 
 `'owner'` and `'tenant'` read `metadata.ownerId` / `metadata.tenantId` and `CoreFileService` **stamps
 them as it writes** while the preset is active, so an upload through the service is authorizable without
-project code. Files written before you enabled it carry no such metadata and stay ADMIN-only — the
-fail-closed direction, fixable with a one-off backfill. Declaring the class never widens the role gate,
+project code. Files written before you enabled it carry no such metadata and stay ADMIN-only (under
+`'tenant'` with `adminBypass: false`: readable by nobody) — the fail-closed direction, fixable with a one-off backfill. Declaring the class never widens the role gate,
 and it never overrides an explicit `checkRights()` override: the override IS the rule.
 
 Everything the presets do is also the checklist for a hand-written rule, so read on either way.
+
+¹ Under `multiTenancy.adminBypass: false` an administrator reads a tenant's files only as an active member of
+that tenant, as everywhere else (12.13.0; until 12.12.3 the preset ignored the setting).
+
+**Which tenant a file request is in (12.13.0).** The file routes carry `@SkipTenantCheck()` (the role gate
+must not read membership roles) and `@ResolveTenantSelection()`: after the guards allowed the request, the
+tenant guard establishes the tenant from the tenant header, else from the `multiTenancy.selectionCookie`, else
+from the caller's only active membership — each through an active membership; a header naming a foreign
+tenant answers 403. Several memberships and no selection: no tenant, so `'tenant'` answers 404. Before
+12.13.0 these routes had no tenant at all, so `'tenant'` refused every member and an upload carried no
+`tenantId`. An `<img src>` or a download link cannot send the header: switch on
+`multiTenancy.selectionCookie`, and the API remembers the last validated header in an HttpOnly cookie on its
+own host (`lt-tenant-id`, `__Host-lt-tenant-id` where cookies are `Secure`).
 
 **Cover the `filterArgs` branch, and REFUSE it.** `findFileInfo()` consults the hook once for the whole
 query, so no answer can mean "…but only their own files". Returning `true` — which the reference rule
@@ -347,6 +381,10 @@ exist. Do not turn that into a 403 in an override without accepting that trade-o
 A markup-driven request cannot send an `Authorization` header, and a CORS preflight sends no
 credentials at all. So anything stricter than `S_EVERYONE` only works from markup when the session
 travels as a **cookie** on a same-site request.
+
+The same holds for the tenant header under multi-tenancy: with `file.access: 'tenant'`, switch on
+`multiTenancy.selectionCookie` so the API knows the tenant of an `<img>` request (see "Which tenant a
+file request is in" above).
 
 If some files are genuinely public and others are not, the answer is not a role list — it is a
 per-file rule. Record a visibility flag in the metadata at upload time and branch on it in

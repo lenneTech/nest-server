@@ -3,7 +3,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { RoleEnum } from '../../common/enums/role.enum.js';
 import { GraphQLUpload } from '../../common/scalars/upload.scalar.js';
-import { SkipTenantCheck } from '../tenant/core-tenant.decorators.js';
+import { ResolveTenantSelection, SkipTenantCheck } from '../tenant/core-tenant.decorators.js';
 import { CoreFileInfo } from './core-file-info.model.js';
 import { CoreFileService } from './core-file.service.js';
 import type { FileUpload } from './interfaces/file-upload.interface.js';
@@ -33,6 +33,7 @@ import type { FileUpload } from './interfaces/file-upload.interface.js';
 @Resolver()
 @Roles(RoleEnum.ADMIN)
 @SkipTenantCheck()
+@ResolveTenantSelection()
 export class CoreFileResolver {
   /**
    * Integrate services

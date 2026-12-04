@@ -8946,6 +8946,105 @@
         "tests/persistence-sql-executor.e2e-spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "file-tenant-preset-ignores-admin-bypass",
+      "defect": "12.12.3 - the 'tenant' file preset let every ADMIN read every tenant's files, although multiTenancy.adminBypass: false withholds tenant content from platform administrators on every other surface.",
+      "file": "src/core/modules/file/file-access.helper.ts",
+      "find": "  if (currentUser?.hasRole?.([RoleEnum.ADMIN]) && !(preset === 'tenant' && adminBypass === false)) {\n",
+      "replace": "  if (currentUser?.hasRole?.([RoleEnum.ADMIN])) {\n",
+      "specs": [
+        "tests/unit/file-access-presets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "file-service-drops-admin-bypass",
+      "defect": "12.12.3 - CoreFileService never handed multiTenancy.adminBypass to the file access decision, so the 'tenant' preset could not withhold anything from administrators.",
+      "file": "src/core/modules/file/core-file.service.ts",
+      "find": "      adminBypass: multiTenancy && multiTenancy.enabled !== false ? multiTenancy.adminBypass : undefined,\n",
+      "replace": "      adminBypass: undefined && multiTenancy,\n",
+      "specs": [
+        "tests/unit/file-access-wiring.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-selection-cookie-not-host-prefixed",
+      "defect": "Not a shipped defect - a NEW feature (12.13.0). A Secure tenant selection cookie without the __Host- prefix accepts a value planted by a sibling subdomain or with a Domain attribute.",
+      "file": "src/core/modules/tenant/core-tenant-selection.helper.ts",
+      "find": "  return { name: secure ? `__Host-${base}` : base, secure };\n",
+      "replace": "  return { name: base, secure };\n",
+      "specs": [
+        "tests/unit/tenant-selection.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-selection-not-applied",
+      "defect": "12.12.3 - the file routes carry @SkipTenantCheck(), so the tenant guard returned before it set a tenant: the 'tenant' file preset answered every member's download with 404 and multipart uploads were stored without a tenant.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "    if (allowed) {\n      await this.completeTenantSelection(context);\n    }\n",
+      "replace": "    if (allowed && !context) {\n      await this.completeTenantSelection(context);\n    }\n",
+      "specs": [
+        "tests/unit/tenant-selection.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-selection-cookie-skips-membership",
+      "defect": "Not a shipped defect - a NEW feature (12.13.0). The selection cookie is a choice, never a right: taking its tenant without an active membership would let any signed-in user scope file requests to a foreign tenant by setting a cookie.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "      const member = await this.memberTenantContext(user, cookieTenantId);\n",
+      "replace": "      const member = { tenantId: cookieTenantId, tenantRole: undefined as string | undefined };\n",
+      "specs": [
+        "tests/unit/tenant-selection.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-selection-guesses-among-memberships",
+      "defect": "Not a shipped defect - a NEW feature (12.13.0). With several memberships and no header or cookie the selection must establish no tenant; picking one would scope a request to a tenant the user never chose.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "    if (carrier.tenantIds?.length === 1) {\n",
+      "replace": "    if (carrier.tenantIds?.length >= 1) {\n",
+      "specs": [
+        "tests/unit/tenant-selection.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "s3-import-mints-new-id",
+      "defect": "Not a shipped defect - a NEW feature (12.13.0). A GridFS to S3 import under a new id breaks every link and {{fileUrl:<id>}} placeholder that names the file.",
+      "file": "src/core/modules/file/s3-file.helper.ts",
+      "find": "    const _id = newObjectId(hex);\n    await s3Service.putObject(hex, body, options.contentType, contentLength);\n",
+      "replace": "    const _id = newObjectId();\n    await s3Service.putObject(_id.toHexString(), body, options.contentType, contentLength);\n",
+      "specs": [
+        "tests/unit/s3-file-import.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "s3-import-not-idempotent",
+      "defect": "Not a shipped defect - a NEW feature (12.13.0). An interrupted migration runs again; without the existing-metadata check every file already imported would be read from GridFS and written to S3 a second time, and its metadata inserted twice.",
+      "file": "src/core/modules/file/s3-file.helper.ts",
+      "find": "    const existing = await findMetadataById(collection, hex);\n",
+      "replace": "    const existing = (await Promise.resolve(null)) as null | S3FileInfo;\n",
+      "specs": [
+        "tests/unit/s3-file-import.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-selection-moves-api-token",
+      "defect": "12.13.0 (review) - a USER API token restricted to one tenant that established no tenant there (membership ended, tenant deactivated) was moved by the selection cookie or the only remaining membership into another tenant on a public route releasing a scope.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "    const fromApiToken = !!getApiTokenContext(user);\n",
+      "replace": "    const fromApiToken = !getApiTokenContext;\n",
+      "specs": [
+        "tests/unit/tenant-selection.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

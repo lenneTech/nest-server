@@ -21,7 +21,10 @@
  * | `'public'`        | open: anyone may read and write, the role gate is the whole policy |
  * | `'authenticated'` | login-restricted: every signed-in user may use every file       |
  * | `'owner'`         | per-user: only the uploader (plus ADMIN)                        |
- * | `'tenant'`        | per-tenant: only within one's own validated tenant (plus ADMIN) |
+ * | `'tenant'`        | per-tenant: only within one's own validated tenant (plus ADMIN*) |
+ *
+ * (*) Not under `multiTenancy.adminBypass: false` (12.13.0): an administrator then needs an active
+ * membership in the file's tenant, like everybody else.
  *
  * NOTHING CHANGES FOR AN EXISTING PROJECT. `'custom'` is the default and returns `true` for every
  * input, which is byte-for-byte what `CoreFileService.checkRights()` did before. A project that
@@ -90,6 +93,12 @@ export function fileAccessNeedsRawDocument(preset: FileAccessPreset, checkInputT
  *   never a raw header — an unvalidated header would be worse than no tenant at all.
  */
 export function decideFileAccess(options: {
+  /**
+   * `multiTenancy.adminBypass`. Only an explicit `false` counts: it withholds the ADMIN pass from the
+   * `'tenant'` preset, so a platform administrator reads a tenant's files only as an active member of
+   * that tenant — what `adminBypass: false` promises for every other tenant-scoped read.
+   */
+  adminBypass?: boolean;
   checkInputType?: CheckInputType;
   currentUser?: { hasRole?: (roles: string[]) => boolean; id?: any };
   force?: boolean;
@@ -97,7 +106,7 @@ export function decideFileAccess(options: {
   raw?: null | Record<string, any>;
   tenantId?: string;
 }): boolean {
-  const { checkInputType, currentUser, force, preset, raw, tenantId } = options;
+  const { adminBypass, checkInputType, currentUser, force, preset, raw, tenantId } = options;
 
   // A system caller says so explicitly. This is the documented alternative to the
   // `if (!currentUser) return true` shortcut: the exemption is stated at the call site, in the diff,
@@ -117,8 +126,12 @@ export function decideFileAccess(options: {
     return !!currentUser?.id;
   }
 
-  // ADMIN is platform authority and is never locked out — the same union the role guards apply.
-  if (currentUser?.hasRole?.([RoleEnum.ADMIN])) {
+  // ADMIN is platform authority — the same union the role guards apply. Under
+  // `multiTenancy.adminBypass: false` that authority stops at tenant content: the `'tenant'` preset
+  // then asks an administrator the same question as everybody else (an active membership in the
+  // file's tenant). Until 12.12.3 the pass here ignored the setting, so the one tenant-scoped surface
+  // the framework decides outside Mongoose let administrators read every tenant's files.
+  if (currentUser?.hasRole?.([RoleEnum.ADMIN]) && !(preset === 'tenant' && adminBypass === false)) {
     return true;
   }
 
