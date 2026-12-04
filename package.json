@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "12.6.17",
+  "version": "12.6.18",
   "type": "module",
   "description": "Server framework in TypeScript on top of NestJS: GraphQL and REST APIs on MongoDB, PostgreSQL, MySQL or MariaDB, with authentication, field-level permissions, multi-tenancy, offline sync and an AI assistant.",
   "keywords": [
@@ -141,7 +141,7 @@
     "lodash": "4.18.1",
     "multer": "2.5.0",
     "node-mailjet": "6.0.11",
-    "nodemailer": "10.4.1",
+    "nodemailer": "10.6.3",
     "object-path": "0.11.8",
     "passport": "0.7.0",
     "passport-jwt": "4.0.1",
@@ -150,7 +150,7 @@
     "rxjs": "7.8.2",
     "supertest": "7.3.1",
     "ts-morph": "28.0.0",
-    "undici": "7.30.2",
+    "undici": "7.30.5",
     "ws": "8.23.0",
     "yuml-diagram": "1.2.0"
   },
@@ -170,7 +170,7 @@
     "kysely": ">=0.29.0 <0.30.0",
     "mongodb": ">=7.8.0 <8",
     "mongoose": ">=9.12.2 <10",
-    "mysql2": ">=3.24.6 <4",
+    "mysql2": ">=3.25.0 <4",
     "pg": ">=8.23.0 <9",
     "typeorm": ">=1.1.0 <2"
   },
@@ -265,7 +265,7 @@
     "kysely": "0.29.8",
     "mongodb": "7.8.0",
     "mongoose": "9.12.3",
-    "mysql2": "3.24.6",
+    "mysql2": "3.25.0",
     "nodemon": "3.1.14",
     "otpauth": "9.6.0",
     "oxfmt": "0.75.0",
@@ -274,7 +274,7 @@
     "pg": "8.23.1",
     "playwright-core": "1.64.1",
     "rimraf": "6.1.4",
-    "smtp-server": "3.21.3",
+    "smtp-server": "3.21.9",
     "tsx": "4.23.15",
     "tus-js-client": "4.3.1",
     "typeorm": "1.1.2",

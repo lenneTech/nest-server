@@ -112,26 +112,13 @@ minimumReleaseAge: 1440
 # Exact versions exempted from the hold-back. `pnpm audit --fix` writes a security fix here so it can
 # be installed the same day. Keep it empty otherwise: every entry names one exact version and goes dead
 # the moment that version stops resolving.
-# 2026-11-04 (nest-server 12.3.1): better-auth 1.7.16, published 2026-11-03 21:24 UTC, closes the better-auth
-# advisories of that day (social sign-in e-mail treated as verified, passkey origin and user verification, e-mail
-# change links, …) and pins better-call 1.4.5. Its GHSA-23w8-wx9r-vm57 is not reachable through nest-server —
-# better-auth's handler builds a router around a per-request context for every request — so 1.4.5 is a second
-# layer there. Taken the same day on purpose; every version below
-# carries SLSA provenance from the projects' own GitHub Actions. Measured under pnpm 11.28.5: a frozen CI
-# install passes with them and fails with ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION without one of them. Inert
-# from 2026-11-04 21:24 UTC on — drop the entries with the next maintenance.
+# undici 7.30.2 -> 7.30.5 (runtime dependency: outboundFetch(), the SSRF-guarded dispatcher). nodejs/undici published
+# thirteen advisories for 7.x on 2026-12-04, all fixed only in 7.30.4 (released the same day) and all covering 7.30.2;
+# seven of them high, e.g. GHSA-fgj4-8x8v-fqhm (TLS servername reused on cross-origin redirects) and GHSA-h5rf-4xrf-76mc
+# (process exit from an assertion in the HTTP/1.1 response parser, request() and fetch()). 7.30.5 adds only a RISC-V
+# SIMD backport. Repository advisories, not yet in GitHub's global database, so `pnpm audit` does not report them.
+# Provenance checked 2026-12-04: SLSA attestation, built by nodejs/undici .github/workflows/release.yml on
+# refs/heads/v7.x, commit e1d7ff73 = tag v7.30.5. Dead from 2026-12-05 13:05 UTC (7.30.5 then clears the window
+# itself): remove it then. The earlier entries (better-auth 1.7.16, nodemailer 10.4.1) went inert in November.
 minimumReleaseAgeExclude:
-  - '@better-auth/core@1.7.16'
-  - '@better-auth/drizzle-adapter@1.7.16'
-  - '@better-auth/kysely-adapter@1.7.16'
-  - '@better-auth/memory-adapter@1.7.16'
-  - '@better-auth/mongo-adapter@1.7.16'
-  - '@better-auth/passkey@1.7.16'
-  - '@better-auth/prisma-adapter@1.7.16'
-  - '@better-auth/telemetry@1.7.16'
-  - better-auth@1.7.16
-  - better-call@1.4.5
-  # 2026-11-11 (nest-server 12.6.9): GHSA-2g53-87p2-4qq8 + GHSA-3q53-mvfw-q9v8 (nodemailer <= 10.4.0, medium),
-  # published 2026-11-10; 10.4.1 (2026-11-10 08:17 UTC, provenance: GitHub Actions OIDC) is the fix. Inert from
-  # 2026-11-11 08:17 UTC on.
-  - nodemailer@10.4.1
+  - 'undici@7.30.5'
