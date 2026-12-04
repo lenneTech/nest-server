@@ -103,6 +103,9 @@ overrides:
   #   (`pnpm run docs`). Target is the oldest 26.x that clears both, as on the current line since 12.10.0. Remove once
   #   compodoc pins >= 26.4.4. Verified 2026-11-25.
   'i18next@>=26.0.0 <26.4.4': '26.4.4'
+  # GHSA-3924-r96c-gp9w (low, minimatch >= 11.0.6 <= 11.0.9, patched 11.0.10; global database since 2026-12-04):
+  # rimraf > glob 14 resolves 11.0.8. Dev tooling only. Target 11.0.10, the newest 11.0.x, as in nest-server-starter.
+  'minimatch@>=11.0.0 <11.0.10': '11.0.10'
 
 # Supply-chain hold-back: never resolve a version published less than a day ago, so a compromised
 # release has time to be detected and unpublished. pnpm 11's own default, set explicitly so the policy
