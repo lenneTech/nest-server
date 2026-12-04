@@ -58,12 +58,6 @@ auditConfig:
     GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 + nodemon@3.1.14 cannot use 11.0.8'
 
 peerDependencyRules:
-  allowedVersions:
-    # typeorm 1.1.2 declares the OPTIONAL peer `ioredis: ^5.0.4` for its own Redis query-result cache, which
-    # the framework never enables (the SQL store compiles its own queries and caches nothing in TypeORM).
-    # This repo is on ioredis 6 for CoreRedisService. Parent-scoped, so no other consumer of ioredis is
-    # affected. Remove once typeorm's peer range includes 6.
-    'typeorm>ioredis': '6'
   # vis-network (via @compodoc/compodoc) declares peers compodoc never installs; without this,
   # `pnpm peers check` reports four missing peers on every run.
   ignoreMissing:
@@ -118,4 +112,13 @@ minimumReleaseAge: 1440
 # Exact versions exempted from the hold-back. `pnpm audit --fix` writes a security fix here so it can
 # be installed the same day. Keep it empty otherwise: every entry names one exact version and goes dead
 # the moment that version stops resolving.
-minimumReleaseAgeExclude: []
+minimumReleaseAgeExclude:
+  # undici 7.30.2 -> 7.30.5 (runtime dependency: outboundFetch(), the SSRF-guarded dispatcher). nodejs/undici published
+  # thirteen advisories for 7.x on 2026-12-04, all fixed only in 7.30.4 (released the same day) and all covering 7.30.2;
+  # among them GHSA-fgj4-8x8v-fqhm (high, TLS servername reused on cross-origin redirects), GHSA-h5rf-4xrf-76mc (high,
+  # process exit from an assertion in the HTTP/1.1 response parser, request() and fetch()), GHSA-mf4q-95qj-5v8f,
+  # GHSA-8gc2-q8ww-ghwg, GHSA-w33r-f3gw-3gch, GHSA-5p8q-mfqp-v63m (high). 7.30.5 adds only a RISC-V SIMD backport.
+  # Repository advisories, not yet in GitHub's global database, so `pnpm audit` does not report them. Provenance checked
+  # 2026-12-04: SLSA attestation, built by nodejs/undici .github/workflows/release.yml on refs/heads/v7.x, commit
+  # e1d7ff73 = tag v7.30.5. Dead from 2026-12-05 13:05 UTC (7.30.5 then clears the window itself): remove it then.
+  - 'undici@7.30.5'

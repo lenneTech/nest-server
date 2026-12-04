@@ -21,7 +21,7 @@ import { buildContentDisposition } from '../../common/helpers/content-dispositio
 import { StreamIdleTimeoutError } from '../../common/helpers/idle-stream.helper.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { ErrorCode } from '../error-code/error-codes.js';
-import { SkipTenantCheck } from '../tenant/core-tenant.decorators.js';
+import { ResolveTenantSelection, SkipTenantCheck } from '../tenant/core-tenant.decorators.js';
 import { CoreFileService } from './core-file.service.js';
 import type { FileServiceOptions } from './interfaces/file-service-options.interface.js';
 
@@ -497,13 +497,18 @@ export function setDownloadRangeHeaders(res: Response, range: ByteRange | undefi
  * `'admin'` would be satisfied by any member whose MEMBERSHIP role is `admin` —
  * a workspace admin of tenant A could then read tenant B's files.
  *
- * A genuinely tenant-aware policy therefore cannot be expressed by a role name.
- * Write `tenantId` into the file metadata at upload time and compare it in an
- * overridden `CoreFileService.checkRights()`.
+ * A genuinely tenant-aware policy therefore cannot be expressed by a role name:
+ * `file.access: 'tenant'` (or an overridden `CoreFileService.checkRights()`) compares
+ * the `tenantId` stamped into the file metadata at upload time.
+ *
+ * `@ResolveTenantSelection()` gives these routes their tenant all the same (12.13.0):
+ * the tenant guard resolves it from the header, the `multiTenancy.selectionCookie` or
+ * the caller's only membership — an `<img src>` cannot send the header.
  */
 @Controller('files')
 @Roles(RoleEnum.ADMIN)
 @SkipTenantCheck()
+@ResolveTenantSelection()
 export abstract class CoreFileController {
   /**
    * Include services

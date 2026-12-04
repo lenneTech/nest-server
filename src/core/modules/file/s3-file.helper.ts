@@ -143,6 +143,70 @@ export class S3FileHelper {
   }
 
   /**
+   * Import a file that already has an id elsewhere (GridFS, another system) into S3 storage under
+   * THAT id — so links, `{{fileUrl:<id>}}` placeholders and references in other records keep working.
+   *
+   * Idempotent: a file whose metadata already exists under this id is skipped (`imported: false`) and
+   * its source is not even opened, so a migration can simply run again after an interruption. An
+   * object left in the bucket by an interrupted run without its metadata is overwritten.
+   *
+   * `metadata` (owner, `tenantId`, anything else) and `uploadDate` are taken over unchanged; the
+   * object is verified with a HEAD before the metadata is written, as for every other S3 write.
+   *
+   * @param options.body the bytes — a stream, or a function opening one (called only when the file
+   *   is actually imported); `buffer` instead for bytes already in memory
+   * @since 12.13.0
+   */
+  static async importFile(
+    s3Service: CoreS3Service,
+    collection: FileCollection,
+    options: {
+      _id: string | Types.ObjectId;
+      body?: (() => Promise<Readable> | Readable) | Readable;
+      buffer?: Buffer;
+      contentLength?: number;
+      contentType?: string;
+      filename: string;
+      metadata?: Record<string, any>;
+      uploadDate?: Date;
+    },
+  ): Promise<{ fileInfo: S3FileInfo; imported: boolean }> {
+    const hex = typeof options._id === 'string' ? options._id : options._id?.toHexString?.();
+    if (!hex || !/^[0-9a-f]{24}$/i.test(hex)) {
+      throw new Error('S3FileHelper.importFile needs the 24-hex id the file already has');
+    }
+    if (!s3Service?.enabled) {
+      throw new Error('S3FileHelper.importFile needs a configured s3 (CoreS3Service is not enabled)');
+    }
+
+    const existing = await findMetadataById(collection, hex);
+    if (existing) {
+      if (options.body && typeof options.body !== 'function') {
+        // A stream the caller opened in advance would otherwise hold its source (a GridFS cursor) open.
+        options.body.destroy();
+      }
+      return { fileInfo: existing, imported: false };
+    }
+
+    const body = typeof options.body === 'function' ? await options.body() : (options.body ?? options.buffer);
+    if (!body) {
+      throw new Error('S3FileHelper.importFile needs either a body stream or a buffer');
+    }
+    const contentLength = isKnownUploadSize(options.contentLength) ? options.contentLength : options.buffer?.length;
+    const _id = newObjectId(hex);
+    await s3Service.putObject(hex, body, options.contentType, contentLength);
+
+    const fileInfo = await S3FileHelper.recordFile(s3Service, collection, _id, {
+      contentType: options.contentType,
+      filename: options.filename,
+      length: contentLength,
+      metadata: options.metadata,
+      uploadDate: options.uploadDate,
+    });
+    return { fileInfo, imported: true };
+  }
+
+  /**
    * Verify the object arrived and record its metadata.
    *
    * The HEAD before the insert is what keeps a file info from ever describing bytes that are not
@@ -152,7 +216,13 @@ export class S3FileHelper {
     s3Service: CoreS3Service,
     collection: FileCollection,
     _id: Types.ObjectId,
-    options: { contentType?: string; filename: string; length?: number; metadata?: Record<string, any> },
+    options: {
+      contentType?: string;
+      filename: string;
+      length?: number;
+      metadata?: Record<string, any>;
+      uploadDate?: Date;
+    },
   ): Promise<S3FileInfo> {
     // One HEAD answers both questions: whether the bytes arrived, and — for a stream whose length
     // nobody knew up front — how many there are. The stored object is the authority on its size;
@@ -176,7 +246,10 @@ export class S3FileHelper {
       // Records WHERE the bytes went, so a reader never has to probe all three
       // stores to find out. Legacy documents lack it and are handled by probing.
       storage: 's3',
-      uploadDate: new Date(),
+      uploadDate:
+        options.uploadDate instanceof Date && !Number.isNaN(options.uploadDate.getTime())
+          ? options.uploadDate
+          : new Date(),
     };
     await collection.insertOne(fileInfo);
     return fileInfo;

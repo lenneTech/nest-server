@@ -76,16 +76,17 @@ projects whose users are per-tenant.
 
 ## Components
 
-| Component                | Purpose                                                |
-| ------------------------ | ------------------------------------------------------ |
-| `CoreTenantMemberModel`  | User-tenant membership (join table with role + status) |
-| `CoreTenantGuard`        | APP_GUARD validating tenant header + membership        |
-| `CoreTenantService`      | Membership CRUD (add, remove, update role, find)       |
-| `@SkipTenantCheck()`     | Method/class decorator to skip tenant validation       |
-| `@CurrentTenant()`       | Parameter decorator extracting validated tenant ID     |
-| `TenantMemberStatus`     | Enum: ACTIVE, INVITED, SUSPENDED                       |
-| `DefaultHR`              | Type-safe constants for default hierarchy roles        |
-| `createHierarchyRoles()` | Generate type-safe constants from custom hierarchy     |
+| Component                   | Purpose                                                  |
+| --------------------------- | -------------------------------------------------------- |
+| `CoreTenantMemberModel`     | User-tenant membership (join table with role + status)   |
+| `CoreTenantGuard`           | APP_GUARD validating tenant header + membership          |
+| `CoreTenantService`         | Membership CRUD (add, remove, update role, find)         |
+| `@SkipTenantCheck()`        | Method/class decorator to skip tenant validation         |
+| `@ResolveTenantSelection()` | Establish the tenant on a route without header (12.13.0) |
+| `@CurrentTenant()`          | Parameter decorator extracting validated tenant ID       |
+| `TenantMemberStatus`        | Enum: ACTIVE, INVITED, SUSPENDED                         |
+| `DefaultHR`                 | Type-safe constants for default hierarchy roles          |
+| `createHierarchyRoles()`    | Generate type-safe constants from custom hierarchy       |
 
 ## Usage
 
@@ -222,6 +223,32 @@ async listMyTenants() { ... }
 Note: `@SkipTenantCheck()` with hierarchy roles still checks `user.roles` (no tenant context).
 It also suppresses tenant membership validation for `S_USER`/`S_VERIFIED` system role paths — when set, these roles still enforce authentication/verification but skip the membership check even when a tenant header is present.
 
+### Routes Without Tenant Header (`@ResolveTenantSelection()`, `selectionCookie`, 12.13.0)
+
+A browser cannot send the tenant header with `<img src>`, a download link or a plain form post, and the
+app's own tenant cookie lives on the app's host. A route carrying `@ResolveTenantSelection()` (the
+framework's file controller and resolver do, also with `@SkipTenantCheck()`) gets its tenant after the
+access decision, in this order:
+
+1. the tenant header: an active membership; a foreign tenant answers 403 (on a public route: no tenant)
+2. the selection cookie, when configured: an active membership; otherwise ignored and cleared
+3. the caller's only active membership
+
+Every candidate needs an active membership in an active tenant; an administrator under `adminBypass`
+gets the named tenant or none. Several memberships and no selection: no tenant, never a guess.
+
+```typescript
+multiTenancy: {
+  selectionCookie: true,                 // cookie lt-tenant-id, __Host-lt-tenant-id where cookies are Secure
+  // selectionCookie: { name: 'my-tenant' } // another base name; `{ enabled: false }` off
+}
+```
+
+The guard writes the cookie whenever a request's tenant header passed its check (HttpOnly,
+SameSite=Lax, Path=/, no Domain, session cookie; `Secure` like the auth cookies). It is a selection, not
+a right. Keep its name apart from the app's tenant cookie (nuxt-extensions: `lt-tenant`): behind
+`apiProxy` both live on one host.
+
 ### Admin Bypass
 
 System admins (`RoleEnum.ADMIN`) bypass the membership check by default.
@@ -238,6 +265,8 @@ two paths that went around that promise follow it too:
   `assertCredentialChangeAllowed()` to adjust.
 - **AI tools** (chat and MCP): no ADMIN bypass in the tool registry; tenant-role tools need a
   membership role like anyone's.
+- **Files** (12.13.0): the `file.access: 'tenant'` preset no longer lets an administrator read another
+  tenant's files; an administrator reads them as an active member of that tenant.
 
 ### Deactivated Tenants (`isTenantActive`, since 11.42.0)
 

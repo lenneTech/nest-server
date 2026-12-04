@@ -1747,6 +1747,45 @@ export interface IMultiTenancy {
       store: (modelName: string) => DataStore<any>;
     },
   ) => boolean | Promise<boolean>;
+
+  /**
+   * A cookie the API sets to remember the tenant a browser last selected, for requests that cannot
+   * carry the tenant header: an `<img src>`, a download link, a form post to a file route.
+   *
+   * Boolean shorthand, absent = off (no cookie is written or read; nothing changes).
+   * - `true` / `{}`: on, cookie `lt-tenant-id` (`__Host-lt-tenant-id` where cookies are `Secure`)
+   * - `{ name }`: another base name (letters, digits, `-`, `_`); the `__Host-` prefix is added on its own
+   * - `{ enabled: false }`: off
+   *
+   * Written whenever a request carries a tenant header the tenant guard VALIDATED (an active
+   * membership, or an administrator under `adminBypass`); HttpOnly, SameSite=Lax, Path=/, no Domain,
+   * a session cookie. `Secure` follows the auth cookies (`https://` `baseUrl`, production/staging).
+   *
+   * Read only on routes carrying `@ResolveTenantSelection()` — the framework's file routes — and only
+   * when the request names no tenant in the header. The cookie is a SELECTION, never a right: the
+   * membership is checked on every request, and a cookie naming a tenant the caller no longer belongs
+   * to is ignored and cleared. Keep the default name apart from the app's own tenant cookie
+   * (nuxt-extensions uses `lt-tenant`): with `apiProxy` both live on one host.
+   *
+   * @default undefined (off)
+   * @since 12.13.0
+   */
+  selectionCookie?: boolean | IMultiTenancySelectionCookie;
+}
+
+/**
+ * Options of `multiTenancy.selectionCookie`.
+ * @since 12.13.0
+ */
+export interface IMultiTenancySelectionCookie {
+  /** `false` switches the cookie off while keeping the settings. */
+  enabled?: boolean;
+  /**
+   * Base name of the cookie. Letters, digits, `-` and `_` only; an invalid name falls back to the
+   * default with a warning. `__Host-` is prepended where cookies are `Secure`.
+   * @default 'lt-tenant-id'
+   */
+  name?: string;
 }
 
 /**

@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-01 (v12.12.3)
+> Auto-generated from source code as of 2026-12-04 (v12.13.0)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -90,6 +90,7 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
   - `additionalMembershipRoles?`: `string[]` (default: `[]`) — Membership roles that are valid but carry no hierarchy level (exact-match roles).
   - `cacheTtlMs?`: `number` (default: `30000 (30 seconds)`) — TTL in milliseconds for the tenant guard's in-memory membership cache.
   - `isTenantActive?`: `(tenantId: string, context: { connection: Connection; store: (modelName: stri...` (default: `undefined (every tenant is active)`) — Whether a tenant may be used at all — the hook that makes a DEACTIVATED tenant stop working.
+  - `selectionCookie?`: `boolean | IMultiTenancySelectionCookie` (default: `undefined (off)`) — A cookie the API sets to remember the tenant a browser last selected, for requests that cannot
 
 ### IErrorCode
 

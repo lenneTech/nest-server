@@ -777,6 +777,76 @@ export abstract class CoreFileService {
   }
 
   /**
+   * Move GridFS files into S3 storage under their EXISTING ids, for a migration of a project that
+   * switches `file.storage` to S3 (12.13.0).
+   *
+   * Every file keeps its id, filename, content type, upload date and `metadata` (owner, `tenantId`),
+   * so links, `{{fileUrl:<id>}}` placeholders and references in other records keep working. Runs
+   * per file through {@link S3FileHelper.importFile}: idempotent (a file already in S3 is skipped and
+   * not read again), and a failure of one file is reported, not thrown, so one run moves everything
+   * it can.
+   *
+   * `removeSource: true` deletes the GridFS copy once its S3 copy is verified, also for a file an
+   * earlier run already imported. Do it: reads find the S3 copy first, but a delete removes only the
+   * copy it finds first, so a file deleted while its GridFS copy is still there becomes readable again
+   * through that copy. Run once without `removeSource` to check the result, then again with it.
+   *
+   * A system operation: no rights check, no request context. Call it from a migration or a script,
+   * never from a route.
+   *
+   * @param options.filter a GridFS `files` filter, e.g. `{ 'metadata.tenantId': tenantId }`
+   * @since 12.13.0
+   */
+  async importGridFsFilesToS3(options: { filter?: Record<string, any>; removeSource?: boolean } = {}): Promise<{
+    failed: { error: string; id: string }[];
+    imported: number;
+    removed: number;
+    skipped: number;
+  }> {
+    if (!this.files) {
+      throw new Error('importGridFsFilesToS3 needs GridFS, i.e. a MongoDB connection');
+    }
+    const s3Service = this.options?.s3Service;
+    if (!s3Service?.enabled) {
+      throw new Error('importGridFsFilesToS3 needs a configured s3 (CoreS3Service is not enabled)');
+    }
+
+    const result = { failed: [] as { error: string; id: string }[], imported: 0, removed: 0, skipped: 0 };
+    const cursor = this.files.find(options.filter ?? {}, { sort: { _id: 1 } });
+    for await (const doc of cursor) {
+      const id = getStringIds(doc._id);
+      try {
+        const { imported } = await S3FileHelper.importFile(s3Service, this.s3Files, {
+          _id: id,
+          body: () => this.files.openDownloadStream(doc._id),
+          contentLength: doc.length,
+          contentType: (doc as any).contentType ?? doc.metadata?.contentType,
+          filename: doc.filename,
+          metadata: doc.metadata,
+          uploadDate: doc.uploadDate,
+        });
+        if (imported) {
+          result.imported++;
+        } else {
+          result.skipped++;
+        }
+        if (options.removeSource) {
+          // Only once the bytes are verifiably in S3 — for a skipped file that is not proven by the
+          // metadata alone, somebody may have removed the object since.
+          if (!(await s3Service.statObject(id))) {
+            throw new Error('S3 metadata exists but the object is missing; GridFS copy kept');
+          }
+          await this.files.delete(doc._id);
+          result.removed++;
+        }
+      } catch (error) {
+        result.failed.push({ error: error instanceof Error ? error.message : String(error), id });
+      }
+    }
+    return result;
+  }
+
+  /**
    * Delete file reference of avatar
    */
   async deleteFileByName(filename: string, serviceOptions?: FileServiceOptions): Promise<CoreFileInfo> {
@@ -1055,7 +1125,10 @@ export abstract class CoreFileService {
           : await this.getRawFileInfoByName(input)
         : undefined;
 
+    const multiTenancy = ConfigService.configFastButReadOnly?.multiTenancy;
     return decideFileAccess({
+      // Only while multi-tenancy is active: without it there is no tenant authority to withhold.
+      adminBypass: multiTenancy && multiTenancy.enabled !== false ? multiTenancy.adminBypass : undefined,
       checkInputType: options?.checkInputType,
       currentUser: options?.currentUser,
       force: options?.force,
