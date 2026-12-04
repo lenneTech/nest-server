@@ -23,7 +23,7 @@ overrides:
   ip-address@<10.7.4: 10.7.4
   nanoid@>=3.0.0 <3.3.20: 3.3.20
   postcss@<8.5.30: 8.5.30
-  undici@>=7.0.0 <7.30.2: 7.30.2
+  undici@>=7.0.0 <7.30.5: 7.30.5
   hono@>=4.0.0 <4.13.18: 4.13.18
   body-parser@>=2.0.0 <2.4.0: 2.4.0
   i18next@>=26.0.0 <26.4.4: 26.4.4
@@ -162,8 +162,8 @@ importers:
         specifier: 6.0.11
         version: 6.0.11(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       nodemailer:
-        specifier: 10.4.1
-        version: 10.4.1
+        specifier: 10.6.3
+        version: 10.6.3
       object-path:
         specifier: 0.11.8
         version: 0.11.8
@@ -189,8 +189,8 @@ importers:
         specifier: 28.0.0
         version: 28.0.0
       undici:
-        specifier: 7.30.2
-        version: 7.30.2
+        specifier: 7.30.5
+        version: 7.30.5
       ws:
         specifier: 8.23.0
         version: 8.23.0
@@ -301,8 +301,8 @@ importers:
         specifier: 6.1.4
         version: 6.1.4
       smtp-server:
-        specifier: 3.21.1
-        version: 3.21.1
+        specifier: 3.21.9
+        version: 3.21.9
       ts-node:
         specifier: 10.9.2
         version: 10.9.2(@swc/core@1.16.18)(@types/node@26.6.5)(typescript@5.9.3)
@@ -3544,9 +3544,6 @@ packages:
     resolution: {integrity: sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==}
     engines: {node: '>= 0.10'}
 
-  ipv6-normalize@1.0.1:
-    resolution: {integrity: sha512-Bm6H79i01DjgGTCWjUuCjJ6QDo1HB96PT/xCYuyJUP9WFbVDrLSbG4EZCvOCun2rNswZb0c3e4Jt/ws795esHA==}
-
   is-arrayish@0.2.1:
     resolution: {integrity: sha512-zz06S8t0ozoDXMG+ube26zeCTNXcKIPJZJi8hBrF4idCLms4CG9QtK7qBl1boi5ODzFpjswb5JPmHCbMpjaYzg==}
 
@@ -4203,12 +4200,8 @@ packages:
     resolution: {integrity: sha512-5qr2okC4ItAI0hG5SaV0HoYMpnM/Y6+Oqr7AmPYy/2uEoGvS+GbSKLeRxSS1uAdu59yz0ouzcuXievSgg///WA==}
     engines: {node: '>=18'}
 
-  nodemailer@10.2.1:
-    resolution: {integrity: sha512-ZrDNsPFoDMwefNs7sJwrYiEJ/CG4ClJWDZv05iNJsEBWa8GRDry1QJHTJxsuTAY9eDDKjX4k+q3SxslXJOao7w==}
-    engines: {node: '>=20.0.0'}
-
-  nodemailer@10.4.1:
-    resolution: {integrity: sha512-CyGM/J+n6W72v2B44BOkIrrQ/cvhm2fOa7fkQDHYOqtjM8stumU5ey3uv9oJ2ryShNit79NaEW/vXznvt/35vA==}
+  nodemailer@10.6.3:
+    resolution: {integrity: sha512-Dv3Q5hYfKOhVzrs6NeJDJm29wurE9pgoVLu7u/o7yvyRQxh1TFTVMPmBtgAZA7SS3SP2nC3RcwMf7vgxlyc21g==}
     engines: {node: '>=20.0.0'}
 
   nodemon@3.1.14:
@@ -4695,8 +4688,8 @@ packages:
     resolution: {integrity: sha512-g9Q1haeby36OSStwb4ntCGGGaKsaVSjQ68fBxoQcutl5fS1vuY18H3wSt3jFyFtrkx+Kz0V1G85A4MyAdDMi2Q==}
     engines: {node: '>=8'}
 
-  smtp-server@3.21.1:
-    resolution: {integrity: sha512-gj95f6YhcL0uu3m3FvRnQ6LSotursugAuVjK5V4f0f2C/4OSVpn/+h28F4pPJFob/myli9V+F7/Hxx9DJVdwvg==}
+  smtp-server@3.21.9:
+    resolution: {integrity: sha512-cbSG6HUC8SqRuhh8A9cbp0gsy5LE7CRiz+9iPyhw4pUokYRu/AkcKHPOgy5R/ZI/9dSGkXr0PP40URWOnUnJuQ==}
     engines: {node: '>=20.0.0'}
 
   sort-keys-length@1.0.1:
@@ -5014,8 +5007,8 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
-  undici@7.30.2:
-    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
   unicorn-magic@0.3.0:
@@ -7756,7 +7749,7 @@ snapshots:
       parse5: 7.3.0
       parse5-htmlparser2-tree-adapter: 7.1.0
       parse5-parser-stream: 7.1.2
-      undici: 7.30.2
+      undici: 7.30.5
       whatwg-mimetype: 4.0.0
 
   chokidar@3.6.0:
@@ -8579,8 +8572,6 @@ snapshots:
 
   ipaddr.js@1.9.1: {}
 
-  ipv6-normalize@1.0.1: {}
-
   is-arrayish@0.2.1: {}
 
   is-binary-path@2.1.0:
@@ -9072,9 +9063,7 @@ snapshots:
 
   node-releases@2.0.59: {}
 
-  nodemailer@10.2.1: {}
-
-  nodemailer@10.4.1: {}
+  nodemailer@10.6.3: {}
 
   nodemon@3.1.14:
     dependencies:
@@ -9598,10 +9587,9 @@ snapshots:
 
   slash@3.0.0: {}
 
-  smtp-server@3.21.1:
+  smtp-server@3.21.9:
     dependencies:
-      ipv6-normalize: 1.0.1
-      nodemailer: 10.2.1
+      nodemailer: 10.6.3
       punycode.js: 2.3.1
 
   sort-keys-length@1.0.1:
@@ -9939,7 +9927,7 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  undici@7.30.2: {}
+  undici@7.30.5: {}
 
   unicorn-magic@0.3.0: {}
 
