@@ -103,6 +103,12 @@ overrides:
   # minors back. 26.7.2 (published 2026-11-05) is the newest 26.x; 26.4.5 to 26.7.2 are fix-only releases. GHSA-q76c
   # (`< 27.1.3`) still covers it, same assessment as above.
   'i18next@>=26.0.0 <26.7.2': '26.7.2'
+  # GHSA-3924-r96c-gp9w (low, minimatch >= 11.0.6 <= 11.0.9, patched 11.0.10; in GitHub's global database since
+  # 2026-12-04 21:52 UTC, `pnpm audit` reports it since then): @nestjs/cli 12.0.15 (dev tooling) and @ts-morph/common
+  # (via ts-morph and @nestjs/graphql) resolve 11.0.9. Only triggerable with attacker-controlled options carrying
+  # `__proto__`, which none of them passes. Target 11.0.10, the newest 11.0.x (published 2026-11-30), as in
+  # nest-server-starter. Remove once every consumer resolves >= 11.0.10 itself.
+  'minimatch@>=11.0.0 <11.0.10': '11.0.10'
 
 # Supply-chain hold-back: never resolve a version published less than a day ago, so a compromised
 # release has time to be detected and unpublished. pnpm 11's own default, set explicitly so the policy
