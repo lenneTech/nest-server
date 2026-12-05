@@ -6,6 +6,7 @@ settings:
 
 overrides:
   i18next@>=26.0.0 <26.7.2: 26.7.2
+  minimatch@>=11.0.0 <11.0.10: 11.0.10
 
 importers:
 
@@ -194,7 +195,7 @@ importers:
         version: 2.4.0
       '@nestjs/ai':
         specifier: 0.0.2
-        version: 0.0.2(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(@nestjs/resilience@0.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(graphql@16.15.0)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/testing@12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(@nestjs/platform-express@12.6.3))(ai@7.0.188(zod@4.6.7))(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        version: 0.0.2(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(@nestjs/resilience@0.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(graphql@16.15.0)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/testing@12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(@nestjs/platform-express@12.6.3))(ai@7.1.0(zod@4.6.7))(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/cli':
         specifier: 12.0.15
         version: 12.0.15(@swc/cli@0.8.2(@swc/core@1.16.22)(chokidar@5.0.0)(supports-color@5.5.0))(@swc/core@1.16.22)(@types/node@26.6.11)
@@ -262,8 +263,8 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(vitest@5.1.2)
       ai:
-        specifier: 7.0.188
-        version: 7.0.188(zod@4.6.7)
+        specifier: 7.1.0
+        version: 7.1.0(zod@4.6.7)
       better-auth:
         specifier: 1.7.29
         version: 1.7.29(drizzle-orm@1.0.0-rc.5(@types/pg@8.23.1)(mysql2@3.25.0(@types/node@26.6.11))(pg@8.23.1)(zod@4.6.7))(mongodb@7.9.1)(mysql2@3.25.0(@types/node@26.6.11))(pg@8.23.1)(vitest@5.1.2)
@@ -348,14 +349,14 @@ packages:
   '@aduh95/viz.js@3.4.0':
     resolution: {integrity: sha512-KI2nVf9JdwWCXqK6RVf+9/096G7VWN4Z84mnynlyZKao2xQENW8WNEjLmvdlxS5X8PNWXFC1zqwm7tveOXw/4A==}
 
-  '@ai-sdk/gateway@4.0.161':
-    resolution: {integrity: sha512-x3UcBMfBemlzrMG7oVca3fKcwlYBNMz8SCdMl8pAkMlj4uXSNn02w+untMNX9F46Cll/Z2mBhRX85Ut5RWbKVw==}
+  '@ai-sdk/gateway@4.0.162':
+    resolution: {integrity: sha512-sc3uGTL44wH06gV2MmfyAS0C6XCx1zQVSNsRXNkkbkztGf5exIdazxhAW0qmZLgEoDz0KP+n3PM+1O1jCCCCdA==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  '@ai-sdk/provider-utils@5.0.87':
-    resolution: {integrity: sha512-sBCPLn2nKKgBw6p5Fn/w5CmNnBQaKfAcsQYe4MC2oNur87lz8/ZtwT/EM1lEqzFkqLyK4HQGxfjz+pPRkzmCzQ==}
+  '@ai-sdk/provider-utils@5.0.88':
+    resolution: {integrity: sha512-uo+8dBXdAMFSszHEKz29N3iY8WtK5fQQytcw4DDXPAfxq8vCfmVfq7bOJiAJpRCfBTihQKWVQd2Pc/2UTuctEg==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -2447,8 +2448,8 @@ packages:
     resolution: {integrity: sha512-RZNwNclF7+MS/8bDg70amg32dyeZGZxiDuQmZxKLAlQjr3jGyLx+4Kkk58UO7D2QdgFIQCovuSuZESne6RG6XQ==}
     engines: {node: '>= 6.0.0'}
 
-  ai@7.0.188:
-    resolution: {integrity: sha512-0JnV6UFtC6TuNn+yQVezEIMOBmf8ZwPeazpDaNOMFiSiMlT3ynQFM+8WID4e+yvqBmHC5wXoRcwNNO2P5qPePw==}
+  ai@7.1.0:
+    resolution: {integrity: sha512-eOTxGkv0zsvqbuBLIcK7kLSuVGo/adt2mLvI+H/TJD6kp0yGpKEeoK3X+Nx5CJZ149VXJ9eUO8kxgbOQsJrhGQ==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -4058,8 +4059,8 @@ packages:
     resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
     engines: {node: 18 || 20 || >=22}
 
-  minimatch@11.0.9:
-    resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
+  minimatch@11.0.10:
+    resolution: {integrity: sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==}
     engines: {node: 20 || >=22}
 
   minimatch@9.0.9:
@@ -5312,14 +5313,14 @@ snapshots:
 
   '@aduh95/viz.js@3.4.0': {}
 
-  '@ai-sdk/gateway@4.0.161(zod@4.6.7)':
+  '@ai-sdk/gateway@4.0.162(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.40
-      '@ai-sdk/provider-utils': 5.0.87(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.88(zod@4.6.7)
       '@vercel/oidc': 3.2.0
       zod: 4.6.7
 
-  '@ai-sdk/provider-utils@5.0.87(zod@4.6.7)':
+  '@ai-sdk/provider-utils@5.0.88(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.40
       '@standard-schema/spec': 1.1.0
@@ -6232,12 +6233,12 @@ snapshots:
       '@napi-rs/nice-win32-x64-msvc': 1.1.1
     optional: true
 
-  '@nestjs/ai@0.0.2(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(@nestjs/resilience@0.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(graphql@16.15.0)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/testing@12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(@nestjs/platform-express@12.6.3))(ai@7.0.188(zod@4.6.7))(reflect-metadata@0.2.2)(rxjs@7.8.2)':
+  '@nestjs/ai@0.0.2(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(@nestjs/resilience@0.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(graphql@16.15.0)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/testing@12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(@nestjs/platform-express@12.6.3))(ai@7.1.0(zod@4.6.7))(reflect-metadata@0.2.2)(rxjs@7.8.2)':
     dependencies:
       '@nestjs/common': 12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0)
       '@nestjs/core': 12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/platform-express@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/resilience': 0.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@5.5.0))(@nestjs/core@12.6.3)(graphql@16.15.0)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      ai: 7.0.188(zod@4.6.7)
+      ai: 7.1.0(zod@4.6.7)
       reflect-metadata: 0.2.2
       rxjs: 7.8.2
     optionalDependencies:
@@ -6268,7 +6269,7 @@ snapshots:
       cli-table3: 0.6.5
       commander: 15.1.0
       jsonc-parser: 3.3.1
-      minimatch: 11.0.9
+      minimatch: 11.0.10
       node-emoji: 2.2.0
       ora: 9.4.1
       tsconfig-paths: 4.2.0
@@ -6950,7 +6951,7 @@ snapshots:
 
   '@ts-morph/common@0.29.1':
     dependencies:
-      minimatch: 11.0.9
+      minimatch: 11.0.10
       path-browserify: 1.0.1
       tinyglobby: 0.2.17
 
@@ -7251,11 +7252,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  ai@7.0.188(zod@4.6.7):
+  ai@7.1.0(zod@4.6.7):
     dependencies:
-      '@ai-sdk/gateway': 4.0.161(zod@4.6.7)
+      '@ai-sdk/gateway': 4.0.162(zod@4.6.7)
       '@ai-sdk/provider': 4.0.40
-      '@ai-sdk/provider-utils': 5.0.87(zod@4.6.7)
+      '@ai-sdk/provider-utils': 5.0.88(zod@4.6.7)
       zod: 4.6.7
 
   ajv-formats@3.0.1:
@@ -8103,7 +8104,7 @@ snapshots:
 
   glob@14.0.6:
     dependencies:
-      minimatch: 11.0.9
+      minimatch: 11.0.10
       minipass: 7.1.3
       path-scurry: 3.0.3
 
@@ -8601,7 +8602,7 @@ snapshots:
     dependencies:
       brace-expansion: 5.1.0
 
-  minimatch@11.0.9:
+  minimatch@11.0.10:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.1.0

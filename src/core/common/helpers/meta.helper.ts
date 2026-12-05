@@ -11,7 +11,17 @@
  * deployed together bake the SAME commit, but each reads its own at runtime — so
  * comparing them detects a drifted / stale container after a partial rollout.
  *
+ * For people there is a second value: the build number (default env
+ * `APP_VERSION_BUILD`, fed from the CI pipeline counter — lt-ship 1.3+ passes it,
+ * so does the lt-monorepo CI). It always increases and travels with the image
+ * through a promotion. With it, the version shown to people becomes
+ * `<Major>.<Minor>.<Build>`: Major.Minor from package.json / config (raised by
+ * hand), the build number in the patch position. Without it the version stays
+ * as configured. The commit remains the identity machines compare.
+ *
  * @see getCommit
+ * @see getBuild
+ * @see composeVersion
  * @see getBuildInfo
  */
 
@@ -20,6 +30,9 @@ import { join } from 'path';
 
 /** Default environment variable the build commit SHA is baked into. */
 export const DEFAULT_COMMIT_ENV = 'APP_VERSION_COMMIT';
+
+/** Default environment variable the build number (CI pipeline counter) is baked into. */
+export const DEFAULT_BUILD_ENV = 'APP_VERSION_BUILD';
 
 /** Defined value returned when no commit could be resolved. */
 export const UNKNOWN_COMMIT = 'unknown';
@@ -31,13 +44,19 @@ let cachedVersion: null | string | undefined;
  * Build identity of the running process.
  */
 export interface BuildInfo {
+  /** Build number (CI pipeline counter) the image was built in, if known. */
+  build?: string;
+
   /** Git commit SHA the build was produced from, or `'unknown'`. */
   commit: string;
 
   /** Environment the process runs in (e.g. `'production'`), if provided. */
   env?: string;
 
-  /** Semantic version of the build, or `'unknown'`. */
+  /**
+   * Version of the build for people: `<Major>.<Minor>.<Build>` when a build number is known,
+   * otherwise the configured / package.json version, or `'unknown'`.
+   */
   version?: string;
 }
 
@@ -56,21 +75,61 @@ export function getCommit(envName: string = DEFAULT_COMMIT_ENV): string {
 }
 
 /**
+ * Resolve the build number (CI pipeline counter) the running build was produced in.
+ *
+ * Reads `process.env[envName]` (default `APP_VERSION_BUILD`). Returns `undefined` when the
+ * variable is unset or not a plain number — local builds and builds outside the lt pipelines
+ * have none, and the version then stays as configured.
+ *
+ * @param envName Name of the environment variable holding the build number.
+ */
+export function getBuild(envName: string = DEFAULT_BUILD_ENV): string | undefined {
+  const build = (process.env[envName] || '').trim();
+  return /^\d+$/.test(build) ? build : undefined;
+}
+
+/**
+ * Compose the version shown to people: `<Major>.<Minor>.<Build>`.
+ *
+ * Major.Minor come from `version` (package.json or config, raised by hand); the build number
+ * takes the patch position. Returns `version` unchanged when the build number is missing or not
+ * numeric, and when `version` itself is not a `<major>.<minor>…` version (e.g. `'unknown'`).
+ *
+ * @param version Configured / package.json version, e.g. `'1.32.0'`.
+ * @param build Build number, e.g. `'1875'`.
+ */
+export function composeVersion(version: string, build?: null | string): string {
+  const buildNumber = (build ?? '').trim();
+  const match = /^(\d+)\.(\d+)/.exec(version);
+  if (!match || !/^\d+$/.test(buildNumber)) {
+    return version;
+  }
+  return `${match[1]}.${match[2]}.${buildNumber}`;
+}
+
+/**
  * Assemble the build identity of the running process.
  *
  * Combines the commit SHA (from the environment) with an optionally supplied
  * `version` and `env`. Designed to be surfaced via a public meta / info endpoint
  * and the health check so deployments can be compared at a glance.
  *
+ * The `version` is composed with the build number (see {@link composeVersion}) when one is set.
+ *
+ * @param options.buildEnvName Override the env var the build number is read from.
  * @param options.commitEnvName Override the env var the commit SHA is read from.
  * @param options.env Environment label to include (e.g. from the config).
  * @param options.version Semantic version to include (e.g. from package.json).
  */
-export function getBuildInfo(options: { commitEnvName?: string; env?: string; version?: string } = {}): BuildInfo {
+export function getBuildInfo(
+  options: { buildEnvName?: string; commitEnvName?: string; env?: string; version?: string } = {},
+): BuildInfo {
+  const build = getBuild(options.buildEnvName);
   return {
+    ...(build ? { build } : {}),
     commit: getCommit(options.commitEnvName),
     env: options.env,
-    version: options.version || getVersion(),
+    version: composeVersion(options.version || getVersion(), build),
   };
 }
 

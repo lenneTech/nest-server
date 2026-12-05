@@ -3046,6 +3046,8 @@ export interface IServerOptions {
    * Surfaced via the build-identity health indicator alongside the commit SHA.
    * Unlike the commit (which uniquely pins the exact build), the version is a
    * rarely-bumped semver and may legitimately differ between API and frontend.
+   * When the image carries a build number (`APP_VERSION_BUILD`, since 12.14.0), its
+   * Major.Minor are combined with it to `<Major>.<Minor>.<Build>`.
    *
    * @since 11.27.0
    */
@@ -3179,6 +3181,8 @@ export interface IServerOptions {
        * drifted / stale container can be detected after a partial rollout. The
        * commit is read from `process.env.APP_VERSION_COMMIT` (baked at build
        * time from the CI commit SHA); `version` comes from {@link IServerOptions.version}.
+       * With `process.env.APP_VERSION_BUILD` (the CI pipeline counter, since 12.14.0) the
+       * indicator also reports `build`, and `version` becomes `<Major>.<Minor>.<Build>`.
        *
        * @since 11.27.0
        */
@@ -3204,7 +3208,8 @@ export interface IServerOptions {
         key?: string;
 
         /**
-         * Database health check options
+         * Database health check options. `timeout` (ms) applies to the MongoDB ping and to every SQL source;
+         * default: 2000 (`DEFAULT_DATABASE_PING_TIMEOUT_MS`)
          */
         options?: MongoosePingCheckSettings;
       };

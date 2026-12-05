@@ -9045,6 +9045,50 @@
         "tests/unit/tenant-selection.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "entrypoint-missing-cli-starts",
+      "defect": "12.13.1 - docker-entrypoint.sh skipped bundled migrations when the image held no migrate CLI and started, serving a schema without them behind a green health check.",
+      "file": "docker-entrypoint.sh",
+      "find": "elif [ \"$MIGRATE_FAILURE_POLICY\" = \"warn\" ]; then\n  echo \"[entrypoint] WARNING: migrations are bundled",
+      "replace": "elif true; then\n  echo \"[entrypoint] WARNING: migrations are bundled",
+      "specs": [
+        "tests/unit/docker-entrypoint.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "entrypoint-core-cli-run-directly",
+      "defect": "12.13.1 - docker-entrypoint.sh would start the compiled core migrate CLI as `node <file>`; as an ES module its CommonJS require.main guard never fires, so it exits 0 without migrating and the start reports \"Migrations applied.\".",
+      "file": "docker-entrypoint.sh",
+      "find": "  run_migrations run_core_cli \"$CORE_MIGRATE\"\n",
+      "replace": "  run_migrations node \"$CORE_MIGRATE\"\n",
+      "specs": [
+        "tests/unit/docker-entrypoint.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "health-check-mongo-ping-readystate-gate",
+      "defect": "12.14.0 - the MongoDB health check reported a reachable replica set as down whenever Mongoose readyState was not 1 (set to disconnected as soon as the driver briefly saw no primary), before pinging at all: the source of the \"database down\" alarms on the cluster.",
+      "file": "src/core/modules/health-check/core-health-check.service.ts",
+      "find": "    if (!connection.db) {\n      // Not connected yet",
+      "replace": "    if (!connection.db || (connection as { readyState?: number }).readyState !== 1) {\n      // Not connected yet",
+      "specs": [
+        "tests/unit/health-check-mongo-ping.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "health-check-mongo-ping-terminus-gate",
+      "defect": "12.14.0 - the MongoDB health check used Terminus MongooseHealthIndicator.pingCheck(), whose readyState gate reports down before it pings while a replica set briefly sees no primary.",
+      "file": "src/core/modules/health-check/core-health-check.service.ts",
+      "find": "        if (!this.indicators || !target) {\n",
+      "replace": "        if (true) {\n",
+      "specs": [
+        "tests/unit/health-check-mongo-ping.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }
