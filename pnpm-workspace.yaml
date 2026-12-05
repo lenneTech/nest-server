@@ -109,11 +109,17 @@ auditConfig:
     # `minimatch(path, pattern)`; glob 13.0.6 re-exports `escape`, and @nestjs/cli 11, its only parent, never calls it).
     # fork-ts-checker-webpack-plugin's minimatch 3.1.5 lies below the range.
     - GHSA-c859-jr93-m5j4
+    # GHSA-c6wh-w8c3-cv3g (glob <= 14.0.5, moderate: an absolute `ignore` pattern is bypassed when `root`/`cwd` contains
+    # braces), since 11.46.11; in GitHub's global database since 2026-12-04 21:47 UTC. Same case as GHSA-qxr8: fixed only
+    # in glob 14.0.6, and @nestjs/cli 11.0.24 (the newest 11.x) pins glob 13.0.6 exactly. The CLI's glob matches the
+    # developer's own build patterns, never request input.
+    - GHSA-c6wh-w8c3-cv3g
   unusableFixConsumers:
     GHSA-g3hv-75wg-m249: '@swc/cli@0.8.1 + @ts-morph/common@0.29.0 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
     GHSA-3g3m-2fjr-6pw4: '@nestjs/cli@11.0.24 cannot use 13.0.7, 14.0.2'
     GHSA-qxr8-q827-836c: '@nestjs/cli@11.0.24 cannot use 14.0.6'
     GHSA-c859-jr93-m5j4: '@swc/cli@0.8.1 + @ts-morph/common@0.29.0 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.8'
+    GHSA-c6wh-w8c3-cv3g: '@nestjs/cli@11.0.24 cannot use 14.0.6'
 
 peerDependencyRules:
   allowedVersions:
@@ -355,6 +361,9 @@ overrides:
   # brace-expansion to 1.1.21, past the 1.x fix line of 1.1.17. This used to say
   # "see auditConfig above", which now points at an empty `ignoreGhsas: []`.
   'minimatch@>=9.0.0 <10.2.6': '10.2.6'
+  # GHSA-3924-r96c-gp9w (low, minimatch >= 11.0.6 <= 11.0.9, patched 11.0.10; global database since 2026-12-04):
+  # rimraf > glob 14 resolves 11.0.9. Dev tooling only. Target 11.0.10, the newest 11.0.x, as in nest-server-starter.
+  'minimatch@>=11.0.0 <11.0.10': '11.0.10'
   # Security: js-yaml quadratic CPU consumption via YAML merge-key chains (GHSA-52cp-r559-cp3m, high, patched >=4.3.0) - dev only, transitive via @compodoc/compodoc>cosmiconfig and @nestjs/cli>fork-ts-checker-webpack-plugin>cosmiconfig
   # Inert today. Remove once cosmiconfig requests >=4.3.0.
   # Target raised 4.3.1 -> 4.3.2 on 2026-09-14, key upper bound with it: GHSA-2883-xcg3-v3hh (high,

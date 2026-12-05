@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
 import {
   DiskHealthIndicator,
   HealthCheckResult,
   HealthCheckService,
+  HealthIndicatorService,
   MemoryHealthIndicator,
   MongooseHealthIndicator,
 } from '@nestjs/terminus';
@@ -11,6 +13,20 @@ import type { DiskHealthIndicatorOptions } from '@nestjs/terminus/dist/health-in
 
 import { getBuildInfo } from '../../common/helpers/meta.helper';
 import { ConfigService } from '../../common/services/config.service';
+
+/**
+ * How long the MongoDB ping may take before the health check reports the database as down, unless
+ * `healthCheck.configs.database.options.timeout` sets another value (11.46.11; before: 300 ms without options, 1000 ms
+ * with options but no `timeout`). The ping waits for the driver's server selection (see
+ * {@link CoreHealthCheckService.pingMongoDb}), which rides out a replica set that briefly sees no primary; 2 s still
+ * fails a database that does not answer and stays below the readiness probe timeout of the lt charts (3 s).
+ */
+export const DEFAULT_DATABASE_PING_TIMEOUT_MS = 2000;
+
+/** The part of a Mongoose connection the health check's MongoDB ping uses */
+export interface IHealthCheckMongoConnection {
+  db?: { command(command: Record<string, unknown>): Promise<unknown> } | null;
+}
 
 /**
  * Core health check service
@@ -26,13 +42,21 @@ export class CoreHealthCheckService {
     protected memory: MemoryHealthIndicator,
   ) {}
 
+  /**
+   * The application's Mongoose connection for the MongoDB ping (11.46.11). Injected as a property, so a project
+   * subclass with its own constructor receives it too.
+   */
+  @Optional()
+  @InjectConnection()
+  protected mongoConnection?: IHealthCheckMongoConnection | null;
+
   healthCheck(): Promise<HealthCheckResult> {
     const healthIndicatorFunctions = [];
     if (this.config.get<boolean>('healthCheck.configs.database.enabled')) {
       healthIndicatorFunctions.push(() =>
-        this.db.pingCheck(
+        this.mongoPingCheck(
           this.config.get<string>('healthCheck.configs.database.key') ?? 'database',
-          this.config.get<MongoosePingCheckSettings>('healthCheck.configs.database.options') ?? { timeout: 300 },
+          this.config.get<MongoosePingCheckSettings>('healthCheck.configs.database.options') ?? {},
         ),
       );
     }
@@ -78,5 +102,52 @@ export class CoreHealthCheckService {
     }
 
     return this.health.check(healthIndicatorFunctions);
+  }
+
+  /**
+   * The MongoDB indicator (11.46.11): up when the database answers a real `ping` within the timeout.
+   *
+   * Replaces Terminus' `MongooseHealthIndicator.pingCheck()`, which in Terminus 11 does not ping at all: it reports
+   * up when the connection's `readyState` is 1 and down otherwise. Mongoose sets `disconnected` as soon as the
+   * driver's topology briefly sees no primary (a replica set without `ReplicaSetWithPrimary`, a single server turning
+   * `Unknown`): one lost heartbeat is enough, while the database answers in milliseconds and the application's own
+   * queries just wait for the driver's server selection. On a cluster with managed MongoDB replica sets that produced
+   * far more than 95 % of all "database down" alarms. Falls back to Terminus' check when no connection is available.
+   */
+  protected async mongoPingCheck(key: string, options: MongoosePingCheckSettings) {
+    const connection: IHealthCheckMongoConnection | null | undefined = options.connection ?? this.mongoConnection;
+    if (!connection) {
+      return this.db.pingCheck(key, { timeout: DEFAULT_DATABASE_PING_TIMEOUT_MS, ...options });
+    }
+    const timeout = options.timeout || DEFAULT_DATABASE_PING_TIMEOUT_MS;
+    const check = new HealthIndicatorService().check(key);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.pingMongoDb(connection),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`timeout of ${timeout}ms exceeded`)), timeout);
+        }),
+      ]);
+    } catch (error) {
+      return check.down({ message: (error as Error)?.message ?? String(error) });
+    } finally {
+      clearTimeout(timer);
+    }
+    return check.up();
+  }
+
+  /**
+   * Pings the MongoDB the application uses: a real `ping` command that waits for the driver's server selection like
+   * any query — deliberately without a `readyState` check (see {@link mongoPingCheck}).
+   *
+   * @param connection The Mongoose connection (`healthCheck.configs.database.options.connection` or the injected one)
+   */
+  protected async pingMongoDb(connection: IHealthCheckMongoConnection): Promise<void> {
+    if (!connection.db) {
+      // Not connected yet (the initial connect is still running) or never connected
+      throw new Error('Not connected to database');
+    }
+    await connection.db.command({ ping: 1 });
   }
 }
