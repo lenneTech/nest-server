@@ -45,7 +45,14 @@ export function mysqlUrl(variant: MysqlVariant, role: { password: string; user: 
 async function ownerConnection(variant: MysqlVariant) {
   const { host, port } = MYSQL_TEST_SERVERS[variant];
   try {
-    return await createConnection({ host, password: MYSQL_OWNER.password, port, user: MYSQL_OWNER.user });
+    // The test servers run without TLS on the runner itself: the first login after their start needs the RSA key (mysql2 3.26+)
+    return await createConnection({
+      allowPublicKeyRetrieval: true,
+      host,
+      password: MYSQL_OWNER.password,
+      port,
+      user: MYSQL_OWNER.user,
+    });
   } catch (error) {
     const container = variant === 'mysql' ? 'nest-server-2985-mysql' : 'nest-server-2985-mariadb';
     throw new Error(

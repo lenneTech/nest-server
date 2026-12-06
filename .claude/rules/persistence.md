@@ -82,6 +82,29 @@ On MySQL / MariaDB a text field that is part of an index is `varchar(255)` (a lo
 prefix when it is a lookup index and is refused when unique. DDL commits on its own there: a run is serialized by
 `GET_LOCK`, not a transaction, and a failed change leaves the statements before it applied.
 
+## Connections to MySQL without TLS (12.15.0)
+
+MySQL 8.4 signs accounts in with `caching_sha2_password`. While the server caches the account a scrambled proof
+suffices; the first login after a restart (or `FLUSH PRIVILEGES`, a password change) needs the password, which a client
+without TLS encrypts with the server's RSA key. mysql2 3.26+ fetches that key only when allowed
+(GHSA-cc6q-ch5m-cffx) and otherwise fails with `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED` — after the next MySQL restart, not
+when it is tested. Every pool the framework opens goes through `createMysqlExecutor()`, which asks
+`mysqlKeyRetrievalOption()` (`sql/mysql/mysql-transport.ts`):
+
+| The URL carries … | Result |
+|---|---|
+| `ssl`, `socketPath`, `serverPublicKey` or `allowPublicKeyRetrieval` | the URL decides, in every environment |
+| nothing, `local` / `ci` / `e2e` | the framework adds `allowPublicKeyRetrieval: true` (nobody sits in that network path) |
+| nothing, any other environment, `mysql://` | boot refused with `MysqlTransportUndecidedError` naming the ways out |
+| nothing, any other environment, `mariadb://` | left alone (`mysql_native_password` by default, no RSA key) |
+
+| Do | Never |
+|---|---|
+| Open MySQL connections through `createSqlExecutor()` / the data store | A pool of your own without the same decision — it boots and fails after the next MySQL restart |
+| Let the URL decide (`?ssl={"rejectUnauthorized":true,"verifyIdentity":true}`, `?allowPublicKeyRetrieval=false` for an account without RSA) | Set `allowPublicKeyRetrieval` in the options object next to a URL: mysql2 keeps the object's value over the URL's, so the project's `false` would turn into `true` |
+| Recommend TLS with `verifyIdentity` | `{"rejectUnauthorized":true}` alone: mysql2 checks the host name only with `verifyIdentity`, so any certificate a trusted CA issued for any domain passes, and the password goes to whoever presents one. For an IP host it skips the name check altogether: only a private `ca` protects that connection |
+| Open direct test connections to MySQL with `allowPublicKeyRetrieval: true` (`tests/helpers/mysql-test-db.ts`) | Rely on a warm server cache in a test — the e2e case flushes privileges first (mutation `mysql-pool-key-retrieval-dropped`) |
+
 ## Updates on MySQL / MariaDB
 
 Two operators on one path, or on a path and a path inside it, are refused (`Updating the path … would create a
