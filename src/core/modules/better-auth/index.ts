@@ -32,6 +32,7 @@ export * from './core-better-auth-auth.model';
 export * from './core-better-auth-cookie.helper';
 export * from './core-better-auth-email-verification.service';
 export * from './core-better-auth-error-codes.helper';
+export * from './core-better-auth-jwt-rejection.helper';
 export * from './core-better-auth-migration-status.model';
 export * from './core-better-auth-models';
 export * from './core-better-auth-path-guard.middleware';

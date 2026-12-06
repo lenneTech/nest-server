@@ -259,6 +259,17 @@ const INVENTORY: StateEntry[] = [
   },
   {
     because:
+      'When this replica last warned about a rejected JWT per issuer or key id, and how many it held back since '
+      + '(11.46.12). Genuinely divergent across replicas and harmless: each replica throttles only its own log lines, so '
+      + 'N replicas write at most N warnings an hour per issuer or stored key (unknown key ids share one). It is a log '
+      + 'throttle, never an authorization input, and the map is capped at 500 entries (expired ones are dropped, further '
+      + 'keys share one overflow entry).',
+    classification: 'bounded',
+    file: 'modules/better-auth/core-better-auth-jwt-rejection.helper.ts',
+    name: 'seen',
+  },
+  {
+    because:
       'Roles/verified for a session user, TTL 15s (0 under test). A role change is visible on '
       + 'every replica within that bound, and the bound is the same one a single replica always had.',
     classification: 'bounded',
