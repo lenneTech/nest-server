@@ -572,13 +572,5 @@ minimumReleaseAge: 1440
 # '@nestjs/platform-express@11.2.1' went dead when the three packages moved to 11.2.6 (published
 # 2026-09-23, past the hold-back), so nothing resolves 11.2.1 any more.
 # Cleared 2026-12-04: nodemailer@10.4.1 went inert on 2026-11-11.
-minimumReleaseAgeExclude:
-  # undici 7.30.2 -> 7.30.5 (runtime dependency: outboundFetch(), the SSRF-guarded dispatcher). nodejs/undici
-  # published thirteen advisories for 7.x on 2026-12-04, all fixed only in 7.30.4 (released the same day) and all
-  # covering 7.30.2; seven of them high, e.g. GHSA-fgj4-8x8v-fqhm (TLS servername reused on cross-origin
-  # redirects) and GHSA-h5rf-4xrf-76mc (process exit from an assertion in the HTTP/1.1 response parser). 7.30.5
-  # adds only a RISC-V SIMD backport. Repository advisories, not in GitHub's global database yet, so
-  # `pnpm audit` does not report them. Provenance checked 2026-12-04: SLSA attestation, built by nodejs/undici
-  # .github/workflows/release.yml on refs/heads/v7.x, commit e1d7ff73 = tag v7.30.5. Dead from
-  # 2026-12-05 13:05 UTC: remove it then.
-  - 'undici@7.30.5'
+# Cleared 2026-12-06: undici@7.30.5 went inert on 2026-12-05 (past the hold-back).
+minimumReleaseAgeExclude: []

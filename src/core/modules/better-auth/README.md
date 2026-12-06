@@ -221,8 +221,11 @@ Read the security section below for production deployments.
   https://your-domain.com/iam/callback/google
   ```
 - **CORS Origin Validation**: If no `trustedOrigins` are set, `baseUrl` is used as the trusted origin
+- **JWT issuer and audience**: Bearer JWTs are accepted only with this origin as `iss` and `aud`. A token issued for
+  another base URL (an old domain, another stage) is rejected; since 11.46.12 the rejection logs a warning naming the
+  expected and the received issuer, at most once per hour and issuer (`core-better-auth-jwt-rejection.helper.ts`)
 
-**Impact of incorrect value:** Email links point to wrong server, OAuth callbacks fail.
+**Impact of incorrect value:** Email links point to wrong server, OAuth callbacks fail, Bearer JWTs are rejected.
 
 ### Base Path (`basePath`)
 

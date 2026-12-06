@@ -4357,6 +4357,50 @@
         "tests/stories/better-auth-cookie-prefix.story.test.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "jwt-rejection-issuer-mismatch-silent",
+      "defect": "11.46.12 - a JWT rejected for a foreign issuer or audience was logged at debug level only, so a client holding tokens of another issuer stayed invisible in production.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "        this.reportRejectedJwt('issuer or audience mismatch', token, context);\n",
+      "replace": "        this.logger.debug('JWKS verification error: issuer or audience mismatch');\n",
+      "specs": [
+        "tests/unit/better-auth-jwt-rejection-warning.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-rejection-log-c1-controls",
+      "defect": "11.46.12 (review) - the rejected-JWT warning replaced only C0 controls and DEL, so a kid or request header carrying C1 controls (8-bit CSI/OSC), line separators or bidi controls reached a production log line and could steer the operator's terminal.",
+      "file": "src/core/modules/better-auth/core-better-auth-jwt-rejection.helper.ts",
+      "find": "    (code >= 0x7f && code <= 0x9f) ||\n",
+      "replace": "    code === 0x7f ||\n",
+      "specs": [
+        "tests/unit/better-auth-jwt-rejection-warning.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-rejection-unknown-kid-throttled-per-kid",
+      "defect": "11.46.12 (review) - an unknown key id was throttled per key id, which the caller chooses: an anonymous client rotating the kid of a made-up bearer token wrote one production warning per request.",
+      "file": "src/core/modules/better-auth/core-better-auth-jwt-rejection.helper.ts",
+      "find": "    key = kind === 'unknown signing key' ? kind : `${kind}|${safeKid}`;\n",
+      "replace": "    key = `${kind}|${safeKid}`;\n",
+      "specs": [
+        "tests/unit/better-auth-jwt-rejection-warning.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-rejection-throttle-resets-when-full",
+      "defect": "11.46.12 (review) - the rejected-JWT throttle emptied its whole map once it held 500 keys, so filling it with made-up keys reopened the warning of a real issuer within its hour.",
+      "file": "src/core/modules/better-auth/core-better-auth-jwt-rejection.helper.ts",
+      "find": "      if (this.seen.size >= this.maxKeys) {\n        key = JwtRejectionThrottle.OVERFLOW_KEY;\n      }\n",
+      "replace": "      this.seen.clear();\n",
+      "specs": [
+        "tests/unit/better-auth-jwt-rejection-warning.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

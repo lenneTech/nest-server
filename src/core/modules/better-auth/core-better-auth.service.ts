@@ -16,7 +16,7 @@ import {
 } from 'better-auth/api';
 import { Request } from 'express';
 import type { Response as ExpressResponse } from 'express';
-import { importJWK, jwtVerify } from 'jose';
+import { errors as joseErrors, importJWK, jwtVerify } from 'jose';
 import { Connection } from 'mongoose';
 
 import {
@@ -32,6 +32,13 @@ import { ErrorCode } from '../error-code/error-codes';
 import { resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper';
 import { BetterAuthInstance } from './better-auth.config';
 import { legacyCredentialAccountIssuer, usesLegacyAccountIssuer } from './core-better-auth-account-issuer.helper';
+import {
+  describeRejectedJwt,
+  type JwtRejectionKind,
+  JwtRejectionThrottle,
+  type JwtVerificationContext,
+  jwtVerificationContextFromRequest,
+} from './core-better-auth-jwt-rejection.helper';
 import {
   BUILT_IN_BETTER_AUTH_PLUGIN_IDS,
   HANDLER_SESSION_PATHS,
@@ -125,6 +132,8 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
   // this cache a test or fork that mutates `process.env.COOKIE_PREFIX` after
   // boot would push the service and the Better-Auth instance out of lockstep.
   private cachedCookiePrefix: null | string = null;
+  // Rejected JWTs are warned about at most once per hour and issuer or stored key (11.46.12)
+  protected readonly jwtRejectionThrottle = new JwtRejectionThrottle();
 
   constructor(
     @Optional() @Inject(BETTER_AUTH_INSTANCE) private readonly authInstance: BetterAuthInstance | null,
@@ -1433,6 +1442,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
    * This enables stateless JWT verification without requiring a session cookie.
    *
    * @param token - The JWT token to verify (from Authorization header)
+   * @param context - Optional facts about the request, named in the warning when the token is rejected (11.46.12)
    * @returns The JWT payload with user info, or null if verification fails
    *
    * @example
@@ -1446,7 +1456,10 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
    * }
    * ```
    */
-  async verifyJwtToken(token: string): Promise<null | {
+  async verifyJwtToken(
+    token: string,
+    context?: JwtVerificationContext,
+  ): Promise<null | {
     [key: string]: any;
     email?: string;
     sub: string;
@@ -1476,7 +1489,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
 
       // For asymmetric algorithms (EdDSA, RS256, ES256), use JWKS
       if (kid && this.connection) {
-        return this.verifyJwksToken(token, kid, alg);
+        return this.verifyJwksToken(token, kid, alg, context);
       }
 
       this.logger.debug(`JWT verification: unsupported algorithm=${alg} or missing kid`);
@@ -1528,6 +1541,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
     token: string,
     kid: string,
     alg: string,
+    context?: JwtVerificationContext,
   ): Promise<null | {
     [key: string]: any;
     email?: string;
@@ -1548,7 +1562,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
         const allKeys = await jwksCollection.find({}).toArray();
         const matchingKey = allKeys.find((k) => k.id === kid || k._id?.toString() === kid);
         if (!matchingKey) {
-          this.logger.debug(`No JWKS key found for kid: ${kid}`);
+          this.reportRejectedJwt('unknown signing key', token, context, kid);
           return null;
         }
         keyRecord = matchingKey;
@@ -1578,9 +1592,39 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
 
       return payload as { [key: string]: any; email?: string; sub: string };
     } catch (error) {
+      // A token signed by our own key but issued for another address, a forged signature, or a token from an unknown
+      // key points at a misconfiguration or an attack, so it is a warning. An expired token is routine (11.46.12).
+      if (error instanceof joseErrors.JWTClaimValidationFailed && (error.claim === 'iss' || error.claim === 'aud')) {
+        this.reportRejectedJwt('issuer or audience mismatch', token, context);
+        return null;
+      }
+      if (error instanceof joseErrors.JWSSignatureVerificationFailed) {
+        this.reportRejectedJwt('invalid signature', token, context, kid);
+        return null;
+      }
       this.logger.debug(`JWKS verification error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }
+  }
+
+  /**
+   * Warns about a rejected JWT with the facts needed to find its source (11.46.12): never the token, the subject or any
+   * other claim beyond issuer, audience and times. Throttled to one warning per hour and issuer or stored key, and one
+   * per hour in all for unknown key ids (the caller chooses those); the next warning names how many were held back. Before 11.46.12 every rejection was logged at debug level only, so a client
+   * holding tokens of another issuer stayed invisible in production.
+   */
+  protected reportRejectedJwt(
+    kind: JwtRejectionKind,
+    token: string,
+    context?: JwtVerificationContext,
+    kid?: string,
+  ): void {
+    const { key, message } = describeRejectedJwt(kind, token, this.getBaseUrl(), context, kid);
+    const suppressed = this.jwtRejectionThrottle.take(key);
+    if (suppressed === null) {
+      return;
+    }
+    this.logger.warn(suppressed > 0 ? `${message} (${suppressed} more since the last warning)` : message);
   }
 
   /**
@@ -1607,6 +1651,6 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
       token = authHeader.substring(7);
     }
 
-    return this.verifyJwtToken(token);
+    return this.verifyJwtToken(token, jwtVerificationContextFromRequest(req));
   }
 }
