@@ -12,8 +12,8 @@
  * comparing them detects a drifted / stale container after a partial rollout.
  *
  * For people there is a second value: the build number (default env
- * `APP_VERSION_BUILD`, fed from the CI pipeline counter — lt-ship 1.3+ passes it,
- * so does the lt-monorepo CI). It always increases and travels with the image
+ * `APP_VERSION_BUILD`, fed from the CI pipeline counter, which the deploy pipeline
+ * passes as a Docker build arg). It always increases and travels with the image
  * through a promotion. With it, the version shown to people becomes
  * `<Major>.<Minor>.<Build>`: Major.Minor from package.json / config (raised by
  * hand), the build number in the patch position. Without it the version stays
