@@ -141,7 +141,7 @@ for (const variant of ['mysql', 'mariadb'] as const) {
 
     beforeAll(async () => {
       database = await createMysqlTestDatabase(variant, 'migrations');
-      owner = await createConnection({ uri: database.ownerUrl.replace(/^mariadb:/, 'mysql:') });
+      owner = await createConnection({ allowPublicKeyRetrieval: true, uri: database.ownerUrl.replace(/^mariadb:/, 'mysql:') });
     });
 
     beforeEach(async () => {
@@ -210,7 +210,7 @@ for (const variant of ['mysql', 'mariadb'] as const) {
       const marker = path.join(dir, 'executions.marker');
       writeSlowMigrationIn(dir, marker);
       // A replica holds the run lock and is killed mid-run
-      const dying = await createConnection({ uri: database.ownerUrl.replace(/^mariadb:/, 'mysql:') });
+      const dying = await createConnection({ allowPublicKeyRetrieval: true, uri: database.ownerUrl.replace(/^mariadb:/, 'mysql:') });
       dying.on('error', () => undefined);
       await dying.query("SELECT GET_LOCK(CONCAT('lenne.tech:migrations:', SHA1(DATABASE())), 10)");
       const [rows] = await dying.query<any[]>('SELECT CONNECTION_ID() AS id');

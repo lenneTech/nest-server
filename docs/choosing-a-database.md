@@ -108,3 +108,11 @@ MySQL and MariaDB run with **two accounts** too: the owner creates and migrates 
 account `SELECT, INSERT, UPDATE, DELETE` on the database once; the boot refuses an application account that may alter,
 drop, index, trigger or grant — without row-level security, the tables and their constraints are what the store's
 policies rely on. MySQL 8.4 / MariaDB 11.8 or newer, and the URL's scheme must name the server it reaches.
+
+On **MySQL** (not MariaDB) a deployed environment says in the URL how the password travels without TLS (12.6.20):
+`?ssl={"rejectUnauthorized":true,"verifyIdentity":true}` (TLS, recommended; the URL host must be the DNS name on the certificate, with your CA add
+`"ca":"<PEM>"`), `?serverPublicKey=<PEM>`,
+or `?allowPublicKeyRetrieval=true` (accepts that a host in the network path can read the password).
+`?allowPublicKeyRetrieval=false` is the answer for an account that does not use `caching_sha2_password`. Without one of
+them the boot stops with `MysqlTransportUndecidedError`; in `local`, `ci` and `e2e` the framework allows the key
+retrieval itself. mysql2 3.26 or newer is required.

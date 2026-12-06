@@ -108,6 +108,7 @@ export * from './core/common/persistence/sync-model.js';
 export * from './core/common/persistence/unsupported-capability.error.js';
 export * from './core/common/persistence/sql/mysql/mysql-data-store.js';
 export * from './core/common/persistence/sql/mysql/mysql-lock-store.js';
+export * from './core/common/persistence/sql/mysql/mysql-transport.js';
 export * from './core/common/persistence/sql/postgres/postgres-lock-store.js';
 export * from './core/common/persistence/sql/sql-data-store.js';
 export * from './core/common/persistence/sql/sql-errors.js';

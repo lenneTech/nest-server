@@ -623,9 +623,12 @@ statements run in the session the framework set up (strict mode, UTC). On MongoD
 `sql-escaper` 1.5.1 on, an object turns into `key = value` pairs only after a bare `SET ?`, which Kysely never writes
 (it writes `col = ?`); before that, `{"name": {"roles": "[\"admin\"]"}}` assigned `roles` — a signed-in user making
 themselves an administrator. The peer range (`>= 3.24.6`; `>= 3.25.0` since 12.6.18, for GHSA-f763-mv98-7rv9)
-guarantees the fixed escaper; never lower it. mysql2 3.26.0 refuses `caching_sha2_password` (MySQL 8.4's default)
-over a connection without TLS unless `allowPublicKeyRetrieval` or `serverPublicKey` is set
-(`PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, measured 2026-12-04); raising the floor to it needs that decision first.
+guarantees the fixed escaper; never lower it. Since 12.6.20 the floor is `>= 3.26.0`: 3.25 and older carry
+GHSA-jxvc-9hcf-fw42 (critical: SQL injection through `query()` on non-UTF-8 connection charsets — Kysely's path),
+GHSA-mxg9-wm8p-75g7 (high: forged packets before the TLS handshake ends) and GHSA-cc6q-ch5m-cffx (the server's RSA key
+fetched from whoever answers). 3.26 fetches that key over a connection without TLS only when allowed, which
+`mysqlKeyRetrievalOption()` decides for every pool the framework opens — Better-Auth's included
+(`.claude/rules/persistence.md` → "Connections to MySQL without TLS").
 
 **Sign-up holds a pool connection while it hashes (accepted).** Better-Auth runs its Kysely adapter with transactions
 on a `pg` pool, and `/sign-up/email` hashes the password inside its transaction — on the framework's application pool
