@@ -7647,6 +7647,39 @@
         "tests/stories/better-auth-cookie-prefix.story.test.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "mysql-transport-undecided-deployed-accepted",
+      "defect": "12.6.20 - with mysql2 3.26 a deployed MySQL source without TLS booted while the server cache was warm and failed with PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED on the first login after the next MySQL restart; an undecided MySQL URL must be refused on a deployed environment before anything connects.",
+      "file": "src/core/common/persistence/sql/mysql/mysql-transport.ts",
+      "find": "  if (variant === 'mysql') {\n    throw new MysqlTransportUndecidedError(",
+      "replace": "  if (String(variant) === 'none') {\n    throw new MysqlTransportUndecidedError(",
+      "specs": [
+        "tests/unit/mysql-transport.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mysql-transport-url-overridden",
+      "defect": "12.6.20 - the framework added its own allowPublicKeyRetrieval next to a URL that already decided, and mysql2 keeps an option set in the object over the URL value, so ?allowPublicKeyRetrieval=false silently became true.",
+      "file": "src/core/common/persistence/sql/mysql/mysql-transport.ts",
+      "find": "  if (stated === null || stated.length > 0) {\n",
+      "replace": "  if (stated === null) {\n",
+      "specs": [
+        "tests/unit/mysql-transport.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mysql-pool-key-retrieval-dropped",
+      "defect": "12.6.20 - mysql2 3.26 fetches the server RSA key over a connection without TLS only when allowed, so without the framework option the first login after MySQL forgot the account failed with PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED, in local environments and CI too.",
+      "file": "src/core/common/persistence/sql/mysql/mysql-executor.ts",
+      "find": "    ...mysqlKeyRetrievalOption(options.url, options.variant),\n",
+      "replace": "",
+      "specs": [
+        "tests/persistence-mysql-executor.e2e-spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

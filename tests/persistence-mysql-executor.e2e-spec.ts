@@ -35,6 +35,35 @@ for (const variant of ['mysql', 'mariadb'] as MysqlVariant[]) {
       await database?.drop();
     });
 
+    if (variant === 'mysql') {
+      /**
+       * @regression   12.6.20 — mysql2 3.26 fetches the server's RSA key over a connection without TLS only when
+       *   allowed, so without the framework's option the first login after MySQL forgot the account (a restart,
+       *   FLUSH PRIVILEGES) failed with PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED. The server is made to forget the account
+       *   before each engine logs in, so the case never depends on what an earlier run left in its cache.
+       * @seen-failing Drop the key-retrieval option from createPool() in
+       *   src/core/common/persistence/sql/mysql/mysql-executor.ts — registered as mutation
+       *   `mysql-pool-key-retrieval-dropped` in tests/regression-mutations.json.
+       */
+      it('logs in without TLS after the server forgot the account, on every engine (local environments)', async () => {
+        const owner = await createSqlExecutor({ engine: 'typeorm', maxConnections: 1, url: database.ownerUrl });
+        try {
+          for (const engine of ['typeorm', 'kysely', 'drizzle'] as const) {
+            await owner.run({ params: [], text: 'FLUSH PRIVILEGES' }, SYSTEM);
+            const fresh = await createSqlExecutor({ engine, maxConnections: 1, url: database.appUrl });
+            try {
+              const row = (await fresh.run<{ one: number }>({ params: [], text: 'SELECT 1 AS one' }, SYSTEM)).rows[0];
+              expect(Number(row.one)).toBe(1);
+            } finally {
+              await fresh.close();
+            }
+          }
+        } finally {
+          await owner.close();
+        }
+      });
+    }
+
     for (const engine of ['typeorm', 'kysely', 'drizzle'] as const) {
       describe(engine, () => {
         let executor: SqlExecutor;

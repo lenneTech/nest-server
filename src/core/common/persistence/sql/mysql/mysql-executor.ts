@@ -10,6 +10,7 @@ import {
   type MysqlVariant,
   toMysqlStatement,
 } from './mysql-session.js';
+import { mysqlKeyRetrievalOption } from './mysql-transport.js';
 
 /**
  * The SQL engine adapters for MySQL 8.4 and MariaDB 11.8 (plan §3.10, phase 6) — the PostgreSQL ones' counterpart.
@@ -40,6 +41,8 @@ export interface MysqlExecutor extends SqlExecutor {
 const logger = new Logger('SqlPool');
 
 export async function createMysqlExecutor(options: MysqlExecutorOptions): Promise<MysqlExecutor> {
+  // Before anything connects: a deployed MySQL source must say how the password travels without TLS (12.6.20)
+  mysqlKeyRetrievalOption(options.url, options.variant);
   switch (options.engine) {
     case 'drizzle':
       return createDrizzleExecutor(options);
@@ -74,7 +77,11 @@ async function loadMysql2(): Promise<any> {
 function createPool(mysql2: any, options: MysqlExecutorOptions): any {
   // The URL scheme picks the variant; the driver only understands `mysql://`
   const url = options.url.replace(/^mariadb:/i, 'mysql:');
-  const pool = mysql2.createPool(mysqlConnectionOptions(url, options.maxConnections ?? 10));
+  const pool = mysql2.createPool({
+    ...mysqlConnectionOptions(url, options.maxConnections ?? 10),
+    // Key retrieval without TLS where no one sits in the network path, or nothing and the URL decides (12.6.20)
+    ...mysqlKeyRetrievalOption(options.url, options.variant),
+  });
   pool.on('connection', (connection: any) => {
     connection.query(MYSQL_SESSION_SQL, (error: Error | null) => {
       if (error) {
