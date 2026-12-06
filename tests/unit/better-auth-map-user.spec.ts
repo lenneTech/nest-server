@@ -7,8 +7,8 @@
  * response carried no roles. Frontend consumers (`useLtAuth().setUser()`)
  * persisted a roles-less user in `lt-auth-state`, breaking client-side admin
  * gating for every project that relies on `roles: ['admin']` (e.g.
- * nest-server-starter setup flow). At least one customer project (Volksbank IMO,
- * Linear DEV-1789) shipped a project-level mapUser() override as a workaround.
+ * nest-server-starter setup flow). At least one customer project (Linear DEV-1789)
+ * shipped a project-level mapUser() override as a workaround.
  *
  * This spec calls mapUser() directly with a synthetic sessionUser + mappedUser
  * pair — no Better-Auth runtime needed — and asserts the response contract.

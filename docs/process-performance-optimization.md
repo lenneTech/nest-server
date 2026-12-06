@@ -147,7 +147,7 @@ if (config.dbObject && config.checkRights && this.checkRights) {
 
 - `CrudService.update()` (Zeile 552): Setzt `dbObject` bereits als lean-Objekt (`findById().lean()`) → konsistent.
 - Kein Projekt uebergibt ein Mongoose-Document als dbObject → kein Konflikt.
-- Services die `process()` direkt aufrufen mit `dbObject` als String (z.B. swaktiv/OfferService): Profitieren von der Optimierung.
+- Services die `process()` direkt aufrufen mit `dbObject` als String (z.B. der eigene Offer-Service eines Projekts): Profitieren von der Optimierung.
 
 ---
 
