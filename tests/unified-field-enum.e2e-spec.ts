@@ -1259,7 +1259,7 @@ describe('UnifiedField Enum Auto-Detection (e2e)', () => {
 
     // -------------------------------------------------------
     // Pattern 1 (69%): enum: { enum: X, enumName: 'X' }
-    // Used in: CRM, TurboOps, Volksbank DNA, IMO, Forgecloud
+    // Used in: most analysed projects
     // -------------------------------------------------------
     describe('Pattern 1: long form with enumName (69% of projects)', () => {
       it('should validate correctly (deprecated but functional)', () => {
@@ -1328,7 +1328,7 @@ describe('UnifiedField Enum Auto-Detection (e2e)', () => {
 
     // -------------------------------------------------------
     // Pattern 3 (2%): enum: { enum: X, enumName: 'X', options: { each: true } }
-    // Used in: TurboOps (NotifyViaEnum), Volksbank DNA (IndustryEnum)
+    // Used in: e.g. a NotifyViaEnum and an IndustryEnum of two analysed projects
     // -------------------------------------------------------
     describe('Pattern 3: long form with options: { each: true } (2% of projects)', () => {
       it('should validate array elements (deprecated but functional)', () => {
