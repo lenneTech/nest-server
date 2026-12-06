@@ -92,6 +92,7 @@ export async function openIamTestDb(
   if (server) {
     // mysql2 reads a mysql:// URI; the scheme only told which server it is
     const connection = await createConnection({
+      allowPublicKeyRetrieval: true,
       supportBigNumbers: true,
       timezone: 'Z',
       typeCast: castMysqlField,

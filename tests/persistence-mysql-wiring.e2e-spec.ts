@@ -42,6 +42,12 @@ import { User, UserSchema } from '../src/server/modules/user/user.model';
 import { createMysqlTestDatabase, type MysqlTestDatabase } from './helpers/mysql-test-db';
 
 /**
+ * These suites boot with `env: 'test'`, which the MySQL transport rule treats as a deployed environment (12.15.0): the
+ * URL states how the password travels, as a deployed project's URL must. MariaDB needs no decision.
+ */
+const decided = (url: string): string => (url.startsWith('mysql:') ? `${url}?allowPublicKeyRetrieval=true` : url);
+
+/**
  * A project on MySQL 8.4 / MariaDB 11.8 alone (plan phase 6), assembled the way a project uses it: `database` names the
  * default source with an owner connection, no MongoDB is configured, `CoreModule.forRoot()` opens the source, migrates
  * the schema as the owner and checks the application account, and a `CrudService` over `@InjectStore()` runs the whole
@@ -145,7 +151,10 @@ for (const [variant, engine] of [
     let warnings: string[];
 
     const ownerQuery = async (text: string): Promise<any[]> => {
-      const connection = await createConnection({ uri: database.ownerUrl.replace(/^mariadb:/, 'mysql:') });
+      const connection = await createConnection({
+        allowPublicKeyRetrieval: true,
+        uri: database.ownerUrl.replace(/^mariadb:/, 'mysql:'),
+      });
       try {
         return (await connection.query(text))[0] as any[];
       } finally {
@@ -178,7 +187,7 @@ for (const [variant, engine] of [
         imports: [
           CoreModule.forRoot({
             betterAuth: false,
-            database: { ownerUrl: database.ownerUrl, sqlEngine: engine, url: database.appUrl },
+            database: { ownerUrl: decided(database.ownerUrl), sqlEngine: engine, url: decided(database.appUrl) },
             env: 'test',
             graphQl: false,
             multiTenancy: {},
@@ -355,7 +364,10 @@ for (const variant of ['mysql', 'mariadb'] as MysqlVariant[]) {
     beforeAll(async () => {
       // A database created without options: the server's default collation, which is not the framework's
       database = await createMysqlTestDatabase(variant, `mysql-iam-${process.pid}`, { serverCollation: true });
-      owner = await createConnection({ uri: database.ownerUrl.replace(/^mariadb:/, 'mysql:') });
+      owner = await createConnection({
+        allowPublicKeyRetrieval: true,
+        uri: database.ownerUrl.replace(/^mariadb:/, 'mysql:'),
+      });
       collationBefore = (await collations()).database;
 
       @Module({ imports: [CorePersistenceModule.forFeature([{ model: User, name: User.name, schema: UserSchema }])] })
@@ -369,7 +381,7 @@ for (const variant of ['mysql', 'mariadb'] as MysqlVariant[]) {
               baseUrl: 'http://localhost:3999',
               secret: 'TEST_BETTERAUTH_SECRET_32_CHARS_MIN',
             },
-            database: { ownerUrl: database.ownerUrl, url: database.appUrl },
+            database: { ownerUrl: decided(database.ownerUrl), url: decided(database.appUrl) },
             env: 'test',
             graphQl: false,
             port: 0,
