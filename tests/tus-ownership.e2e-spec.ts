@@ -1,3 +1,4 @@
+import { Reflector } from '@nestjs/core';
 import * as http from 'http';
 import mongoose, { Connection } from 'mongoose';
 import * as path from 'path';
@@ -8,6 +9,8 @@ import { IServerOptions } from '../src/core/common/interfaces/server-options.int
 import { ConfigService } from '../src/core/common/services/config.service';
 import { setTenantContextResolver } from '../src/core/common/services/core-tenant-context.registry';
 import { CoreFileService } from '../src/core/modules/file/core-file.service';
+import { resolveTenantSelectionCookie } from '../src/core/modules/tenant/core-tenant-selection.helper';
+import { CoreTenantGuard } from '../src/core/modules/tenant/core-tenant.guard';
 import { CoreTusService } from '../src/core/modules/tus/core-tus.service';
 import { createFixtureDir, removeFixtureDir } from './helpers/tmp-fixtures';
 
@@ -48,6 +51,7 @@ import { createFixtureDir, removeFixtureDir } from './helpers/tmp-fixtures';
 
 /** Attaches `req.user` the way the upstream role guard does, so the service sees a caller. */
 const USER_HEADER = 'x-test-user';
+const ROLES_HEADER = 'x-test-roles';
 
 class TestFileService extends CoreFileService {
   constructor(connection: Connection, configService: ConfigService) {
@@ -57,6 +61,11 @@ class TestFileService extends CoreFileService {
   /** Exposes the raw metadata a per-file rule would read. */
   rawById(id: string) {
     return this.getRawFileInfo(id);
+  }
+
+  /** The same by name — reads past the access preset, which the suite switches on. */
+  rawByName(filename: string) {
+    return this.getRawFileInfoByName(filename);
   }
 }
 
@@ -73,6 +82,7 @@ describe('TUS upload ownership (e2e)', () => {
   const testId = `tus-own-${Date.now()}-p${process.pid}`;
   const ALICE = '6a0000000000000000000a11';
   const BOB = '6a0000000000000000000b22';
+  const ROOT = '6a0000000000000000000c33';
 
   const tusRequest = (options: {
     body?: Buffer;
@@ -80,7 +90,7 @@ describe('TUS upload ownership (e2e)', () => {
     method: string;
     path: string;
     user?: string;
-  }): Promise<{ headers: http.IncomingHttpHeaders; statusCode: number }> =>
+  }): Promise<{ body: string; headers: http.IncomingHttpHeaders; statusCode: number }> =>
     new Promise((resolve, reject) => {
       const { port } = new URL(url);
       const req = http.request(
@@ -96,8 +106,10 @@ describe('TUS upload ownership (e2e)', () => {
           port,
         },
         (res) => {
-          res.resume();
-          res.on('end', () => resolve({ headers: res.headers, statusCode: res.statusCode }));
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk: string) => (body += chunk));
+          res.on('end', () => resolve({ body, headers: res.headers, statusCode: res.statusCode }));
         },
       );
       req.on('error', reject);
@@ -144,7 +156,8 @@ describe('TUS upload ownership (e2e)', () => {
       // What the role guard does upstream on the real controller path.
       const user = req.headers[USER_HEADER];
       if (typeof user === 'string' && user) {
-        (req as any).user = { id: user, roles: [] };
+        const roles = req.headers[ROLES_HEADER];
+        (req as any).user = { id: user, roles: typeof roles === 'string' && roles ? roles.split(',') : [] };
       }
       void tusService.getServer().handle(req, res);
     });
@@ -398,6 +411,185 @@ describe('TUS upload ownership (e2e)', () => {
       const { metadata, status } = await uploadWith({ user: ALICE });
       expect(status).toBe(201);
       expect(metadata?.tenantId).toBeUndefined();
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // The tenant SELECTION of an upload (12.15.1) — the decision the file routes make
+  // ---------------------------------------------------------------------------------------------
+
+  const TENANT_B = 'tenant-b';
+
+  /**
+   * Multi-tenancy with the selection cookie and the REAL tenant guard as resolver (no MongoDB membership
+   * collection needed: its member model is a stub): ALICE is a member of TENANT_A, BOB of TENANT_A and TENANT_B.
+   */
+  const withSelection = async (
+    options: { adminBypass?: boolean; preset?: 'tenant' },
+    body: (cookieName: string) => Promise<void>,
+  ) => {
+    const before = ConfigService.configFastButReadOnly as any;
+    ConfigService.setConfig(
+      {
+        ...before,
+        file: { ...before?.file, ...(options.preset ? { access: options.preset } : {}) },
+        multiTenancy: {
+          cacheTtlMs: 0,
+          selectionCookie: true,
+          ...(options.adminBypass === undefined ? {} : { adminBypass: options.adminBypass }),
+        },
+      } as IServerOptions,
+      { reInit: true },
+    );
+    const memberships = [
+      { role: 'member', tenant: TENANT_A, user: ALICE },
+      { role: 'member', tenant: TENANT_A, user: BOB },
+      { role: 'owner', tenant: TENANT_B, user: BOB },
+    ];
+    const memberModel: any = {
+      find: (where: { user: string }) => ({
+        select: () => ({ lean: () => ({ exec: async () => memberships.filter((m) => m.user === where.user) }) }),
+      }),
+      findOne: (where: { tenant: string; user: string }) => ({
+        lean: () => ({
+          exec: async () => memberships.find((m) => m.user === where.user && m.tenant === where.tenant) ?? null,
+        }),
+      }),
+    };
+    const guard = new CoreTenantGuard(new Reflector(), memberModel);
+    const config = ConfigService.configFastButReadOnly;
+    const cookie = resolveTenantSelectionCookie({
+      baseUrl: config?.baseUrl,
+      env: config?.env,
+      multiTenancy: config?.multiTenancy,
+    });
+    try {
+      await body(cookie!.name);
+    } finally {
+      guard.onModuleDestroy();
+      ConfigService.setConfig(before as IServerOptions, { reInit: true });
+    }
+  };
+
+  /** Create (with an optional Cookie and tenant header), append and finish an upload. */
+  const uploadSelected = async (options: { cookie?: string; roles?: string[]; tenantHeader?: string; user?: string }) => {
+    const filename = `${testId}-selected-${Math.random().toString(36).slice(2, 8)}.txt`;
+    const payload = Buffer.from('selected bytes');
+    const created = await tusRequest({
+      headers: {
+        'Upload-Length': String(payload.length),
+        'Upload-Metadata':
+          `filename ${Buffer.from(filename).toString('base64')},` +
+          `filetype ${Buffer.from('text/plain').toString('base64')}`,
+        ...(options.cookie ? { Cookie: options.cookie } : {}),
+        ...(options.tenantHeader ? { 'X-Tenant-Id': options.tenantHeader } : {}),
+        ...(options.roles?.length ? { [ROLES_HEADER]: options.roles.join(',') } : {}),
+      },
+      method: 'POST',
+      path: '/tus',
+      user: options.user,
+    });
+    if (created.statusCode !== 201) {
+      return { body: created.body, metadata: undefined, status: created.statusCode };
+    }
+    const uploadId = (created.headers.location as string).split('/').pop() as string;
+    const patched = await tusRequest({
+      body: payload,
+      headers: { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': '0' },
+      method: 'PATCH',
+      path: `/tus/${uploadId}`,
+      user: options.user,
+    });
+    expect(patched.statusCode, 'tus completion').toBe(204);
+    return { body: created.body, metadata: (await fileService.rawByName(filename))?.metadata, status: created.statusCode };
+  };
+
+  /**
+   * @regression   12.15.1 — a TUS upload took its tenant from the header alone, while the file routes resolve
+   *   header → selection cookie → only membership since 12.13.0. An upload without the header was stored without a
+   *   tenant: under file.access 'tenant' a file nobody but an administrator could ever read.
+   * @seen-failing Skip resolveSelection() in CoreTusService.resolveUploadTenantId() in
+   *   src/core/modules/tus/core-tus.service.ts — registered as mutation `tus-tenant-header-only` in
+   *   tests/regression-mutations.json.
+   */
+  it('takes the tenant of an upload without header from the selection cookie or the only membership', async () => {
+    await withSelection({ preset: 'tenant' }, async (cookieName) => {
+      const only = await uploadSelected({ user: ALICE });
+      expect(only.status).toBe(201);
+      expect(only.metadata?.tenantId).toBe(TENANT_A);
+
+      const selected = await uploadSelected({ cookie: `${cookieName}=${TENANT_B}`, user: BOB });
+      expect(selected.status).toBe(201);
+      expect(selected.metadata?.tenantId).toBe(TENANT_B);
+
+      // A cookie naming a tenant the caller is not a member of is ignored: the only membership answers
+      const stale = await uploadSelected({ cookie: `${cookieName}=${TENANT_B}`, user: ALICE });
+      expect(stale.status).toBe(201);
+      expect(stale.metadata?.tenantId).toBe(TENANT_A);
+    });
+  });
+
+  /**
+   * @regression   12.15.1 — under file.access 'tenant' an upload that resolved no tenant (several memberships, no
+   *   selection) was accepted and stored without one: uploaded, and a 404 for every member ever after.
+   * @seen-failing Drop the TENANT_REQUIRED refusal from CoreTusService.onUploadCreate() in
+   *   src/core/modules/tus/core-tus.service.ts — registered as mutation `tus-tenantless-upload-accepted` in
+   *   tests/regression-mutations.json.
+   */
+  it('refuses an upload without a resolvable tenant under the tenant preset, at creation', async () => {
+    await withSelection({ preset: 'tenant' }, async () => {
+      expect((await uploadSelected({ user: BOB })).status).toBe(403);
+    });
+    // Without the preset the upload is accepted as before; several memberships still name no tenant
+    await withSelection({}, async () => {
+      const accepted = await uploadSelected({ user: BOB });
+      expect(accepted.status).toBe(201);
+      expect(accepted.metadata?.tenantId).toBeUndefined();
+    });
+  });
+  /**
+   * @regression   12.15.1 — the header goes through the same selection as the cookie now. Dropped on the way, a
+   *   member of A and B uploading with `X-Tenant-Id: A` while the selection cookie (the last validated header, so
+   *   another tab) names B stored the file in B; a foreign header was no longer refused as such.
+   * @seen-failing Pass `headerTenantId: undefined` to resolveSelection() in CoreTusService.resolveUploadTenantId()
+   *   in src/core/modules/tus/core-tus.service.ts — registered as mutation `tus-selection-drops-header` in
+   *   tests/regression-mutations.json.
+   */
+  it('lets the tenant header win over the selection cookie and refuses a foreign one', async () => {
+    await withSelection({ preset: 'tenant' }, async (cookieName) => {
+      const header = await uploadSelected({ cookie: `${cookieName}=${TENANT_B}`, tenantHeader: TENANT_A, user: BOB });
+      expect(header.status).toBe(201);
+      expect(header.metadata?.tenantId).toBe(TENANT_A);
+
+      const foreign = await uploadSelected({ tenantHeader: TENANT_B, user: ALICE });
+      expect(foreign.status).toBe(403);
+      expect(foreign.body).toContain('Not a member of the requested tenant');
+    });
+  });
+
+  /**
+   * @regression   12.15.1 — the first cut of the tenant requirement refused EVERY upload without a tenant under
+   *   file.access 'tenant': an administrator under adminBypass and an anonymous public form too, although their
+   *   files stay readable by administrators and both were accepted in 12.15.0.
+   * @seen-failing Hand requiresUploadTenant() a fixed caller instead of the request's in
+   *   src/core/modules/tus/core-tus.service.ts — registered as mutation `tus-tenant-requirement-ignores-caller` in
+   *   tests/regression-mutations.json.
+   */
+  it('keeps accepting an administrator under adminBypass and an anonymous upload without a tenant', async () => {
+    await withSelection({ preset: 'tenant' }, async () => {
+      const admin = await uploadSelected({ roles: ['admin'], user: ROOT });
+      expect(admin.status).toBe(201);
+      expect(admin.metadata?.tenantId).toBeUndefined();
+
+      const anonymous = await uploadSelected({});
+      expect(anonymous.status).toBe(201);
+      expect(anonymous.metadata?.tenantId).toBeUndefined();
+    });
+    // Under adminBypass: false an administrator reads such a file no more than anybody else
+    await withSelection({ adminBypass: false, preset: 'tenant' }, async () => {
+      const refused = await uploadSelected({ roles: ['admin'], user: ROOT });
+      expect(refused.status).toBe(403);
+      expect(refused.body).toContain('LTNS_0108');
     });
   });
 });

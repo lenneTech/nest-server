@@ -645,6 +645,40 @@ describe('File storage parity — service contract (e2e)', () => {
         }
       });
 
+      /**
+       * @regression   12.15.1 — deleteFile() removed only the copy it found first, so a file kept in two stores under
+       *   one id (the GridFS source of importGridFsFilesToS3() before `removeSource`) stayed readable through the
+       *   other copy after it was deleted, by id and by name.
+       * @seen-failing Return after the S3 delete again in CoreFileService.deleteFile()
+       *   (src/core/modules/file/core-file.service.ts) — registered as mutation `delete-file-first-copy-only` in
+       *   tests/regression-mutations.json.
+       */
+      parityIt('service.deleteRemovesEveryCopy', column, async () => {
+        for (const how of ['id', 'name'] as const) {
+          const filename = name(`two-copies-by-${how}`);
+          const planted = await env.plant('gridfs', { content: 'kept twice', filename });
+          const imported = await service.importGridFsFilesToS3({
+            filter: { _id: new mongoose.Types.ObjectId(planted.id) },
+          });
+          expect(imported).toMatchObject({ failed: [], imported: 1, removed: 0 });
+          expect(await env.holdsBytes('s3', planted.id)).toBe(true);
+          expect(await env.holdsBytes('gridfs', planted.id)).toBe(true);
+
+          if (how === 'id') {
+            expect(String((await service.deleteFile(planted.id)).id)).toBe(planted.id);
+          } else {
+            expect(String((await service.deleteFileByName(filename)).id)).toBe(planted.id);
+          }
+
+          expect(await service.getFileInfo(planted.id)).toBeNull();
+          expect(await service.getFileInfoByName(filename)).toBeNull();
+          for (const store of ['s3', 'gridfs'] as const) {
+            expect(await env.metadataDoc(store, planted.id)).toBeNull();
+            expect(await env.holdsBytes(store, planted.id)).toBe(false);
+          }
+        }
+      });
+
       // ---------------------------------------------------------------------------------------
       // Listing across stores — executed for filesystem/s3, complemented for gridfs
       // ---------------------------------------------------------------------------------------

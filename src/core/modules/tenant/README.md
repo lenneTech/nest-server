@@ -228,7 +228,8 @@ It also suppresses tenant membership validation for `S_USER`/`S_VERIFIED` system
 A browser cannot send the tenant header with `<img src>`, a download link or a plain form post, and the
 app's own tenant cookie lives on the app's host. A route carrying `@ResolveTenantSelection()` (the
 framework's file controller and resolver do, also with `@SkipTenantCheck()`) gets its tenant after the
-access decision, in this order:
+access decision, in this order — and since 12.15.1 a TUS upload too, through `resolveSelection` of
+`core-tenant-context.registry.ts` (same implementation, `CoreTenantGuard.selectTenant()`):
 
 1. the tenant header: an active membership; a foreign tenant answers 403 (on a public route: no tenant)
 2. the selection cookie, when configured: an active membership; otherwise ignored and cleared

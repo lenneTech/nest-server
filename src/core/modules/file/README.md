@@ -176,8 +176,9 @@ const done = await app.get(FileService).importGridFsFilesToS3({ removeSource: tr
 
 It is idempotent (a file already in S3 is skipped and not read again) and reports a failed file instead
 of stopping. `filter` narrows it to a GridFS `files` filter (`{ 'metadata.tenantId': id }`). Finish with
-`removeSource: true`: reads find the S3 copy first, but a delete removes only the copy it finds first, so
-a file deleted while its GridFS copy is still there becomes readable again. For files from another
+`removeSource: true` once the S3 copies are checked; until then every file exists twice. Reads find the S3
+copy first, and `deleteFile()` removes the id from every store (since 12.15.1; before, it removed only the
+copy it found first, so a deleted file stayed readable through its GridFS copy). For files from another
 system, `S3FileHelper.importFile(s3Service, collection, { _id, body, filename, … })` is the same step for
 one file.
 
@@ -301,7 +302,13 @@ that tenant, as everywhere else (12.13.0; until 12.12.3 the preset ignored the s
 must not read membership roles) and `@ResolveTenantSelection()`: after the guards allowed the request, the
 tenant guard establishes the tenant from the tenant header, else from the `multiTenancy.selectionCookie`, else
 from the caller's only active membership — each through an active membership; a header naming a foreign
-tenant answers 403. Several memberships and no selection: no tenant, so `'tenant'` answers 404. Before
+tenant answers 403. Several memberships and no selection: no tenant, so `'tenant'` answers 404 — and an upload
+by a signed-in member is refused with 403 `LTNS_0108` (`TENANT_REQUIRED`, 12.15.1; before, it was stored without a
+tenant and only administrators could read it). The refusal sits in `CoreFileService.createFile()`
+(`assertWriteTenant()`, rule `writeNeedsTenant()`), so it also applies to a project route that uploads through
+the service: there only the tenant header sets the tenant unless the route carries `@ResolveTenantSelection()`
+too. Exempt: an administrator under `multiTenancy.adminBypass`, an anonymous upload (a public form; both files stay
+readable by administrators), a write outside a request, `force`, and `metadata.tenantId` set by the caller. Before
 12.13.0 these routes had no tenant at all, so `'tenant'` refused every member and an upload carried no
 `tenantId`. An `<img src>` or a download link cannot send the header: switch on
 `multiTenancy.selectionCookie`, and the API remembers the last validated header in an HttpOnly cookie on its

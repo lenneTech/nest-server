@@ -198,6 +198,7 @@ export class CoreTenantGuard implements CanActivate, OnApplicationBootstrap, OnM
     setTenantContextResolver({
       resolve: (user, headerTenantId) => this.resolveTenantContext(user, headerTenantId),
       resolveMembership: (user, headerTenantId) => this.resolveMembershipContext(user, headerTenantId),
+      resolveSelection: (user, input) => this.resolveSelection(user, input),
     });
 
     // Lets the role guards delegate non-system roles to this guard — only while it exists.
@@ -500,33 +501,8 @@ export class CoreTenantGuard implements CanActivate, OnApplicationBootstrap, OnM
     if (!user?.id) {
       return;
     }
-    // A token is no browser: it names its tenant through the header (or its restriction, decided
-    // above) and nothing else. A token restricted to one tenant that established none there (its
-    // membership ended, the tenant was deactivated) would otherwise be moved by the cookie or the
-    // only remaining membership into a tenant it was never restricted to.
-    const fromApiToken = !!getApiTokenContext(user);
-    const cookieTenantId =
-      cookie && !fromApiToken
-        ? this.normalizeTenantId(readCookieValue(request.headers?.cookie, cookie.name))
-        : undefined;
-
-    if (config.adminBypass !== false && user.roles?.includes(RoleEnum.ADMIN)) {
-      // The guard's own rule for administrators: the named tenant without a membership, or no tenant.
-      request.isAdminBypass = true;
-      const named = headerTenantId ?? cookieTenantId;
-      if (named) {
-        request.tenantId = named;
-      }
-      return;
-    }
-
-    if (headerTenantId) {
-      const member = await this.memberTenantContext(user, headerTenantId);
-      if (member) {
-        request.tenantId = member.tenantId;
-        request.tenantRole = member.tenantRole;
-        return;
-      }
+    const selection = await this.selectTenant(user, config, cookie, headerTenantId, request.headers?.cookie);
+    if (selection.refusedHeader) {
       // An explicit request for a foreign tenant: refused like on every other route, unless the
       // route is public — there it only stays without a tenant. Never a fallback to another tenant.
       if (this.grantsEveryone(context)) {
@@ -534,32 +510,112 @@ export class CoreTenantGuard implements CanActivate, OnApplicationBootstrap, OnM
       }
       throw new ForbiddenException(ErrorCode.NOT_TENANT_MEMBER);
     }
-
-    if (cookieTenantId) {
-      const member = await this.memberTenantContext(user, cookieTenantId);
-      if (member) {
-        request.tenantId = member.tenantId;
-        request.tenantRole = member.tenantRole;
-        return;
-      }
+    if (selection.staleCookie) {
       // A stale selection (membership ended, tenant deactivated): ignored, and removed so the browser
       // stops sending it.
       writeTenantSelectionCookie(request.res, cookie, null);
     }
+    if (selection.isAdminBypass) {
+      request.isAdminBypass = true;
+    }
+    if (selection.tenantId) {
+      request.tenantId = selection.tenantId;
+      if (selection.tenantRole) {
+        request.tenantRole = selection.tenantRole;
+      }
+    }
+  }
+
+  /**
+   * The tenant a write outside the guard belongs to (12.15.1): the decision of a `@ResolveTenantSelection()`
+   * route for a request the guard never saw — a TUS upload carries `@SkipTenantCheck()` and stores what it
+   * receives. Reached through `core-tenant-context.registry.ts` (`resolveSelection`), so the TUS module needs
+   * no provider of this one. Writes nothing: a stale selection cookie is cleared by the next guarded request.
+   */
+  async resolveSelection(
+    user: any,
+    input: { cookieHeader?: string; headerTenantId?: string },
+  ): Promise<{ refused?: boolean; tenantId?: string }> {
+    const serverConfig = ConfigService.configFastButReadOnly;
+    const config = serverConfig?.multiTenancy;
+    if (!config || config.enabled === false || !user?.id) {
+      return {};
+    }
+    this.syncConfig(config);
+    const cookie = resolveTenantSelectionCookie({
+      baseUrl: serverConfig?.baseUrl,
+      env: serverConfig?.env,
+      multiTenancy: config,
+    });
+    const selection = await this.selectTenant(
+      user,
+      config,
+      cookie,
+      this.normalizeTenantId(input?.headerTenantId),
+      input?.cookieHeader,
+    );
+    return selection.refusedHeader ? { refused: true } : { tenantId: selection.tenantId };
+  }
+
+  /**
+   * Header → selection cookie → the caller's only active membership. Every candidate becomes the tenant only
+   * through an active membership in an active tenant ({@link memberTenantContext}); an administrator under
+   * `adminBypass` needs none. The ONE implementation behind {@link applyTenantSelection} and
+   * {@link resolveSelection}, so a route and an upload never decide differently.
+   */
+  protected async selectTenant(
+    user: any,
+    config: NonNullable<IServerOptions['multiTenancy']>,
+    cookie: ResolvedTenantSelectionCookie | undefined,
+    headerTenantId: string | undefined,
+    cookieHeader: unknown,
+  ): Promise<{
+    isAdminBypass?: boolean;
+    refusedHeader?: boolean;
+    staleCookie?: boolean;
+    tenantId?: string;
+    tenantRole?: string;
+  }> {
+    // A token is no browser: it names its tenant through the header (or its restriction, decided
+    // by the guard) and nothing else. A token restricted to one tenant that established none there (its
+    // membership ended, the tenant was deactivated) would otherwise be moved by the cookie or the
+    // only remaining membership into a tenant it was never restricted to.
+    const fromApiToken = !!getApiTokenContext(user);
+    const cookieTenantId =
+      cookie && !fromApiToken ? this.normalizeTenantId(readCookieValue(cookieHeader, cookie.name)) : undefined;
+
+    if (config.adminBypass !== false && user.roles?.includes(RoleEnum.ADMIN)) {
+      // The guard's own rule for administrators: the named tenant without a membership, or no tenant.
+      return { isAdminBypass: true, tenantId: headerTenantId ?? cookieTenantId };
+    }
+
+    if (headerTenantId) {
+      const member = await this.memberTenantContext(user, headerTenantId);
+      return member ? { tenantId: member.tenantId, tenantRole: member.tenantRole } : { refusedHeader: true };
+    }
+
+    let staleCookie = false;
+    if (cookieTenantId) {
+      const member = await this.memberTenantContext(user, cookieTenantId);
+      if (member) {
+        return { tenantId: member.tenantId, tenantRole: member.tenantRole };
+      }
+      staleCookie = true;
+    }
 
     // The only membership is the only possible answer. Several and no selection: no tenant.
     if (fromApiToken) {
-      return;
+      return { staleCookie };
     }
     const carrier: { tenantIds?: string[]; user: any } = { user };
     await this.resolveUserTenantIds(carrier);
     if (carrier.tenantIds?.length === 1) {
       const member = await this.memberTenantContext(user, carrier.tenantIds[0]);
       if (member) {
-        request.tenantId = member.tenantId;
-        request.tenantRole = member.tenantRole;
+        return { staleCookie, tenantId: member.tenantId, tenantRole: member.tenantRole };
       }
     }
+    return { staleCookie };
   }
 
   /** The tenant header of a request, trimmed and bounded like everywhere in this guard. */

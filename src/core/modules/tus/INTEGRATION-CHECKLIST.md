@@ -176,7 +176,10 @@ every caller allowed to use TUS — and accepts every file type.
 caller's memberships and stores `metadata.tenantId` on the finished file; a non-member gets 403.
 Without `multiTenancy` nothing changes. On the server nothing to do. On the client, send the tenant header with the TUS upload itself
 (`useLtTusUpload({ headers })`): a header added by the project's API-client interceptor does not reach
-`tus-js-client`, and without it the upload silently stays tenant-less.
+`tus-js-client`. Without the header the upload takes the selection cookie or the caller's only membership
+(12.15.1); with several memberships and no selection it stays tenant-less, and under `file.access: 'tenant'` a
+member's upload is refused at creation with 403 `LTNS_0108` (an administrator under `adminBypass` and an anonymous
+upload stay accepted).
 
 ---
 

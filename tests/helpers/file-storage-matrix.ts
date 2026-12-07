@@ -245,6 +245,13 @@ export const PARITY_CASES: readonly ParityCase[] = [
     title: 'deletes a file that lives in another store',
   },
   {
+    // A file in two stores under one id is the state importGridFsFilesToS3() leaves before `removeSource`
+    drivers: EVERY_COLUMN,
+    id: 'service.deleteRemovesEveryCopy',
+    layer: 'service',
+    title: 'deleteFile and deleteFileByName remove the id from every store that holds it',
+  },
+  {
     // GridFS excluded — see PARITY_EXCLUSIONS.
     drivers: ['filesystem', 's3', 'filesystem@postgres', 's3@postgres'],
     id: 'service.findMergesOtherStores',

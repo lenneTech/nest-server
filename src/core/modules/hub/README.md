@@ -79,9 +79,11 @@ when they are unsure whether an upload landed.
 
 Two properties worth knowing:
 
-- **Delete dispatches to the owning store.** An S3-backed file needs `CoreS3Service` to be
-  configured in this process; without it the action REFUSES (`S3 storage is not available.`) rather
-  than deleting the metadata document and orphaning the object in the bucket.
+- **Delete removes the id from every store that holds it** (12.15.1; before, only the first copy, so the
+  GridFS source of `importGridFsFilesToS3()` without `removeSource` kept the file readable). An S3-backed
+  copy needs `CoreS3Service` to be configured in this process; without it the action REFUSES
+  (`S3 storage is not available.`) before deleting anything, rather than deleting the metadata document and
+  orphaning the object in the bucket.
 - **Reading never creates a collection.** A GridFS-only deployment does not grow an empty
   `s3-files` / `filesystem-files` from the panel looking at them.
 
