@@ -420,8 +420,7 @@
       "id": "hub-s3-delete-orphans-metadata",
       "defect": "11.34.0 \u2014 an S3-backed delete must REFUSE when CoreS3Service is unavailable. Deleting the metadata document while the object stays in the bucket produces an orphan nothing can find again \u2014 unrecoverable in a way that 'try again with S3 configured' is not.",
       "file": "src/core/modules/hub/services/core-hub-db.service.ts",
-      "after": "      case 's3': {",
-      "find": "        if (!this.s3Service?.enabled) {\n          throw new Error(HubActionMessage.s3Unavailable);\n        }\n",
+      "find": "    if (copies.some((copy) => copy.store === 's3') && !this.s3Service?.enabled) {\n      throw new Error(HubActionMessage.s3Unavailable);\n    }\n",
       "replace": "",
       "specs": [
         "tests/unit/core-hub-db.service.spec.ts"
@@ -9164,6 +9163,116 @@
       "replace": "",
       "specs": [
         "tests/persistence-mysql-executor.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "delete-file-first-copy-only",
+      "defect": "12.15.1 - deleteFile() removed only the copy it found first, so a file kept in two stores under one id (the GridFS source of importGridFsFilesToS3() before removeSource) stayed readable through the other copy after it was deleted, by id and by name.",
+      "file": "src/core/modules/file/core-file.service.ts",
+      "find": "      await S3FileHelper.deleteFile(this.options.s3Service, this.s3Files, objectId);\n    }\n    if (await this.findFilesystemFileById(objectId)) {\n",
+      "replace": "      await S3FileHelper.deleteFile(this.options.s3Service, this.s3Files, objectId);\n      return fileInfo;\n    }\n    if (await this.findFilesystemFileById(objectId)) {\n",
+      "specs": [
+        "tests/file-storage-parity.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tus-tenant-header-only",
+      "defect": "12.15.1 - a TUS upload took its tenant from the header alone, while the file routes resolve header, selection cookie and only membership; an upload without the header was stored without a tenant, under file.access tenant unreadable for every member.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "    if (resolver.resolveSelection && user?.id) {\n",
+      "replace": "    if (false && resolver.resolveSelection && user?.id) {\n",
+      "specs": [
+        "tests/tus-ownership.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tus-tenantless-upload-accepted",
+      "defect": "12.15.1 - under file.access tenant a TUS upload that resolved no tenant was accepted and stored without one: uploaded, and a 404 for every member ever after.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "    if (!metadata[TUS_TENANT_METADATA_KEY] && this.requiresUploadTenant(req)) {\n",
+      "replace": "    if (!metadata[TUS_TENANT_METADATA_KEY] && false) {\n",
+      "specs": [
+        "tests/tus-ownership.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-resolve-selection-ignores-cookie",
+      "defect": "12.15.1 - the selection a write outside the guard gets (resolveSelection) must read the selection cookie like a @ResolveTenantSelection route; without it a TUS upload of a member with several memberships and a selection got no tenant.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "      input?.cookieHeader,\n    );\n",
+      "replace": "      undefined,\n    );\n",
+      "specs": [
+        "tests/unit/tenant-selection.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "file-write-tenantless-accepted",
+      "defect": "12.15.1 - under file.access tenant an upload through the file routes that resolved no tenant was stored without one, readable by nobody but an administrator.",
+      "file": "src/core/modules/file/core-file.service.ts",
+      "find": "    this.assertWriteTenant(metadata, serviceOptions);\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/file-access-wiring.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "hub-delete-first-copy-only",
+      "defect": "12.15.1 - the Hub Files panel deleted only the first copy it found, so a file kept in two stores under one id (the GridFS source of importGridFsFilesToS3() before removeSource) stayed readable through the other copy.",
+      "file": "src/core/modules/hub/services/core-hub-db.service.ts",
+      "find": "        copies.push({ doc: found, store: candidate.store });\n",
+      "replace": "        copies.push({ doc: found, store: candidate.store });\n        break;\n",
+      "specs": [
+        "tests/unit/core-hub-db.service.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tus-selection-drops-header",
+      "defect": "12.15.1 - the TUS tenant header goes through the selection like the cookie; dropped on the way, a member of A and B uploading with X-Tenant-Id A while the selection cookie named B stored the file in B, and a foreign header was no longer refused as such.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "        headerTenantId: header,\n",
+      "replace": "        headerTenantId: undefined,\n",
+      "specs": [
+        "tests/tus-ownership.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "write-tenant-refuses-admin",
+      "defect": "12.15.1 - the tenant requirement under file.access tenant must spare an administrator under adminBypass: such a file stays readable by administrators, and the upload was accepted in 12.15.0.",
+      "file": "src/core/modules/file/file-access.helper.ts",
+      "find": "  return !(isAdmin && adminBypass !== false);\n",
+      "replace": "  return true;\n",
+      "specs": [
+        "tests/unit/file-access-wiring.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "write-tenant-refuses-anonymous",
+      "defect": "12.15.1 - the tenant requirement under file.access tenant must spare an anonymous upload (a public form): administrators read such a file, and the upload was accepted in 12.15.0.",
+      "file": "src/core/modules/file/file-access.helper.ts",
+      "find": "  if (!multiTenancy || preset !== 'tenant' || !user?.id) {\n",
+      "replace": "  if (!multiTenancy || preset !== 'tenant') {\n",
+      "specs": [
+        "tests/unit/file-access-wiring.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tus-tenant-requirement-ignores-caller",
+      "defect": "12.15.1 - the TUS tenant requirement must ask who uploads: an administrator under adminBypass and an anonymous public form keep uploading without a tenant, as in 12.15.0, because administrators read such a file.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "      user: this.readRequestUser(req),\n",
+      "replace": "      user: { id: 'caller' },\n",
+      "specs": [
+        "tests/tus-ownership.e2e-spec.ts"
       ],
       "driverSpecific": false
     }

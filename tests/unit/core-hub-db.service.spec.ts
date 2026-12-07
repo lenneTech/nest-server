@@ -232,6 +232,33 @@ describe('CoreHubDbService — Files panel across storage drivers', () => {
       expect(db.deletedFrom).toHaveLength(0);
     });
 
+    /**
+     * @regression   12.15.1 — the Hub deleted only the first copy it found, so a file kept in two stores under one
+     *   id (the GridFS source of importGridFsFilesToS3() before `removeSource`) stayed readable through the other.
+     * @seen-failing Stop after the first store again in CoreHubDbService.deleteFile() in
+     *   src/core/modules/hub/services/core-hub-db.service.ts — registered as mutation `hub-delete-first-copy-only`
+     *   in tests/regression-mutations.json.
+     */
+    it('removes the id from every store that holds it, and refuses before deleting anything without S3', async () => {
+      const twice = { ...s3File, filename: 'twice.txt' };
+      const twoCopies = () => new FakeDb({ 'fs.files': [twice], 's3-files': [twice] });
+      const deleted: string[] = [];
+      const s3Service = { deleteObject: async (key: string) => void deleted.push(key), enabled: true };
+
+      const db = twoCopies();
+      const result = await buildService(db, s3Service).deleteFile(String(twice._id), 'twice.txt');
+      expect(result).toMatchObject({ filename: 'twice.txt', store: 's3' });
+      expect(deleted).toEqual([twice._id.toHexString()]);
+      // The GridFS bucket hands the driver its own id object, so compare the stores reached, not the id spelling
+      expect(db.deletedFrom.map((entry) => entry.collection)).toEqual(['s3-files', 'fs.files']);
+
+      const withoutS3 = twoCopies();
+      await expect(
+        buildService(withoutS3, { enabled: false }).deleteFile(String(twice._id), 'twice.txt'),
+      ).rejects.toThrow(HubActionMessage.s3Unavailable);
+      expect(withoutS3.deletedFrom).toHaveLength(0);
+    });
+
     it('answers "not found" for an id in no store at all', async () => {
       await expect(
         buildService(allStores()).deleteFile(String(new Types.ObjectId()), 'nope.txt'),

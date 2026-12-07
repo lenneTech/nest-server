@@ -84,6 +84,35 @@ export function fileAccessNeedsRawDocument(preset: FileAccessPreset, checkInputT
 }
 
 /**
+ * Whether a write under `file.access: 'tenant'` must name a tenant (12.15.1).
+ *
+ * That preset lets nobody read a file without `metadata.tenantId` except an administrator under
+ * `multiTenancy.adminBypass`. A write without a tenant is therefore refused only for a SIGNED-IN caller who
+ * could not read the file it stores: a member uploaded and got a 404 for good. An administrator under the
+ * bypass reads such a file, and an anonymous upload (a public form) is read by administrators, never by its
+ * sender — both stay accepted, as before 12.15.1. Under `adminBypass: false` an administrator is asked like
+ * everybody else. Without multi-tenancy, or under another preset: never.
+ */
+export function writeNeedsTenant(options: {
+  /** `multiTenancy.adminBypass`; only an explicit `false` withholds the administrator pass. */
+  adminBypass?: boolean;
+  /** Multi-tenancy configured and not switched off. */
+  multiTenancy: boolean;
+  preset: FileAccessPreset;
+  user?: { hasRole?: (roles: string[]) => boolean; id?: any; roles?: string[] };
+}): boolean {
+  const { adminBypass, multiTenancy, preset, user } = options;
+  if (!multiTenancy || preset !== 'tenant' || !user?.id) {
+    return false;
+  }
+  const isAdmin =
+    typeof user.hasRole === 'function'
+      ? user.hasRole([RoleEnum.ADMIN])
+      : Array.isArray(user.roles) && user.roles.includes(RoleEnum.ADMIN);
+  return !(isAdmin && adminBypass !== false);
+}
+
+/**
  * Decide one file access question.
  *
  * @param options.raw the stored metadata document, loaded by the caller when

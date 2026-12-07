@@ -442,21 +442,29 @@ completes the upload, but the client receives no `X-File-Id`.
 **Only with `multiTenancy` configured.** Without it nothing changes: no header is read, no field is
 written.
 
-With multi-tenancy active, an upload carrying the tenant header (`multiTenancy.headerName`, default
-`x-tenant-id`) is validated against the caller's active memberships — the same check GraphQL
-subscriptions use. The TUS routes carry `@SkipTenantCheck()`, so the tenant guard does not do this
-for them.
+With multi-tenancy active, an upload gets its tenant the way the file routes do (`@ResolveTenantSelection()`,
+since 12.15.1): the tenant header (`multiTenancy.headerName`, default `x-tenant-id`), else the
+`multiTenancy.selectionCookie`, else the caller's only active membership — each only through an active
+membership (an administrator under `adminBypass` gets the named tenant or none). The TUS routes carry
+`@SkipTenantCheck()`, so the upload asks the tenant guard itself (`core-tenant-context.registry.ts`,
+`resolveSelection`).
 
-| Request                                              | Result                                     |
-| ---------------------------------------------------- | ------------------------------------------ |
-| No tenant header                                     | upload stays tenant-less, as before        |
-| Header naming a tenant the caller belongs to         | the finished file gets `metadata.tenantId` |
-| Header naming a tenant the caller does NOT belong to | **403**, nothing is stored                 |
+| Request                                              | Result                                                                       |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Header naming a tenant the caller belongs to         | the finished file gets `metadata.tenantId`                                   |
+| Header naming a tenant the caller does NOT belong to | **403**, nothing is stored                                                   |
+| No header: selection cookie or the only membership   | that tenant (12.15.1; before, the upload stayed tenant-less)                 |
+| No header, several memberships, no selection         | tenant-less — under `file.access: 'tenant'` **403** `LTNS_0108` for a member |
 
-**The header has to come from the TUS client itself.** Projects usually add `X-Tenant-Id` in an
-interceptor of their generated API client, and `tus-js-client` does not go through that client. Without
-an explicit header the upload is accepted, stays tenant-less and bypasses tenant filtering and any
-per-tenant quota, with no error anywhere. Pass it to the upload, e.g. with nuxt-extensions:
+**Under `file.access: 'tenant'` a member's upload without a resolvable tenant is refused at creation** (12.15.1),
+before a byte is written: that preset lets nobody but an administrator read a file without `metadata.tenantId`, and
+before 12.15.1 such an upload was stored and answered 404 for good to the member who sent it. An administrator under
+`multiTenancy.adminBypass` and an anonymous upload (a public form) stay accepted without a tenant, as before:
+administrators read those files. Override `requiresUploadTenant()` to change it.
+
+**The header is still the most direct way.** Projects usually add `X-Tenant-Id` in an interceptor of their
+generated API client, and `tus-js-client` does not go through that client. Pass it to the upload, e.g. with
+nuxt-extensions:
 
 ```typescript
 const { addFiles } = useLtTusUpload({ headers: { 'X-Tenant-Id': currentTenantId } });

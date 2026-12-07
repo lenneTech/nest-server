@@ -134,46 +134,48 @@ export class CoreHubDbService {
     }
     const objectId = newObjectId(id);
 
-    // Same probe order as `CoreFileService.deleteFile()`: S3, then filesystem, then GridFS as the
-    // fallthrough. Keeping the two in step matters — a Hub that resolved a file differently from the
-    // service would delete a different file than the one it displayed.
-    let store: HubFileStore | undefined;
-    let doc: any;
+    // Same probe order as `CoreFileService.deleteFile()`: S3, then filesystem, then GridFS. Keeping the
+    // two in step matters — a Hub that resolved a file differently from the service would delete a
+    // different file than the one it displayed. And like the service since 12.15.1 it removes the id from
+    // EVERY store that holds it: a copy left behind (the GridFS source of importGridFsFilesToS3() before
+    // `removeSource`) made the deleted file readable again, because every read consults every store.
+    const copies: { doc: any; store: HubFileStore }[] = [];
     for (const candidate of this.fileStores(bucket)) {
       const [found] = await this.fileCollection(candidate).find({ _id: objectId }, { limit: 1 }).toArray();
       if (found) {
-        doc = found;
-        store = candidate.store;
-        break;
+        copies.push({ doc: found, store: candidate.store });
       }
     }
-    if (!doc || !store) {
+    if (!copies.length) {
       throw new Error(HubActionMessage.fileNotFound);
     }
+    const { doc, store } = copies[0];
     if (expectedFilename !== undefined && expectedFilename !== doc.filename) {
       throw new Error(HubActionMessage.confirmationFilenameMismatch);
     }
+    // Refuse BEFORE deleting anything rather than half-delete — see HubActionMessage.s3Unavailable.
+    if (copies.some((copy) => copy.store === 's3') && !this.s3Service?.enabled) {
+      throw new Error(HubActionMessage.s3Unavailable);
+    }
 
-    switch (store) {
-      case 'filesystem': {
-        await FilesystemFileHelper.deleteFile(
-          this.filesystemDir,
-          fileMetadataCollection(this.connection, 'filesystem'),
-          objectId,
-        );
-        break;
-      }
-      case 's3': {
-        // Refuse rather than half-delete — see HubActionMessage.s3Unavailable.
-        if (!this.s3Service?.enabled) {
-          throw new Error(HubActionMessage.s3Unavailable);
+    for (const copy of copies) {
+      switch (copy.store) {
+        case 'filesystem': {
+          await FilesystemFileHelper.deleteFile(
+            this.filesystemDir,
+            fileMetadataCollection(this.connection, 'filesystem'),
+            objectId,
+          );
+          break;
         }
-        await S3FileHelper.deleteFile(this.s3Service, fileMetadataCollection(this.connection, 's3'), objectId);
-        break;
-      }
-      default: {
-        const gridFs = createGridFsBucket(db as unknown as mongo.Db, { bucketName: bucket });
-        await gridFs.delete(objectId as unknown as mongo.ObjectId);
+        case 's3': {
+          await S3FileHelper.deleteFile(this.s3Service, fileMetadataCollection(this.connection, 's3'), objectId);
+          break;
+        }
+        default: {
+          const gridFs = createGridFsBucket(db as unknown as mongo.Db, { bucketName: bucket });
+          await gridFs.delete(objectId as unknown as mongo.ObjectId);
+        }
       }
     }
 

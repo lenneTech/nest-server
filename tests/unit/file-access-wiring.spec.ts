@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { IServerOptions } from '../../src/core/common/interfaces/server-options.interface';
 import { ConfigService } from '../../src/core/common/services/config.service';
@@ -48,6 +48,10 @@ class WiredFileService extends CoreFileService {
 
   stampFor(options?: FileServiceOptions) {
     return this.accessMetadata(options);
+  }
+
+  assertFor(metadata?: Record<string, any>, options?: FileServiceOptions) {
+    return this.assertWriteTenant(metadata, options);
   }
 
   protected override async getRawFileInfo(): Promise<null | Record<string, any>> {
@@ -221,5 +225,96 @@ describe('file.access metadata stamping', () => {
   it('stamps nothing it cannot know — an anonymous upload gets no owner', () => {
     configure('owner');
     expect(stamp(new WiredFileService(), {})).toBeUndefined();
+  });
+});
+
+/**
+ * A write under the 'tenant' preset must belong to a tenant (12.15.1). The preset lets nobody but an
+ * administrator read a file without `metadata.tenantId`, so storing one produced an upload that answered
+ * 404 for good — for a member with several memberships and no selection, without any error.
+ */
+describe('file.access tenant on a write', () => {
+  afterEach(() => ConfigService.setConfig({ env: 'test' } as unknown as IServerOptions, { reInit: true }));
+
+  const configureTenant = (multiTenancy?: Record<string, unknown>, access = 'tenant') =>
+    ConfigService.setConfig(
+      {
+        env: 'test',
+        file: { access },
+        mongoose: { uri: 'mongodb://localhost/x' },
+        ...(multiTenancy ? { multiTenancy } : {}),
+      } as unknown as IServerOptions,
+      { reInit: true },
+    );
+
+  /**
+   * @regression   12.15.1 — under file.access 'tenant' an upload through the file routes that resolved no tenant
+   *   (several memberships, no selection) was stored without one, readable by nobody but an administrator.
+   * @seen-failing Remove the assertWriteTenant() call from createFile() in
+   *   src/core/modules/file/core-file.service.ts — registered as mutation `file-write-tenantless-accepted` in
+   *   tests/regression-mutations.json.
+   */
+  it('refuses an upload without a tenant inside a request, before the stream is opened', async () => {
+    configureTenant({});
+    const service = new WiredFileService();
+    const createReadStream = vi.fn();
+    const upload = Promise.resolve({ createReadStream, filename: 'a.txt', mimetype: 'text/plain' } as any);
+    await expect(
+      RequestContext.run({ currentUser: ALICE, fromRequest: true } as any, () =>
+        service.createFile(upload, { currentUser: ALICE }),
+      ),
+    ).rejects.toThrow(/LTNS_0108/);
+    expect(createReadStream).not.toHaveBeenCalled();
+  });
+
+  it('lets a write with a tenant, a named tenant, force and system work through', () => {
+    configureTenant({});
+    const service = new WiredFileService();
+    const inContext = (context: Record<string, unknown>, run: () => void) => RequestContext.run(context as any, run);
+    const member = { currentUser: ALICE, fromRequest: true };
+    expect(() => inContext(member, () => service.assertFor({ tenantId: 't1' }))).not.toThrow();
+    expect(() => inContext(member, () => service.assertFor(undefined, { force: true }))).not.toThrow();
+    expect(() => inContext({ currentUser: ALICE }, () => service.assertFor(undefined))).not.toThrow();
+    expect(() => service.assertFor(undefined, { currentUser: ALICE })).not.toThrow();
+    expect(() => inContext(member, () => service.assertFor({ ownerId: 'alice' }))).toThrow(/LTNS_0108/);
+    // The user handed in serviceOptions counts like the one of the request
+    expect(() => inContext({ fromRequest: true }, () => service.assertFor(undefined, { currentUser: ALICE }))).toThrow(
+      /LTNS_0108/,
+    );
+  });
+
+  /**
+   * @regression   12.15.1 — the first cut of the tenant requirement refused EVERY upload without a tenant under
+   *   file.access 'tenant': an administrator under adminBypass and an anonymous public form too, although their files
+   *   stay readable by administrators and both were accepted in 12.15.0.
+   * @seen-failing Make writeNeedsTenant() in src/core/modules/file/file-access.helper.ts ignore the administrator, or
+   *   the missing user — registered as mutations `write-tenant-refuses-admin` and `write-tenant-refuses-anonymous`
+   *   in tests/regression-mutations.json.
+   */
+  it('accepts an administrator under adminBypass and an anonymous upload, refuses the administrator without it', () => {
+    const ADMIN = { hasRole: (roles: string[]) => roles.includes('admin'), id: 'root' };
+    const write = (currentUser?: Record<string, unknown>) =>
+      RequestContext.run({ currentUser, fromRequest: true } as any, () => new WiredFileService().assertFor(undefined));
+    configureTenant({});
+    expect(() => write(ADMIN)).not.toThrow();
+    expect(() => write(undefined)).not.toThrow();
+    // A user object without hasRole (a plain request user) is read through its roles
+    expect(() => write({ id: 'root', roles: ['admin'] })).not.toThrow();
+    configureTenant({ adminBypass: false });
+    expect(() => write(ADMIN)).toThrow(/LTNS_0108/);
+    expect(() => write(undefined)).not.toThrow();
+  });
+
+  it('changes nothing without multi-tenancy, with it switched off, or under another preset', () => {
+    const write = () =>
+      RequestContext.run({ currentUser: ALICE, fromRequest: true } as any, () =>
+        new WiredFileService().assertFor(undefined),
+      );
+    configureTenant(undefined);
+    expect(write).not.toThrow();
+    configureTenant({ enabled: false });
+    expect(write).not.toThrow();
+    configureTenant({}, 'owner');
+    expect(write).not.toThrow();
   });
 });

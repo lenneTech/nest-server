@@ -1,4 +1,4 @@
-import { Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { Connection } from 'mongoose';
 import type { mongo, Types } from 'mongoose';
 import { Readable } from 'stream';
@@ -17,8 +17,14 @@ import { ConfigService } from '../../common/services/config.service.js';
 import { RequestContext } from '../../common/services/request-context.service.js';
 import { CoreS3Service } from '../../common/services/core-s3.service.js';
 import { MaybePromise } from '../../common/types/maybe-promise.type.js';
+import { ErrorCode } from '../error-code/error-codes.js';
 import { CoreFileInfo } from './core-file-info.model.js';
-import { decideFileAccess, fileAccessNeedsRawDocument, resolveFileAccessPreset } from './file-access.helper.js';
+import {
+  decideFileAccess,
+  fileAccessNeedsRawDocument,
+  resolveFileAccessPreset,
+  writeNeedsTenant,
+} from './file-access.helper.js';
 import { warnOnUndecidedFileAccess } from './file-roles.config.js';
 import { FileServiceOptions } from './interfaces/file-service-options.interface.js';
 import { FileUploadSource } from './interfaces/file-upload.interface.js';
@@ -186,12 +192,14 @@ export abstract class CoreFileService {
     if (!(await this.checkRights(file, { ...serviceOptions, checkInputType: 'file' }))) {
       return null;
     }
-    const { createReadStream, filename, mimetype, size } = await file;
-    const readStream = createReadStream();
     // Resolved ONCE for all three driver branches: under an `'owner'` / `'tenant'` preset this adds
     // the very fields the preset decides on, so an upload through this service is authorizable
     // without any project code. Under the default preset it is `serviceOptions.metadata` verbatim.
     const metadata = this.accessMetadata(serviceOptions);
+    // Before the stream is opened: a refused write reads nothing (12.15.1)
+    this.assertWriteTenant(metadata, serviceOptions);
+    const { createReadStream, filename, mimetype, size } = await file;
+    const readStream = createReadStream();
     if (this.filesystemStorage) {
       const fsFileInfo = await FilesystemFileHelper.writeFile(this.filesystemDir, this.filesystemFiles, {
         body: readStream,
@@ -764,15 +772,18 @@ export abstract class CoreFileService {
     if (!fileInfo) {
       throw new NotFoundException(`File not found with id ${getStringIds(objectId)}`);
     }
+    // Every store that holds the id loses it (12.15.1). Every read consults every store, so a copy left
+    // in another one — the GridFS source of importGridFsFilesToS3() before `removeSource`, a file copied
+    // by hand — made the deleted file readable again through that copy.
     if (await this.findS3FileById(objectId)) {
       await S3FileHelper.deleteFile(this.options.s3Service, this.s3Files, objectId);
-      return fileInfo;
     }
     if (await this.findFilesystemFileById(objectId)) {
       await FilesystemFileHelper.deleteFile(this.filesystemDir, this.filesystemFiles, objectId);
-      return fileInfo;
     }
-    await GridFSHelper.deleteFile(this.files, objectId);
+    if (await GridFSHelper.findFileById(this.files, objectId)) {
+      await GridFSHelper.deleteFile(this.files, objectId);
+    }
     return fileInfo;
   }
 
@@ -787,9 +798,10 @@ export abstract class CoreFileService {
    * it can.
    *
    * `removeSource: true` deletes the GridFS copy once its S3 copy is verified, also for a file an
-   * earlier run already imported. Do it: reads find the S3 copy first, but a delete removes only the
-   * copy it finds first, so a file deleted while its GridFS copy is still there becomes readable again
-   * through that copy. Run once without `removeSource` to check the result, then again with it.
+   * earlier run already imported. Run once without `removeSource` to check the result, then again with
+   * it. Between the two runs every file exists twice: reads find the S3 copy first, and since 12.15.1
+   * {@link deleteFile} removes the id from every store (before, it removed only the copy it found first,
+   * so a deleted file stayed readable through its GridFS copy).
    *
    * A system operation: no rights check, no request context. Call it from a migration or a script,
    * never from a route.
@@ -1084,6 +1096,37 @@ export abstract class CoreFileService {
       }
     }
     return Object.keys(stamped).length ? stamped : undefined;
+  }
+
+  /**
+   * Refuse a write that would store a file WITHOUT a tenant under `file.access: 'tenant'` (12.15.1).
+   *
+   * That preset lets nobody but an administrator read a file without `metadata.tenantId`, so such a write
+   * by a signed-in member stored an upload that answered 404 for good, and nothing told the uploader. The
+   * framework routes resolve the tenant from the header, the selection cookie or the only membership
+   * (`@ResolveTenantSelection()`); any other route only from the header. A member without a resolved tenant
+   * gets 403 `TENANT_REQUIRED` instead ({@link writeNeedsTenant}).
+   *
+   * Exempt: an administrator under `multiTenancy.adminBypass` and an anonymous caller (both files stay
+   * readable by administrators, as before), `force` (a system write says so), work outside a request (a
+   * cron job, a migration, a seed — no `RequestContext.fromRequest`), and a caller that names the tenant
+   * itself in `serviceOptions.metadata.tenantId`. Only while multi-tenancy is active.
+   */
+  protected assertWriteTenant(metadata: Record<string, any> | undefined, serviceOptions?: FileServiceOptions): void {
+    const config = ConfigService.configFastButReadOnly;
+    const multiTenancy = config?.multiTenancy;
+    if (serviceOptions?.force || metadata?.tenantId || !RequestContext.get()?.fromRequest) {
+      return;
+    }
+    const needsTenant = writeNeedsTenant({
+      adminBypass: multiTenancy?.adminBypass,
+      multiTenancy: !!multiTenancy && multiTenancy.enabled !== false,
+      preset: resolveFileAccessPreset(config?.file),
+      user: serviceOptions?.currentUser ?? RequestContext.getCurrentUser(),
+    });
+    if (needsTenant) {
+      throw new ForbiddenException(ErrorCode.TENANT_REQUIRED);
+    }
   }
 
   protected checkRights(

@@ -423,6 +423,17 @@ export const LtnsErrors = {
     },
   },
 
+  // A file write under `file.access: 'tenant'` that resolved no tenant (12.15.1): the file would be
+  // stored without a tenant, which that preset lets nobody but an administrator read.
+  TENANT_REQUIRED: {
+    code: 'LTNS_0108',
+    message: 'Tenant required',
+    translations: {
+      de: 'Für diese Aktion muss ein Mandant ausgewählt sein.',
+      en: 'Select a tenant for this action.',
+    },
+  },
+
   // =====================================================
   // User Errors (LTNS_0200-LTNS_0299)
   // =====================================================

@@ -15,6 +15,8 @@ import { ConfigService } from '../../common/services/config.service.js';
 import { CoreRedisService } from '../../common/services/core-redis.service.js';
 import { CoreS3Service } from '../../common/services/core-s3.service.js';
 import { getTenantContextResolver } from '../../common/services/core-tenant-context.registry.js';
+import { ErrorCode } from '../error-code/error-codes.js';
+import { resolveFileAccessPreset, writeNeedsTenant } from '../file/file-access.helper.js';
 import { fileMetadataCollection } from '../file/file-metadata.store.js';
 import { resolveFileStorage } from '../file/file-storage.helper.js';
 import { DEFAULT_FILESYSTEM_DIR, FilesystemFileHelper } from '../file/filesystem-file.helper.js';
@@ -705,6 +707,14 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
       [TUS_TENANT_METADATA_KEY]: (await this.resolveUploadTenantId(req)) ?? null,
     };
 
+    // Under `file.access: 'tenant'` a file without a tenant is readable by nobody but an administrator:
+    // refuse before a byte is written rather than store an upload that answers 404 for good (12.15.1).
+    if (!metadata[TUS_TENANT_METADATA_KEY] && this.requiresUploadTenant(req)) {
+      const error = new Error(ErrorCode.TENANT_REQUIRED);
+      (error as any).status_code = 403;
+      throw error;
+    }
+
     // Validate file type if allowedTypes is configured
     if (this.config.allowedTypes && this.config.allowedTypes.length > 0) {
       const filetype = this.parseMetadata(upload.metadata).filetype;
@@ -775,7 +785,10 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
    * the same membership logic directly (`core-tenant-context.registry.ts`, the path GraphQL
    * subscriptions use).
    *
-   * - No tenant header: `undefined` — the upload stays tenant-less, as before.
+   * - No tenant header (12.15.1): the selection the file routes make (`resolveSelection`) — the
+   *   `multiTenancy.selectionCookie`, else the caller's only active membership. Several memberships and
+   *   no selection: `undefined`, and under `file.access: 'tenant'` {@link onUploadCreate} then refuses a
+   *   member with 403 `LTNS_0108` ({@link requiresUploadTenant}).
    * - A header naming a tenant the caller is an active member of (or any tenant, for an admin under
    *   `adminBypass`): that tenant.
    * - A header naming a tenant the caller is NOT a member of: the upload is REFUSED with 403. Taking
@@ -793,6 +806,24 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
 
     const headerName = (multiTenancy.headerName ?? 'x-tenant-id').toLowerCase();
     const header = this.readRequestHeader(req, headerName)?.trim();
+
+    // The decision the file routes make (12.15.1): header → selection cookie → the only active
+    // membership. Before, only the header counted, and an upload without it was stored without a
+    // tenant — under `file.access: 'tenant'` a file nobody but an administrator could ever read.
+    const user = req?.user ?? req?.runtime?.node?.req?.user ?? req?.context?.user;
+    if (resolver.resolveSelection && user?.id) {
+      const selection = await resolver.resolveSelection(user, {
+        cookieHeader: this.readRequestHeader(req, 'cookie'),
+        headerTenantId: header,
+      });
+      if (selection.refused) {
+        const error = new Error('Not a member of the requested tenant');
+        (error as any).status_code = 403;
+        throw error;
+      }
+      return selection.tenantId;
+    }
+
     if (!header) {
       return undefined;
     }
@@ -804,6 +835,23 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
       throw error;
     }
     return resolved.tenantId;
+  }
+
+  /**
+   * Whether a new upload must belong to a tenant (12.15.1): under `file.access: 'tenant'` with multi-tenancy
+   * active, a file without a tenant is readable by nobody but an administrator, so a signed-in caller who could
+   * not read it afterwards is refused at creation. An administrator under `adminBypass` and an anonymous
+   * upload (a public form) stay accepted ({@link writeNeedsTenant}). Override to relax or tighten it.
+   */
+  protected requiresUploadTenant(req?: any): boolean {
+    const config = ConfigService.configFastButReadOnly;
+    const multiTenancy = config?.multiTenancy;
+    return writeNeedsTenant({
+      adminBypass: multiTenancy?.adminBypass,
+      multiTenancy: !!multiTenancy && multiTenancy.enabled !== false,
+      preset: resolveFileAccessPreset(config?.file),
+      user: this.readRequestUser(req),
+    });
   }
 
   /**

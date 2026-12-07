@@ -260,7 +260,7 @@ describe('CoreTenantGuard tenant selection', () => {
   /**
    * @regression   12.13.0 (new) — the cookie is a SELECTION, never a right: a cookie naming a tenant the
    *   caller does not belong to must establish no tenant.
-   * @seen-failing Take the cookie's tenant without memberTenantContext() in applyTenantSelection() in
+   * @seen-failing Take the cookie's tenant without memberTenantContext() in selectTenant() in
    *   src/core/modules/tenant/core-tenant.guard.ts — registered as mutation
    *   `tenant-selection-cookie-skips-membership` in tests/regression-mutations.json.
    */
@@ -288,7 +288,7 @@ describe('CoreTenantGuard tenant selection', () => {
   /**
    * @regression   12.13.0 (new) — with several memberships and no selection the answer must be "no
    *   tenant", never one of them picked.
-   * @seen-failing Accept more than one membership in applyTenantSelection() in
+   * @seen-failing Accept more than one membership in selectTenant() in
    *   src/core/modules/tenant/core-tenant.guard.ts — registered as mutation
    *   `tenant-selection-guesses-among-memberships` in tests/regression-mutations.json.
    */
@@ -323,7 +323,7 @@ describe('CoreTenantGuard tenant selection', () => {
    * @regression   12.13.0 (review) — a USER API token restricted to one tenant that established no tenant
    *   there (membership ended, tenant deactivated) was moved by the selection cookie or the only remaining
    *   membership into another tenant on a public route that releases a scope.
-   * @seen-failing Treat every request as a browser in applyTenantSelection() in
+   * @seen-failing Treat every request as a browser in selectTenant() in
    *   src/core/modules/tenant/core-tenant.guard.ts — registered as mutation
    *   `tenant-selection-moves-api-token` in tests/regression-mutations.json.
    */
@@ -354,6 +354,47 @@ describe('CoreTenantGuard tenant selection', () => {
     await expect(named.run()).resolves.toBe(true);
     expect(named.req.tenantId).toBe('t1');
     expect(named.response.cookie).not.toHaveBeenCalled();
+  });
+
+  /**
+   * @regression   12.15.1 — a TUS upload (`@SkipTenantCheck()`, no `@ResolveTenantSelection()`) resolved its tenant
+   *   from the header alone, so an upload without the header was stored without a tenant — under the 'tenant' file
+   *   preset a file nobody but an administrator could read. resolveSelection() gives such a write the answer a
+   *   @ResolveTenantSelection() route gets.
+   * @seen-failing Ignore the cookie header in CoreTenantGuard.resolveSelection() in
+   *   src/core/modules/tenant/core-tenant.guard.ts — registered as mutation `tenant-resolve-selection-ignores-cookie`
+   *   in tests/regression-mutations.json.
+   */
+  it('answers a write outside the guard like a @ResolveTenantSelection route', async () => {
+    // Header, cookie, only membership — each only through an active membership
+    expect(await guard.resolveSelection(user('bob'), { headerTenantId: 't1' })).toEqual({ tenantId: 't1' });
+    expect(await guard.resolveSelection(user('bob'), { cookieHeader: 'lt-tenant-id=t2' })).toEqual({ tenantId: 't2' });
+    expect(await guard.resolveSelection(user('alice'), {})).toEqual({ tenantId: 't1' });
+    // Several memberships and no selection: no tenant, never one of them
+    expect(await guard.resolveSelection(user('bob'), {})).toEqual({ tenantId: undefined });
+    // A foreign header is refused, never replaced by another tenant
+    expect(await guard.resolveSelection(user('alice'), { headerTenantId: 't2' })).toEqual({ refused: true });
+    // A stale cookie is ignored: the only membership answers
+    expect(await guard.resolveSelection(user('alice'), { cookieHeader: 'lt-tenant-id=t2' })).toEqual({ tenantId: 't1' });
+    // Nobody signed in, or multi-tenancy off: nothing
+    expect(await guard.resolveSelection(undefined, { headerTenantId: 't1' })).toEqual({});
+    configure({});
+    expect(await guard.resolveSelection(user('bob'), { cookieHeader: 'lt-tenant-id=t2' })).toEqual({ tenantId: undefined });
+    configure({ enabled: false });
+    expect(await guard.resolveSelection(user('alice'), {})).toEqual({});
+  });
+
+  it("names an API token's tenant through the header only, also for a write outside the guard", async () => {
+    const token = attachApiTokenContext(user('alice'), {
+      kind: ApiTokenKind.USER,
+      name: 'integration',
+      publicId: 'pub',
+      scopes: ['files:write'],
+      tokenId: 'tok',
+      userId: 'alice',
+    });
+    expect(await guard.resolveSelection(token, { cookieHeader: 'lt-tenant-id=t1' })).toEqual({ tenantId: undefined });
+    expect(await guard.resolveSelection(token, { headerTenantId: 't1' })).toEqual({ tenantId: 't1' });
   });
 
   it('remembers a header validated on any route, but not a value the browser already sends', async () => {

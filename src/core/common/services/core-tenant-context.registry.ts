@@ -40,6 +40,25 @@ export interface TenantContextResolver {
    * leaves the plugin's safety net to refuse tenant-scoped reads.
    */
   resolveMembership?(user: { id: string; roles?: string[] }, headerTenantId?: string): Promise<ResolvedTenantContext>;
+
+  /**
+   * The tenant a WRITE outside the guard belongs to — the answer `CoreTenantGuard` gives a
+   * `@ResolveTenantSelection()` route (12.15.1): the tenant header, else the selection cookie, else the
+   * caller's only active membership, each only through an active membership (an administrator under
+   * `adminBypass` needs none). Several memberships and no selection: no tenant. An API token names its
+   * tenant through the header only. For a route that skips the guard and stores what it receives, such
+   * as a TUS upload.
+   *
+   * `refused` means the header named a tenant the caller is not an active member of — never a fallback
+   * to another tenant.
+   *
+   * @param user the authenticated user object as the request carries it (an API token's context included)
+   * @param input the raw tenant header and the raw `Cookie` header of the request — NEVER trusted
+   */
+  resolveSelection?(
+    user: any,
+    input: { cookieHeader?: string; headerTenantId?: string },
+  ): Promise<{ refused?: boolean; tenantId?: string }>;
 }
 
 let resolver: TenantContextResolver | undefined;
