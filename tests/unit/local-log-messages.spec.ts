@@ -6,7 +6,13 @@
  * trace for an expected 404, and a start address that does not open everywhere.
  */
 import type { INestApplication } from '@nestjs/common';
-import { HttpStatus, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  HttpStatus,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { sha256 } from 'js-sha256';
 import { ObjectId } from 'mongodb';
@@ -155,38 +161,53 @@ describe('"Migrated legacy user" only for a real migration (DEV-4128)', () => {
   });
 });
 
-describe('HttpExceptionLogFilter: a 404 without its stack (DEV-4128)', () => {
+describe('HttpExceptionLogFilter: a 404 without its stack (DEV-4128, DEV-4512)', () => {
   function host() {
     const json = vi.fn();
     const res = { json, status: vi.fn(() => res) };
+    const req = { method: 'GET', originalUrl: '/ai/status?token=abc' };
     return {
       getType: () => 'http',
-      switchToHttp: () => ({ getResponse: () => res }),
+      switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
     } as any;
   }
 
   /**
    * @regression   12.7.2 (DEV-4128) — the frontends ask `GET /ai/status` on every page; with the AI module off each
-   *   answer is a 404, and the filter logged its full stack trace every time.
-   * @seen-failing Log the stack for every status in HttpExceptionLogFilter.catch() in
+   *   answer is a 404, and the filter logged its full stack trace every time. Since 12.15.2 (DEV-4512) a 404 is not
+   *   logged at all unless `logExceptions.notFound` asks for it.
+   * @seen-failing Treat a 404 like a server error in HttpExceptionLogFilter.log() in
    *   src/core/common/filters/http-exception-log.filter.ts — registered as mutation `not-found-logged-with-stack` in
    *   tests/regression-mutations.json.
    */
-  it('logs one line for a 404', () => {
+  it('logs nothing for a 404 by default', () => {
     const debug = vi.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
-    new HttpExceptionLogFilter().catch(new NotFoundException('Cannot GET /ai/status'), host());
+    new HttpExceptionLogFilter().catch(new NotFoundException('Cannot GET /ai/status?token=abc'), host());
 
-    expect(debug).toHaveBeenCalledTimes(1);
-    expect(String(debug.mock.calls[0][0])).toBe('404 Cannot GET /ai/status');
+    expect(debug).not.toHaveBeenCalled();
   });
 
-  it('keeps the stack for every other status', () => {
+  it('logs one line for a 404 with notFound: true, without the query string', () => {
+    const debug = vi.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
+    new HttpExceptionLogFilter({ notFound: true }).catch(
+      new NotFoundException('Cannot GET /ai/status?token=abc'),
+      host(),
+    );
+
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(String(debug.mock.calls[0][0])).toBe('HTTP 404 GET /ai/status');
+  });
+
+  it('keeps the stack for a server error', () => {
     const debug = vi.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
     const error = new UnprocessableEntityException('invalid');
+    const serverError = new InternalServerErrorException('broken');
     new HttpExceptionLogFilter().catch(error, host());
+    new HttpExceptionLogFilter().catch(serverError, host());
 
     expect(error.getStatus()).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
-    expect(String(debug.mock.calls[0][0])).toBe(error.stack);
+    expect(String(debug.mock.calls[0][0])).toBe('HTTP 422 GET /ai/status: invalid');
+    expect(String(debug.mock.calls[1][0])).toBe(`HTTP 500 GET /ai/status: broken\n${serverError.stack}`);
   });
 });
 
