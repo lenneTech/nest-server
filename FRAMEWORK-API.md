@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-06 (v12.15.1)
+> Auto-generated from source code as of 2026-12-07 (v12.15.2)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -43,7 +43,7 @@
   - `ignoreSelectionsForPopulate?`: `boolean` — Ignore selections in fieldSelection
   - `jwt?`: `IJwt & JwtModuleOptions & { refresh?: IJwt & { renewal?: boolean; }; sameToke...` — Configuration of JavaScript Web Token (JWT) module
   - `loadLocalConfig?`: `string | boolean` (default: `false`) — Load a local configuration file and merge it over this environment's configuration
-  - `logExceptions?`: `boolean` — Log exceptions (for better debugging)
+  - `logExceptions?`: `boolean | IHttpExceptionLogOptions` — Log exceptions through `HttpExceptionLogFilter` (registered in `main.ts`, which reads this value itself when
   - `mailOutbox?`: `boolean | IMailOutbox` — Mail outbox (DEV-4433): every mail of `EmailService` — the framework's auth mails included — is stored first and
   - `mongoose?`: `{ collation?: CollationOptions; modelDocumentation?: boolean; options?: Mongo...` — Configuration for Mongoose
   - `multiTenancy?`: `IMultiTenancy` (default: `undefined (disabled)`) — Multi-tenancy configuration for tenant-based data isolation.

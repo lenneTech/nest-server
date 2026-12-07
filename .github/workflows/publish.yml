@@ -12,7 +12,7 @@ jobs:
     # Trusted Publishing (OIDC, DEV-3143): npm exchanges this run's GitHub OIDC token for a publish token that expires
     # within minutes, instead of a long-lived NPM_TOKEN, and signs a provenance statement because the repository is
     # public. It needs the Trusted Publisher on npmjs.com: lenneTech / nest-server / publish.yml, no environment — the
-    # entry holds for every branch, so release/11.x and release/12.6.x publish through it too. Renaming this file
+    # entry holds for every branch, so the maintenance line release/11.x publishes through it too. Renaming this file
     # breaks publishing until that entry is changed. Granted on this job only: `regression-evidence-report` opens
     # issues and keeps the repository's default token permissions.
     permissions:
