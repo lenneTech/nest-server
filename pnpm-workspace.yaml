@@ -93,6 +93,11 @@ auditConfig:
     # input. check:overrides reports RE-TEST when any consumer moves or a fix reaches a line one of them can use.
     # 2026-11-06: GitHub narrowed the minimatch range to >= 7.0.0, so fork-ts-checker-webpack-plugin 9.1.0
     # (minimatch ^3, 3.1.5 resolved) no longer pulls an affected version and left the declaration.
+    # 2026-12-07 (11.46.13): @swc/cli 0.8.1 -> 0.8.2 re-tested. 0.8.2 still declares minimatch ^9.0.3 (10.2.6 through
+    # the minimatch override below), so it cannot take 11.0.1 / 11.0.8 either; the declarations below name 0.8.2.
+    # Same day, the lockfile refresh took @ts-morph/common 0.29.0 -> 0.29.1 (inside ts-morph 28.0.0's range), which
+    # resolves minimatch 11.0.10, outside this advisory and GHSA-c859 below. The only PRODUCTION consumer therefore left
+    # both declarations; what remains is dev tooling (@swc/cli, glob 13.0.6 under @nestjs/cli, nodemon).
     - GHSA-g3hv-75wg-m249
     - GHSA-3g3m-2fjr-6pw4
     # GHSA-qxr8-q827-836c (glob >= 13.0.5 <= 14.0.5, moderate), since 11.46.8. Verified 2026-12-01: the fix exists only
@@ -115,10 +120,10 @@ auditConfig:
     # developer's own build patterns, never request input.
     - GHSA-c6wh-w8c3-cv3g
   unusableFixConsumers:
-    GHSA-g3hv-75wg-m249: '@swc/cli@0.8.1 + @ts-morph/common@0.29.0 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
+    GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
     GHSA-3g3m-2fjr-6pw4: '@nestjs/cli@11.0.24 cannot use 13.0.7, 14.0.2'
     GHSA-qxr8-q827-836c: '@nestjs/cli@11.0.24 cannot use 14.0.6'
-    GHSA-c859-jr93-m5j4: '@swc/cli@0.8.1 + @ts-morph/common@0.29.0 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.8'
+    GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.8'
     GHSA-c6wh-w8c3-cv3g: '@nestjs/cli@11.0.24 cannot use 14.0.6'
 
 peerDependencyRules:
@@ -289,8 +294,10 @@ overrides:
   # PEER range (`>= 4.21.0` intersects the key) to the target, while ranged consumers above the key
   # resolve the newer release, so `pnpm peers check` reports "unmet peer browserslist". Mirrors
   # nest-server-starter.
+  # Target raised 4.29.4 -> 4.29.6 on 2026-12-07 (11.46.13 maintenance run): two fresh resolves showed the
+  # entry holding browserslist at 4.29.4 while a resolve without the block picks 4.29.6 (no new advisory).
   # Remove once webpack requests >=4.28.7 itself.
-  'browserslist@<4.28.7': '4.29.4'
+  'browserslist@<4.28.7': '4.29.6'
   # Peer conflict, build-time only: @nestjs/cli 11.0.24 (newest 11.x) EXACT-pins webpack 5.106.2,
   # while webpack's terser-webpack-plugin resolves schema-utils 4.8.x, which declares
   # `peerDependencies.webpack: ^5.112.0` (new in 4.8.0, published 2026-10-18). A lockfile that still
@@ -316,8 +323,10 @@ overrides:
   # lockfile resolves (with/without this block).
   # Target raised 1.19.0 -> 1.20.0 on 2026-09-26, key upper bound with it - the same trap again:
   # a clean resolve picks 1.20.0, so the entry had become a hold-back.
+  # Target raised 1.20.0 -> 1.22.0 on 2026-12-07 (11.46.13 maintenance run), key upper bound with it: the
+  # same hold-back again, shown by two fresh resolves (1.22.0 without the block; no new advisory).
   # Remove once node-mailjet requests >=1.18.0 itself.
-  'axios@<1.20.0': '1.20.0'
+  'axios@<1.22.0': '1.22.0'
   # Security: brace-expansion DoS - two advisories. GHSA-3jxr-9vmj-r5cp (exponential-time expansion of
   # consecutive non-expanding {} groups) and GHSA-mh99-v99m-4gvg (unbounded expansion length -> OOM).
   # CORRECTED 2026-09-03: this comment used to read "patched ONLY in 5.0.8; verified 2026-07-28 that
@@ -335,7 +344,9 @@ overrides:
   # entries had become hold-backs. The 2.x one is raised to stay consistent while it is latent.
   # 2026-11-14: all three raised again, keys with them (5.0.12 -> 5.0.13, 2.1.7 -> 2.1.8, 1.1.21 -> 1.1.22) for
   # GHSA-6jwq-xf8q-xcwh (high, unbounded parsing and expansion work): each old target lay inside the advisory.
-  'brace-expansion@>=5.0.0 <5.0.13': '5.0.13'
+  # 2026-12-07 (11.46.13): the 5.x target raised 5.0.13 -> 5.1.2, key with it. Two fresh resolves showed a lock:
+  # minimatch 10.2.6 / 11.0.10 resolve 5.1.2 without the block, the entry held them at 5.0.13 (no new advisory).
+  'brace-expansion@>=5.0.0 <5.1.2': '5.1.2'
   # The 2.x line no longer resolves at all since the minimatch lift below removed its only parent.
   # Kept anyway, and deliberately: it is not inert because the dependency was fixed, but because
   # ANOTHER override happens to hide it. Drop the minimatch entry and 2.x returns immediately, so
@@ -392,6 +403,10 @@ overrides:
   # is still the only 5.x requester - just the newest bug-fix line for the pin this entry replaces.
   # docs/security-overrides.md keeps recommending 5.4.2 to consumers; that target still clears
   # both advisories, so the doc stays correct.
+  # 2026-12-07 (11.46.13): INERT here. @nestjs/swagger 11.4.8 exact-pins js-yaml 5.5.0 (no advisory covers it),
+  # outside this key, so the removal condition above is met in this repo; two fresh resolves with and without the
+  # block both give 5.5.0. KEPT for the same reason as the multer entry: it is the reference entry
+  # docs/security-overrides.md tells consumers to mirror, and a consumer still on @nestjs/swagger 11.4.7 gets 5.3.0.
   'js-yaml@>=5.0.0 <5.4.3': '5.4.3'
   # Security: fast-uri - SIX advisories now, all four newest patched >=3.1.6 (raised 2026-09-02)
   #   GHSA-v2hh-gcrm-f6hx  host confusion via failed IDN canonicalization        (>=3.1.3)
@@ -430,8 +445,10 @@ overrides:
   # Target raised 10.7.3 -> 10.7.4 on 2026-10-13 (pre-11.42.14 maintenance run), key with it: 10.7.4
   # (published 2026-10-11) is the newest 10.x past the hold-back. express-rate-limit 8.7.1, the
   # newest, still requests `^10.2.0`, so the removal condition below is not met yet.
+  # Target raised 10.7.4 -> 10.7.7 on 2026-12-07 (11.46.13 maintenance run), key with it: two fresh resolves
+  # showed the hold-back again (10.7.7 without the block; no new advisory).
   # Remove once express-rate-limit requests >=10.3.1.
-  'ip-address@<10.7.4': '10.7.4'
+  'ip-address@<10.7.7': '10.7.7'
   # Security: TWO advisories on the 3.x line — predictable output with a non-integer size
   # (patched >=3.3.17) and, since 2026-08, custom generators looping indefinitely when size
   # is zero (high, patched >=3.3.18). The target is the LATER of the two; a 3.3.17 target
@@ -496,7 +513,10 @@ overrides:
   # Target raised 4.13.13 -> 4.13.18 on 2026-11-14 (11.46.5 backport), key with it: the old entry PINNED
   # 4.13.13, below five advisories patched >=4.13.16 (GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq,
   # GHSA-46wx-v44x-9hh2, GHSA-4h7h-rv7c-7m2v moderate; GHSA-3gg2-335m-rxc6 low). 4.13.18 is the newest 4.x.
-  'hono@>=4.0.0 <4.13.18': '4.13.18'
+  # Target raised 4.13.18 -> 4.13.23 on 2026-12-07 (11.46.13 maintenance run), key with it: 4.13.23 fixes
+  # GHSA-586x-c76g-h528, GHSA-656w-x92q-369m and GHSA-mhwf-w6q6-q58w (medium, hono repository advisories of
+  # 2026-11-26), which covered the old target 4.13.18 on the production path through @modelcontextprotocol/sdk.
+  'hono@>=4.0.0 <4.13.23': '4.13.23'
   # Security: body-parser DoS on malformed urlencoded input (GHSA-v422-hmwv-36x6, low, patched >=2.3.0) - transitive via @apollo/server, @as-integrations/express5 and express itself (22 paths)
   # Inert today. Remove once express / @apollo/server request >=2.3.0.
   # 2026-10-29 (11.43.4): raised 2.3.0 -> 2.4.0 for GHSA-27r3-jxmh-p828 (high, patched >=2.4.0): the old

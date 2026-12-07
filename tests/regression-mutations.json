@@ -4401,6 +4401,94 @@
         "tests/unit/better-auth-jwt-rejection-warning.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "not-found-logged-with-stack",
+      "defect": "11.46.13 (DEV-4512) — every 404 wrote its stack trace; scanners probe hundreds of paths that do not exist, and the frontends ask optional routes on every page.",
+      "file": "src/core/common/filters/http-exception-log.filter.ts",
+      "find": "    const mode = status >= 500 ? options.serverError : status === 404 ? options.notFound : options.clientError;\n",
+      "replace": "    const mode = status >= 500 ? options.serverError : status === 404 ? options.serverError : options.clientError;\n",
+      "specs": [
+        "tests/unit/http-exception-log-filter.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "client-error-logged-with-stack",
+      "defect": "11.46.13 (DEV-4512) — every refused request (4xx) wrote its stack trace of about 20 lines; a scanner probing 240 paths that do not exist wrote 5,400 lines in six hours.",
+      "file": "src/core/common/filters/http-exception-log.filter.ts",
+      "find": "  clientError: 'line',\n  notFound: false,\n",
+      "replace": "  clientError: 'stack',\n  notFound: false,\n",
+      "specs": [
+        "tests/unit/http-exception-log-filter.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "exception-log-line-keeps-query",
+      "defect": "11.46.13 (DEV-4512) — the logged stack started with Nest's own 404 message `Cannot GET /x?token=…`, so a token a link carried in its query string reached the log.",
+      "file": "src/core/common/filters/http-exception-log.filter.ts",
+      "find": "  const path = url.split('?')[0].split('#')[0];\n",
+      "replace": "  const path = url;\n",
+      "specs": [
+        "tests/unit/http-exception-log-filter.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "exception-log-token-segment-unmasked",
+      "defect": "11.46.13 (DEV-4512) — tokens also travel in paths (`/reset-password/<token>`); a one-line log of every refused request would collect them.",
+      "file": "src/core/common/filters/http-exception-log.filter.ts",
+      "find": "    .map((segment) => (isTokenLike(segment) ? '***' : segment))\n",
+      "replace": "    .map((segment) => segment)\n",
+      "specs": [
+        "tests/unit/http-exception-log-filter.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "exception-log-control-characters-kept",
+      "defect": "11.46.13 (DEV-4512) — path and message of a refused request come from the client; a line break or escape sequence would forge log lines or steer the terminal showing the log.",
+      "file": "src/core/common/filters/http-exception-log.filter.ts",
+      "find": "    result += isUnsafeLogCharacter(char.codePointAt(0) ?? 0) ? '?' : char;\n",
+      "replace": "    result += char;\n",
+      "specs": [
+        "tests/unit/http-exception-log-filter.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "exception-log-ignores-config",
+      "defect": "11.46.13 (DEV-4512) — nest-server-starter and every project register the filter as `new HttpExceptionLogFilter()`; a filter reading only its constructor options would ignore `logExceptions` unless each main.ts changed.",
+      "file": "src/core/common/filters/http-exception-log.filter.ts",
+      "find": "      const configured = this.options !== undefined ? this.options : ConfigService.configFastButReadOnly?.logExceptions;\n",
+      "replace": "      const configured = this.options;\n",
+      "specs": [
+        "tests/unit/http-exception-log-filter.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "exception-log-filter-unresolvable-for-di",
+      "defect": "11.46.13 (DEV-4512) — the new options parameter made the filter unresolvable for Nest's DI, so an application registering it as `{ provide: APP_FILTER, useClass: HttpExceptionLogFilter }` stopped booting.",
+      "file": "src/core/common/filters/http-exception-log.filter.ts",
+      "find": "  constructor(@Optional() protected readonly options?: boolean | IHttpExceptionLogOptions) {}\n",
+      "replace": "  constructor(protected readonly options?: boolean | IHttpExceptionLogOptions) {}\n",
+      "specs": [
+        "tests/unit/http-exception-log-filter.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "upload-refusal-not-http-exception",
+      "defect": "11.46.13 (DEV-4512) — the GraphQL upload parser rejected with an http-errors error, which is no HttpException: Nest answered with the right status but logged every refused upload as an ERROR with its stack, past logExceptions.",
+      "file": "src/core/common/helpers/graphql-upload.helper.ts",
+      "find": "      reject(asHttpException(exitError));\n",
+      "replace": "      reject(exitError);\n",
+      "specs": [
+        "tests/unit/graphql-upload-process-request.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }
