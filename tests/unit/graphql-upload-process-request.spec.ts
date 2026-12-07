@@ -136,7 +136,7 @@ function followA(value: unknown, steps: number): unknown {
 
 const errorAsJson: ErrorRequestHandler = (error, _request, response, _next) => {
   const status = error?.status ?? 500;
-  response.status(status).json({ message: String(error?.message), status });
+  response.status(status).json({ message: String(error?.message), name: error?.name ?? null, status });
 };
 
 /** Starts an Express app with `/graphql` → upload middleware → echo handler. */
@@ -226,6 +226,25 @@ describe('processGraphQlUploadRequest (GHSA-5vm7-vc2x-p3w2, GHSA-qwwm-252j-9whw)
 
   afterAll(async () => {
     await stopServer(server);
+  });
+
+  /**
+   * @regression   11.46.13 (DEV-4512) — the parser rejected with an `http-errors` error, which is no HttpException: Nest
+   *   answered it with the right status but logged every refused upload as an ERROR with its stack, past
+   *   `logExceptions`.
+   * @seen-failing Reject with the parser's own error in processGraphQlUploadRequest() in
+   *   src/core/common/helpers/graphql-upload.helper.ts — registered as mutation `upload-refusal-not-http-exception`
+   *   in tests/regression-mutations.json.
+   */
+  it('hands a refusal on as an HttpException with its status and message', async () => {
+    const refused = await postMultipart(port, '/graphql', graphQlMultipart(CRASH_OPERATIONS, CRASH_MAP));
+
+    expect(refused.status).toBe(400);
+    expect(JSON.parse(refused.body)).toMatchObject({
+      message: expect.stringMatching(/^Invalid object path /),
+      name: 'HttpException',
+      status: 400,
+    });
   });
 
   describe('map paths', () => {

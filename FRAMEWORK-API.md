@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-05 (v11.46.12)
+> Auto-generated from source code as of 2026-12-06 (v11.46.13)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -40,7 +40,7 @@
   - `ignoreSelectionsForPopulate?`: `boolean | undefined` — Ignore selections in fieldSelection
   - `jwt?`: `(IJwt & JwtModuleOptions & { refresh?: IJwt & { renewal?: boolean; }; sameTok...` — Configuration of JavaScript Web Token (JWT) module
   - `loadLocalConfig?`: `string | boolean | undefined` — Load local configuration
-  - `logExceptions?`: `boolean | undefined` — Log exceptions (for better debugging)
+  - `logExceptions?`: `boolean | IHttpExceptionLogOptions | undefined` — Log exceptions through `HttpExceptionLogFilter` (registered in `main.ts`, which reads this value itself when
   - `mongoose?`: `{ collation?: CollationOptions; modelDocumentation?: boolean; options?: Mongo...` — Configuration for Mongoose
   - `multiTenancy?`: `IMultiTenancy | undefined` (default: `undefined (disabled)`) — Multi-tenancy configuration for tenant-based data isolation.
   - `permissions?`: `boolean | IPermissions | undefined` (default: `undefined (disabled)`) — Permissions report module (development tool).

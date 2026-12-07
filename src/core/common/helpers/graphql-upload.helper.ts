@@ -67,6 +67,7 @@
  * ---------------------------------------------------------------------------------------------------------------
  */
 import { WriteStream } from 'fs-capacitor';
+import { HttpException } from '@nestjs/common';
 import busboy = require('busboy');
 import Upload = require('graphql-upload/Upload.js');
 import createError = require('http-errors');
@@ -127,6 +128,20 @@ interface ProcessedFileUpload {
 type ProcessRequestError = Error & { expose?: boolean; status?: number };
 
 /**
+ * What the request promise rejects with: the parser's refusal as an `HttpException` with the same status and message
+ * (11.46.13, DEV-4512). An `http-errors` error is no `HttpException`, so Nest answered it with the right status but
+ * logged every refused upload as an ERROR with its stack; as an `HttpException` it is logged like any other refused
+ * request (`logExceptions`). An error without a client status (a parser failure) stays as it is.
+ */
+function asHttpException(error: ProcessRequestError): Error {
+  const status = error?.status;
+  if (typeof status === 'number' && status >= 400 && status < 500 && error.expose !== false) {
+    return new HttpException(error.message, status, { cause: error });
+  }
+  return error;
+}
+
+/**
  * Safely ignores a readable stream (graphql-upload's `ignoreStream`, which the package does not export): an error
  * on it must not crash the process, and its data is drained so the parser can go on.
  */
@@ -166,7 +181,8 @@ function arrayGrowth(container: unknown, key: string): number {
  * `graphqlUploadExpress({ processRequest: processGraphQlUploadRequest })`; `CoreModule` does so for `/graphql`.
  *
  * @returns The operation(s), with an `Upload` at every mapped path — resolved once the `map` is parsed. Rejects with
- *   an `http-errors` error (400 for a malformed request, 413 above a limit, 499 on a disconnect).
+ *   an `HttpException` carrying the status of the refusal (400 for a malformed request, 413 above a limit, 499 on a
+ *   disconnect; since 11.46.13, an `http-errors` error before), or with the parser's own error.
  */
 export function processGraphQlUploadRequest(
   request: IncomingMessage,
@@ -224,7 +240,7 @@ export function processGraphQlUploadRequest(
         request.resume();
       });
 
-      reject(exitError);
+      reject(asHttpException(exitError));
     }
 
     parser.on('field', (fieldName: string, value: string, { valueTruncated }: { valueTruncated: boolean }) => {

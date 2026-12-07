@@ -2202,6 +2202,38 @@ export interface IAi {
 }
 
 /**
+ * What `HttpExceptionLogFilter` writes for one status class: nothing (`false`), one line with status, method, path
+ * (without query string and fragment, token-like segments masked) and message (`'line'`), or that line plus the
+ * stack (`'stack'`). `true` is the class's on-form: `'line'` for a 404 and any other 4xx, `'stack'` for a 5xx.
+ */
+export type HttpExceptionLogSetting = boolean | 'line' | 'stack';
+
+/**
+ * Per status class, what `HttpExceptionLogFilter` logs (`logExceptions`, 11.46.13, DEV-4512). A key left out keeps its
+ * default; an invalid value too, with one warning.
+ */
+export interface IHttpExceptionLogOptions {
+  /**
+   * Any other 4xx: a rejected request is an answer, not a failure, so one line is enough to see it.
+   * @default 'line'
+   */
+  clientError?: HttpExceptionLogSetting;
+
+  /**
+   * 404 Not Found. Off by default: scanners probe hundreds of paths that do not exist, and the frontends ask optional
+   * routes on every page. Switch it on to watch for probes or broken links.
+   * @default false
+   */
+  notFound?: HttpExceptionLogSetting;
+
+  /**
+   * 5xx: a failure of the server, with its stack.
+   * @default 'stack'
+   */
+  serverError?: HttpExceptionLogSetting;
+}
+
+/**
  * Options for the server
  */
 export interface IServerOptions {
@@ -2968,9 +3000,13 @@ export interface IServerOptions {
   loadLocalConfig?: boolean | string;
 
   /**
-   * Log exceptions (for better debugging)
+   * Log exceptions through `HttpExceptionLogFilter` (registered in `main.ts`, which reads this value itself when
+   * constructed without options). `true` / `{}` take the defaults per status class: a 404 is not logged, any other
+   * 4xx is one line (status, method, path without query string, message), a 5xx is that line plus the stack. An
+   * object sets each class to `false` (nothing), `'line'` or `'stack'`; `true` means the class's own on-form (11.46.13,
+   * DEV-4512). `false` registers no filter.
    */
-  logExceptions?: boolean;
+  logExceptions?: boolean | IHttpExceptionLogOptions;
 
   /**
    * Configuration for Mongoose
