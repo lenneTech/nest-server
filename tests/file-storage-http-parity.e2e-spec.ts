@@ -34,6 +34,7 @@ import { RoleEnum } from '../src/core/common/enums/role.enum';
 import { IServerOptions } from '../src/core/common/interfaces/server-options.interface';
 import { setPersistenceRuntime } from '../src/core/common/persistence/persistence-runtime.registry';
 import { ConfigService } from '../src/core/common/services/config.service';
+import { ErrorCode } from '../src/core/modules/error-code/error-codes';
 import { ServerModule } from '../src/server/server.module';
 import {
   applyParityConfig,
@@ -333,6 +334,45 @@ describe('File storage parity — download routes (e2e)', () => {
         } finally {
           server.closeAllConnections?.();
           await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      });
+
+      /**
+       * @regression   12.15.3 (DEV-4518) — on S3, metadata whose object was gone made `getObject()` reject with NoSuchKey
+       *   before any stream existed; `openDownloadStream()` passed it on and both routes answered 500 (found in a load
+       *   test against RustFS). A missing file on disk answered 404 through the stream; GridFS without any chunk ended its
+       *   stream silently, so its route answered 200 with an empty body (fixed in the same release).
+       * @seen-failing Rethrow the missing-object error instead of the NotFoundException in the S3 branch of
+       *   CoreFileService.openStoreStream() (src/core/modules/file/core-file.service.ts) — registered as mutation
+       *   `missing-s3-object-answers-500` in tests/regression-mutations.json.
+       */
+      parityIt('http.missingBytesAnswer404', column, async () => {
+        const orphan = await env.plant(driver, {
+          content: 'bytes that are about to be lost',
+          contentType: 'text/plain',
+          filename: `${testId}-${slug}-orphan.txt`,
+          metadata: { ownerId: owner.id },
+        });
+        await env.removeBytes(driver, orphan.id);
+        // The state under test: the metadata is still there, the bytes are not
+        expect(await env.metadataDoc(driver, orphan.id)).toBeTruthy();
+        expect(await env.holdsBytes(driver, orphan.id)).toBe(false);
+
+        const errors: string[] = [];
+        const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(((message: unknown) => {
+          errors.push(String(message));
+        }) as never);
+        try {
+          for (const url of [`/files/id/${orphan.id}`, `/files/${orphan.filename}`]) {
+            const res = await testHelper.download(url, { token: owner.token });
+            expect(res.statusCode, url).toBe(404);
+            expect(JSON.parse(res.data).message, url).toBe(ErrorCode.FILE_NOT_FOUND);
+          }
+          // Answered like an unknown file, but never silently: one ERROR per request names the data defect
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          expect(errors.length).toBeGreaterThanOrEqual(2);
+        } finally {
+          spy.mockRestore();
         }
       });
 

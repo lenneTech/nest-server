@@ -1,7 +1,7 @@
 import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { Connection } from 'mongoose';
 import type { mongo, Types } from 'mongoose';
-import { Readable } from 'stream';
+import { pipeline, Readable, Transform } from 'stream';
 
 import { FilterArgs } from '../../common/args/filter.args.js';
 import { assertByteRange } from '../../common/helpers/byte-range.helper.js';
@@ -531,18 +531,82 @@ export abstract class CoreFileService {
   ): Promise<Readable> {
     const range = assertByteRange(serviceOptions?.range);
     if (store === 's3') {
-      return this.guardDownloadStream(
-        await S3FileHelper.getStream(this.options.s3Service, id, this.s3StreamOptions(serviceOptions)),
-        serviceOptions,
-      );
+      let body: Readable;
+      try {
+        body = await S3FileHelper.getStream(this.options.s3Service, id, this.s3StreamOptions(serviceOptions));
+      } catch (error) {
+        // Metadata without its object (deleted in the bucket, a failed import, a lifecycle rule): answered like an
+        // unknown file, like a missing file on disk and GridFS without chunks (12.15.3, DEV-4518). Before, the SDK's
+        // NoSuchKey left getObject() before any stream existed and every download route answered 500. Logged as an
+        // ERROR: it is a data defect, and a miss silently turned into a 404 is one nobody notices.
+        if (S3FileHelper.isMissingObjectError(error)) {
+          this.logger.error(
+            `File ${getStringIds(id)} has metadata but no object in S3 (data defect), answered as not found: ${
+              (error as Error)?.message
+            }`,
+          );
+          throw new NotFoundException(ErrorCode.FILE_NOT_FOUND);
+        }
+        throw error;
+      }
+      return this.guardDownloadStream(body, serviceOptions);
     }
     if (store === 'filesystem') {
       return this.guardDownloadStream(FilesystemFileHelper.getStream(this.filesystemDir, id, range), serviceOptions);
     }
     return this.guardDownloadStream(
-      GridFSHelper.openDownloadStream(this.files, getObjectIds(id), range) as mongo.GridFSBucketReadStream,
+      this.completeGridFsStream(
+        GridFSHelper.openDownloadStream(this.files, getObjectIds(id), range) as mongo.GridFSBucketReadStream,
+        id,
+        range,
+      ),
       serviceOptions,
     );
+  }
+
+  /**
+   * The GridFS stream of a file, ending with an error when it delivers fewer bytes than its files document promises
+   * (12.15.3, DEV-4518). The driver raises `ChunkIsMissing` only for a chunk out of order: when every chunk is gone
+   * (or the last ones), its stream simply ends early. The route had already set `Content-Length`, so the client got a
+   * 200 with a short body and a reset connection instead of an answer. With the error, `pipeFileToResponse()`
+   * answers 404 `FILE_NOT_FOUND` before the first byte and logs the data defect as an ERROR (after bytes were sent it
+   * can only close the connection).
+   */
+  protected completeGridFsStream(
+    source: Readable,
+    id: string | Types.ObjectId,
+    range?: FileServiceOptions['range'],
+  ): Readable {
+    let expected: number | undefined;
+    let delivered = 0;
+    source.once('file', (doc: { length?: number }) => {
+      const length = Number(doc?.length ?? 0);
+      expected = range ? Math.max(0, Math.min(range.end + 1, length) - range.start) : length;
+    });
+    const checked = new Transform({
+      flush(callback) {
+        if (expected !== undefined && delivered < expected) {
+          callback(
+            Object.assign(
+              new Error(
+                `GridFS file ${getStringIds(id)} ended after ${delivered} of ${expected} bytes: chunks are missing (data defect)`,
+              ),
+              { name: 'GridFSChunksMissing' },
+            ),
+          );
+          return;
+        }
+        callback();
+      },
+      transform(chunk: Buffer, _encoding, callback) {
+        delivered += chunk.length;
+        callback(null, chunk);
+      },
+    });
+    // Errors of either side and an early close (the consumer left) destroy both streams, as the idle guard destroyed
+    // the driver stream before
+    pipeline(source, checked, () => undefined);
+    return checked;
   }
 
   /**
