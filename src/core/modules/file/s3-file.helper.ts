@@ -290,6 +290,17 @@ export class S3FileHelper {
   }
 
   /**
+   * Whether an S3 error means "this object does not exist": the SDK's `NoSuchKey` (GetObject), `NotFound`
+   * (HeadObject) or any answer with HTTP status 404. Matches on `name` and the status, never on `code` (the AWS SDK
+   * v2 shape). An aborted request, a refused range or missing permissions are not a missing object.
+   */
+  static isMissingObjectError(error: unknown): boolean {
+    const candidate = error as { $metadata?: { httpStatusCode?: number }; Code?: string; name?: string } | undefined;
+    const name = candidate?.name ?? candidate?.Code;
+    return name === 'NoSuchKey' || name === 'NotFound' || candidate?.$metadata?.httpStatusCode === 404;
+  }
+
+  /**
    * Get the download stream of a file — with `range`, only those bytes (both inclusive)
    */
   static async getStream(

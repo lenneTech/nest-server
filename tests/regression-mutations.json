@@ -9341,6 +9341,42 @@
         "tests/tus-ownership.e2e-spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "missing-s3-object-not-detected",
+      "defect": "12.15.3 (DEV-4518) \u2014 a file whose S3 object was gone while its metadata remained made getObject() reject with NoSuchKey before any stream existed; openDownloadStream() passed it on and every download route answered 500. A missing file on disk answered 404 through the stream.",
+      "file": "src/core/modules/file/core-file.service.ts",
+      "find": "        if (S3FileHelper.isMissingObjectError(error)) {\n",
+      "replace": "        if (false && S3FileHelper.isMissingObjectError(error)) {\n",
+      "specs": [
+        "tests/unit/file-missing-bytes.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "missing-s3-object-answers-500",
+      "defect": "12.15.3 (DEV-4518) \u2014 through the real download routes on S3: metadata without its object answered 500 on GET /files/id/:id and GET /files/:filename (found in a load test against RustFS), while a missing file on disk answered 404.",
+      "file": "src/core/modules/file/core-file.service.ts",
+      "find": "          throw new NotFoundException(ErrorCode.FILE_NOT_FOUND);\n",
+      "replace": "          throw error;\n",
+      "specs": [
+        "tests/file-storage-http-parity.e2e-spec.ts"
+      ],
+      "driverSpecific": true,
+      "drivers": [
+        "s3"
+      ]
+    },
+    {
+      "id": "gridfs-missing-chunks-end-silently",
+      "defect": "12.15.3 (DEV-4518) \u2014 the MongoDB driver raises ChunkIsMissing only for a chunk out of order; a GridFS file without any chunk (or without its last ones) ended its stream silently, so the download route answered 200 with Content-Length and a short body and the client saw a reset connection instead of a 404.",
+      "file": "src/core/modules/file/core-file.service.ts",
+      "find": "        if (expected !== undefined && delivered < expected) {\n",
+      "replace": "        if (expected !== undefined && delivered < 0) {\n",
+      "specs": [
+        "tests/unit/file-missing-bytes.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

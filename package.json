@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "12.15.2",
+  "version": "12.15.3",
   "type": "module",
   "description": "Server framework in TypeScript on top of NestJS: GraphQL and REST APIs on MongoDB, PostgreSQL, MySQL or MariaDB, with authentication, field-level permissions, multi-tenancy, offline sync and an AI assistant.",
   "keywords": [
@@ -143,7 +143,7 @@
     "lodash": "4.18.1",
     "multer": "2.5.0",
     "node-mailjet": "6.0.11",
-    "nodemailer": "10.6.3",
+    "nodemailer": "10.6.4",
     "object-path": "0.11.8",
     "passport": "0.7.0",
     "passport-jwt": "4.0.1",
@@ -277,7 +277,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "ai": "7.1.1",
     "better-auth": "1.7.29",
-    "bullmq": "6.7.12",
+    "bullmq": "6.7.13",
     "cross-env": "10.1.0",
     "drizzle-orm": "1.0.0-rc.5",
     "ioredis": "6.1.1",

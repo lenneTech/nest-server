@@ -169,6 +169,8 @@ export interface ParityEnvironment {
   metadataDoc(driver: ParityDriver, id: string): Promise<any>;
   /** Whether the store physically holds the bytes of `id`. */
   holdsBytes(driver: ParityDriver, id: string): Promise<boolean>;
+  /** Remove the BYTES of `id` from a store and keep its metadata: the state of a deleted S3 object, a lost file. */
+  removeBytes(driver: ParityDriver, id: string): Promise<void>;
   /** Write a file DIRECTLY into a store, bypassing the active driver. */
   plant(driver: ParityDriver, options: PlantOptions): Promise<ParityFixture>;
   /**
@@ -325,6 +327,18 @@ export async function createParityEnvironment(options: {
     },
     async metadataDoc(driver, id) {
       return bucketFor(driver).findOne({ _id: new Types.ObjectId(id) });
+    },
+    async removeBytes(driver, id) {
+      if (driver === 's3') {
+        await s3Service.deleteObject(id);
+        return;
+      }
+      if (driver === 'filesystem') {
+        await rm(FilesystemFileHelper.filePath(directory, new Types.ObjectId(id)), { force: true });
+        return;
+      }
+      // GridFS: the files document stays, its chunks go
+      await connection.db.collection('fs.chunks').deleteMany({ files_id: new Types.ObjectId(id) });
     },
     async plant(driver, plantOptions) {
       const { content, contentType = 'text/plain', filename, metadata } = plantOptions;

@@ -337,6 +337,13 @@ export const PARITY_CASES: readonly ParityCase[] = [
     layer: 'http',
     title: 'logs no ERROR for downloads the client aborts mid-range',
   },
+  // Metadata that outlived its bytes: a deleted S3 object, a lost file on disk, GridFS without chunks (DEV-4518)
+  {
+    drivers: EVERY_COLUMN,
+    id: 'http.missingBytesAnswer404',
+    layer: 'http',
+    title: 'answers 404 FILE_NOT_FOUND and logs an ERROR when the bytes of a known file are gone, on both routes',
+  },
 ] as const;
 
 /**
