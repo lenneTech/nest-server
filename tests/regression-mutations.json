@@ -9377,6 +9377,28 @@
         "tests/unit/file-missing-bytes.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "better-auth-forward-raw-client-ip",
+      "defect": "12.15.4 \u2014 every request nest-server forwarded to Better-Auth\u2019s handler carried X-Forwarded-For as the client sent it. Better-Auth\u2019s own rate limit takes a client IP from that header only when it holds exactly one address, so behind a proxy that appends to it, or for a server-side call without it, every client counted in one bucket per path (3 per 10 s on two-factor routes for all), and a client-written single entry picked its own bucket.",
+      "file": "src/core/modules/better-auth/core-better-auth-web.helper.ts",
+      "find": "  applyBetterAuthClientIp(headers, req);\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-client-ip.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-sign-in-without-client-ip",
+      "defect": "12.15.4 \u2014 the 2FA branch of POST /iam/sign-in/email built its request for Better-Auth\u2019s handler with Content-Type and Origin only, so in production every 2FA sign-in of every user counted against one shared counter, no-trusted-ip|/sign-in/email, 3 per 10 s.",
+      "file": "src/core/modules/better-auth/core-better-auth.controller.ts",
+      "find": "        applyBetterAuthClientIp(nativeHeaders, req);\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-client-ip.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

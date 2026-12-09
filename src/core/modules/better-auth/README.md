@@ -527,7 +527,7 @@ export default {
       windowSeconds: 60,
       message: 'Too many requests, please try again later.',
       strictEndpoints: ['/sign-in', '/sign-up', '/forgot-password', '/reset-password'],
-      skipEndpoints: ['/session', '/callback'],
+      skipEndpoints: ['/session', '/callback', '/features'],
     },
   },
 };
@@ -2487,7 +2487,7 @@ const config = {
       windowSeconds: 60,
       message: 'Too many requests, please try again later.',
       strictEndpoints: ['/sign-in', '/sign-up', '/forgot-password', '/reset-password'],
-      skipEndpoints: ['/session', '/callback'],
+      skipEndpoints: ['/session', '/callback', '/features'],
     },
   },
 };
@@ -2519,6 +2519,10 @@ These endpoints bypass rate limiting entirely:
 
 - `/session` - Session checks (frequent client-side calls)
 - `/callback` - OAuth callbacks
+- `/features` - Feature flags (anonymous and read-only; a frontend that renders on the server asks it once per page,
+  always from the same address; since 12.15.4)
+
+A `skipEndpoints` list in the configuration replaces these defaults, so keep the ones you need in it.
 
 Entries match whole path segments of the path the request is served under (dot segments resolved, case-insensitive, as Express routes): `/sign-in` covers
 `/sign-in/email`, `/session` does not cover `/sessions-export`. A request whose path under the base path carries a
@@ -2549,6 +2553,34 @@ When the rate limit is exceeded, a `429 Too Many Requests` response is returned:
   "retryAfter": 45
 }
 ```
+
+### Better-Auth's own rate limit and the client IP
+
+Independently of `betterAuth.rateLimit`, Better-Auth runs its own rate limit on every request its handler serves (in
+nest-server: everything the API middleware forwards, such as `get-session`, two-factor, passkey, password reset and
+social sign-in, plus the second-factor branch of `POST /iam/sign-in/email`). It is on by default when
+`NODE_ENV=production`: 3 requests per 10 s on sign-in, two-factor, change-password and change-email routes, 3 per 60 s
+on password-reset and verification mails, 100 per 10 s elsewhere, per client IP and path.
+
+Better-Auth takes that client IP from `X-Forwarded-For`, and only when the header holds exactly one address. Behind a
+proxy that appends to the header, and for requests that reach the API without one (server-side rendering over an
+internal URL), every client shares ONE counter per path (`no-trusted-ip|<path>`), and Better-Auth logs "Rate limiting
+could not determine a client IP". Since 12.15.4:
+
+- With `trustProxy` configured (any value, `false` included), or `trust proxy` set in `main.ts`, every request
+  nest-server hands to Better-Auth's handler carries `X-Forwarded-For: <request.ip>`. Better-Auth then counts the same
+  client as the framework's own limiters, and a header the client wrote itself no longer picks its counter. The value
+  has to match the deployment: `false` or a subnet list that misses the reverse proxy makes `request.ip` the proxy's
+  address, and every user shares its counter, where the proxy's own one-address header counted them apart before
+  12.15.4. A value that does not fit is reported once in the log (context `TrustProxy`): a request from a public
+  address without `X-Forwarded-For` although the connecting address is trusted (reachable without a proxy, so a client
+  picks its own counter: set `false`), and a private `request.ip` with untrusted entries before it (a proxy or load
+  balancer nobody trusts, so every client shares one counter).
+- With neither, the header passes as it arrived, and the boot logs a warning while Better-Auth's limit is on.
+- A project's own `betterAuth.options.advanced.ipAddress.ipAddressHeaders` naming another header, and
+  `disableIpTracking`, still decide. Its `trustedProxies` apply only while neither `trustProxy` nor `trust proxy` is set.
+- A project controller that calls Better-Auth's handler with a request it builds itself uses
+  `applyBetterAuthClientIp(headers, req)` for the same result.
 
 ### Using CoreBetterAuthRateLimiter Programmatically
 
