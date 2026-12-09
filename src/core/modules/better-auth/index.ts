@@ -29,6 +29,7 @@ export * from './better-auth.resolver.js';
 export * from './better-auth.types.js';
 export * from './core-better-auth-api.middleware.js';
 export * from './core-better-auth-auth.model.js';
+export * from './core-better-auth-client-ip.helper.js';
 export * from './core-better-auth-cookie.helper.js';
 export * from './core-better-auth-email-verification.service.js';
 export * from './core-better-auth-error-codes.helper.js';

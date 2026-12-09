@@ -107,8 +107,16 @@ overrides:
   # 2026-12-04 21:52 UTC, `pnpm audit` reports it since then): @nestjs/cli 12.0.15 (dev tooling) and @ts-morph/common
   # (via ts-morph and @nestjs/graphql) resolve 11.0.9. Only triggerable with attacker-controlled options carrying
   # `__proto__`, which none of them passes. Target 11.0.10, the newest 11.0.x (published 2026-11-30), as in
-  # nest-server-starter. Remove once every consumer resolves >= 11.0.10 itself.
-  'minimatch@>=11.0.0 <11.0.10': '11.0.10'
+  # nest-server-starter.
+  # 2026-12-08: raised 11.0.10 -> 11.0.11, key with it. GHSA-2mvf-44v5-7m6v (low, >= 11.0.6 <= 11.0.10, patched 11.0.11:
+  # `defaults()` leaves inherited options out of the cache key, a residual of GHSA-3924) covers 11.0.10.
+  # GHSA-49wm-jrhm-7jr8 (low, >= 11.0.3 <= 11.0.11, patched 11.0.12: `null`, `NaN` and `±Infinity` options share one
+  # cache key) still covers 11.0.11; 11.0.12 was published 2026-12-08 18:07 UTC and clears minimumReleaseAge on
+  # 2026-12-09 18:08 UTC, raise to it then. Both are repository advisories only (not in GitHub's global database on
+  # 2026-12-08) and both need matcher options an attacker controls, which no consumer here passes. @nestjs/cli 12.0.15
+  # still exact-pins 11.0.9, glob 14.0.8 asks ^11.0.8, @ts-morph/common 0.29.1 ^11.0.1. Remove once every consumer
+  # resolves >= the target itself.
+  'minimatch@>=11.0.0 <11.0.11': '11.0.11'
 
 # Supply-chain hold-back: never resolve a version published less than a day ago, so a compromised
 # release has time to be detected and unpublished. pnpm 11's own default, set explicitly so the policy

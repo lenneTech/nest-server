@@ -140,3 +140,35 @@ describe('CoreBetterAuthRateLimitMiddleware: route names from the running instan
     }
   });
 });
+
+describe('CoreBetterAuthRateLimiter: default skip list', () => {
+  /**
+   * A frontend that renders on the server asks `GET /iam/features` once per page, always from the rendering server's
+   * address. Counted, the eleventh render of the whole site within a minute got 429 and shipped without feature flags
+   * (12.15.4: `/features` joins the default `skipEndpoints`).
+   */
+  it('does not count /features, while a route next to it keeps its limit', async () => {
+    const rateLimiter = limiter({ max: 3 });
+    const features = [];
+    for (let i = 0; i < 10; i++) {
+      features.push(await rateLimiter.check('10.0.0.20', '/features'));
+    }
+    const enable = [];
+    for (let i = 0; i < 5; i++) {
+      enable.push(await rateLimiter.check('10.0.0.20', '/two-factor/enable'));
+    }
+
+    expect(features.every((result) => result.allowed)).toBe(true);
+    expect(enable.filter((result) => result.allowed)).toHaveLength(3);
+  });
+
+  it('counts /features again under a configured list, which replaces the defaults', async () => {
+    const rateLimiter = limiter({ max: 3, skipEndpoints: ['/session'] });
+    const features = [];
+    for (let i = 0; i < 5; i++) {
+      features.push(await rateLimiter.check('10.0.0.20', '/features'));
+    }
+
+    expect(features.filter((result) => result.allowed)).toHaveLength(3);
+  });
+});

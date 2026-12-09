@@ -42,6 +42,7 @@ import {
   requires2FA,
   sessionTokenFromResponse,
 } from './better-auth.types.js';
+import { applyBetterAuthClientIp } from './core-better-auth-client-ip.helper.js';
 import { BetterAuthCookieHelper, createCookieHelper } from './core-better-auth-cookie.helper.js';
 import { CoreBetterAuthEmailVerificationService } from './core-better-auth-email-verification.service.js';
 import { CoreBetterAuthSignUpValidatorService } from './core-better-auth-signup-validator.service.js';
@@ -468,12 +469,16 @@ export class CoreBetterAuthController {
         const signInUrl = new URL(`${basePath}/sign-in/email`, baseUrl);
 
         // Create a new Web Request for Better Auth's native handler
+        const nativeHeaders = new Headers({
+          'Content-Type': 'application/json',
+          Origin: req.headers.origin || baseUrl,
+        });
+        // The handler runs Better-Auth's rate limit (3 per 10 s on /sign-in). Without the client IP every 2FA sign-in
+        // of every user counted against ONE shared counter (`no-trusted-ip|/sign-in/email`) in production (12.15.4).
+        applyBetterAuthClientIp(nativeHeaders, req);
         const webRequest = new globalThis.Request(signInUrl.toString(), {
           body: modifiedBody,
-          headers: new Headers({
-            'Content-Type': 'application/json',
-            Origin: req.headers.origin || baseUrl,
-          }),
+          headers: nativeHeaders,
           method: 'POST',
         });
 
