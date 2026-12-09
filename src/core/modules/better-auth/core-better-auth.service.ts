@@ -185,6 +185,44 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
    */
   async onApplicationBootstrap(): Promise<void> {
     await this.prepareOpenApiSchema();
+    await this.warnUndecidedClientIp();
+  }
+
+  /**
+   * Warns once at boot when Better-Auth's own rate limit runs (on by default in production) while `trustProxy` is not
+   * set (11.46.14). nest-server then forwards `X-Forwarded-For` as it arrived (`betterAuthForwardedFor()`), and
+   * Better-Auth takes a client IP from it only when it holds exactly one address: behind a proxy that appends to the
+   * header, and for requests reaching the API without one (server-side rendering over an internal URL), every client
+   * shares one counter per path. Nothing in the request path shows that, so the first symptom would be users refused
+   * with 429. Silent when the project set `advanced.ipAddress` itself; a project that sets Express' `trust proxy` in
+   * `main.ts` (not through `trustProxy`) is not visible here and can ignore the line.
+   */
+  protected async warnUndecidedClientIp(): Promise<void> {
+    if (!this.isEnabled() || ConfigService.getFastButReadOnly('trustProxy') !== undefined) {
+      return;
+    }
+    try {
+      const context = await (this.getInstance() as { $context?: Promise<any> } | null)?.$context;
+      const ipAddress = context?.options?.advanced?.ipAddress;
+      if (
+        !context?.rateLimit?.enabled ||
+        ipAddress?.ipAddressHeaders?.length ||
+        ipAddress?.trustedProxies?.length ||
+        ipAddress?.disableIpTracking
+      ) {
+        return;
+      }
+    } catch {
+      return;
+    }
+    this.logger.warn(
+      "Better-Auth's own rate limit is active and `trustProxy` is not set: Better-Auth takes the client IP from " +
+        'X-Forwarded-For only when that header holds exactly one address. Behind a proxy that appends to it, and for ' +
+        'requests reaching the API without it (server-side rendering over an internal URL), all clients share ONE ' +
+        'counter per path: 3 per 10 s on sign-in, two-factor and change-password, 3 per 60 s on password-reset and ' +
+        'verification mails. Set `trustProxy` to the number of proxy hops in front of this app (e.g. `trustProxy: 1`), ' +
+        'or `trustProxy: false` if nothing proxies it: nest-server then hands Better-Auth request.ip.',
+    );
   }
 
   /**

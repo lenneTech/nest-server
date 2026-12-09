@@ -118,6 +118,10 @@ auditConfig:
     # braces), since 11.46.11; in GitHub's global database since 2026-12-04 21:47 UTC. Same case as GHSA-qxr8: fixed only
     # in glob 14.0.6, and @nestjs/cli 11.0.24 (the newest 11.x) pins glob 13.0.6 exactly. The CLI's glob matches the
     # developer's own build patterns, never request input.
+    # 2026-12-08 (11.46.14): rimraf's glob 14 copy lifted 14.0.7 -> 14.0.8 by a lockfile refresh (no override: a fresh
+    # resolve with and without the overrides block takes 14.0.8) for GHSA-hp5p-9wvv-f553 (low, >= 14.0.6 < 14.0.8). Still
+    # open there: GHSA-c2rc-mfgr-7g6v (low, < 14.0.9), whose 14.0.9 clears minimumReleaseAge on 2026-12-09 18:26 UTC. Both
+    # are glob's repository advisories, not yet in the global database, and neither covers the CLI's 13.0.6.
     - GHSA-c6wh-w8c3-cv3g
   unusableFixConsumers:
     GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
@@ -346,7 +350,9 @@ overrides:
   # GHSA-6jwq-xf8q-xcwh (high, unbounded parsing and expansion work): each old target lay inside the advisory.
   # 2026-12-07 (11.46.13): the 5.x target raised 5.0.13 -> 5.1.2, key with it. Two fresh resolves showed a lock:
   # minimatch 10.2.6 / 11.0.10 resolve 5.1.2 without the block, the entry held them at 5.0.13 (no new advisory).
-  'brace-expansion@>=5.0.0 <5.1.2': '5.1.2'
+  # 2026-12-08 (11.46.14): raised 5.1.2 -> 5.1.4, key with it. The same lock again: a fresh resolve without the block
+  # takes 5.1.4 (5.1.3 keeps expanding after a brace group that cannot expand, 5.1.4 is a speed-up; no advisory).
+  'brace-expansion@>=5.0.0 <5.1.4': '5.1.4'
   # The 2.x line no longer resolves at all since the minimatch lift below removed its only parent.
   # Kept anyway, and deliberately: it is not inert because the dependency was fixed, but because
   # ANOTHER override happens to hide it. Drop the minimatch entry and 2.x returns immediately, so
@@ -374,14 +380,25 @@ overrides:
   'minimatch@>=9.0.0 <10.2.6': '10.2.6'
   # GHSA-3924-r96c-gp9w (low, minimatch >= 11.0.6 <= 11.0.9, patched 11.0.10; global database since 2026-12-04):
   # rimraf > glob 14 resolves 11.0.9. Dev tooling only. Target 11.0.10, the newest 11.0.x, as in nest-server-starter.
-  'minimatch@>=11.0.0 <11.0.10': '11.0.10'
+  # 2026-12-08 (11.46.14): raised 11.0.10 -> 11.0.11, key with it, as on the 12.x line. GHSA-2mvf-44v5-7m6v (low,
+  # minimatch >= 11.0.6 <= 11.0.10, cache poisoning through `defaults()`, patched 11.0.11; minimatch's repository
+  # advisory, not yet in the global database) covered the old target. Since 11.46.13 the copy also sits on a production
+  # path: ts-morph > @ts-morph/common 0.29.1 (the Permissions module's scanner) besides rimraf > glob 14. A fresh resolve
+  # without the block takes 11.0.11 as well, so the old entry was also a lock. GHSA-49wm-jrhm-7jr8 (low, >= 11.0.3
+  # <= 11.0.11, patched 11.0.12) is still open: 11.0.12 clears minimumReleaseAge on 2026-12-09 18:08 UTC; raise the
+  # key and target to it then.
+  'minimatch@>=11.0.0 <11.0.11': '11.0.11'
   # Security: js-yaml quadratic CPU consumption via YAML merge-key chains (GHSA-52cp-r559-cp3m, high, patched >=4.3.0) - dev only, transitive via @compodoc/compodoc>cosmiconfig and @nestjs/cli>fork-ts-checker-webpack-plugin>cosmiconfig
   # Inert today. Remove once cosmiconfig requests >=4.3.0.
   # Target raised 4.3.1 -> 4.3.2 on 2026-09-14, key upper bound with it: GHSA-2883-xcg3-v3hh (high,
   # maxTotalMergeKeys does not bound CPU use, patched >=4.3.2) covers 4.3.1, so the old entry had
   # become the "target itself vulnerable" shape - it pinned both cosmiconfig paths to 4.3.1 while a
   # clean resolve gives 4.3.2.
-  'js-yaml@>=4.0.0 <4.3.2': '4.3.2'
+  # 2026-12-08 (11.46.14): raised 4.3.2 -> 4.3.3, key with it. GHSA-2xrw-5p2q-h55j (high, uncontrolled resource
+  # consumption, js-yaml >= 4.0.0 < 4.3.3 and < 3.15.3, patched 4.3.3; js-yaml's repository advisory of 2026-12-06, not
+  # yet in the global database) covered the old target, so the entry pinned both cosmiconfig paths to a vulnerable
+  # version while a fresh resolve without the block takes 4.3.3. No js-yaml 3.x is in the tree.
+  'js-yaml@>=4.0.0 <4.3.3': '4.3.3'
   # Security: js-yaml exponential parsing time in flow collections (GHSA-pm4m-ph32-ghv5, high, patched >=5.2.2) - transitive via @nestjs/swagger>js-yaml. Separate line from the 4.x entry above: same package, different major.
   # 2026-09-26: deliberately NOT raised, although 5.4.2 exists. @nestjs/swagger 11.4.7 exact-pins
   # 5.3.0 (patched), which lies outside this key, so the entry is inert and holds nothing back.

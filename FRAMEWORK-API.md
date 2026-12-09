@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-06 (v11.46.13)
+> Auto-generated from source code as of 2026-12-07 (v11.46.14)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -268,7 +268,7 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
   - `max?`: `number | undefined` (default: `10`) — Maximum number of requests within the time window
   - `maxEntries?`: `number | undefined` (default: `10000`) — Maximum number of distinct counters this limiter may hold — the bound on the keyspace a
   - `message?`: `string | undefined` — Custom message when rate limit is exceeded
-  - `skipEndpoints?`: `string[] | undefined` — Endpoints to skip rate limiting entirely
+  - `skipEndpoints?`: `string[] | undefined` — Endpoints to skip rate limiting entirely, matched as whole path segments.
   - `strictEndpoints?`: `string[] | undefined` — Endpoints to apply stricter rate limiting (e.g., sign-in, sign-up)
   - `windowSeconds?`: `number | undefined` — Time window in seconds
 
