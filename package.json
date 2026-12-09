@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "11.46.13",
+  "version": "11.46.14",
   "description": "Modern, fast, powerful Node.js web framework in TypeScript based on Nest with a GraphQL API and a connection to MongoDB (or other databases).",
   "keywords": [
     "node",
@@ -132,7 +132,7 @@
     "mongoose": "9.13.2",
     "multer": "2.5.0",
     "node-mailjet": "6.0.11",
-    "nodemailer": "10.6.3",
+    "nodemailer": "10.6.4",
     "object-path": "0.11.8",
     "passport": "0.7.0",
     "passport-jwt": "4.0.1",
@@ -211,7 +211,7 @@
     "@types/passport": "1.0.17",
     "@vitest/coverage-v8": "4.1.12",
     "better-auth": "1.7.16",
-    "bullmq": "6.7.12",
+    "bullmq": "6.7.13",
     "cross-env": "10.1.0",
     "ioredis": "6.1.1",
     "nodemon": "3.1.14",

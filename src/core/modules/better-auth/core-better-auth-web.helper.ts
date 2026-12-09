@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import { Request, Response } from 'express';
 
 import { resolveBetterAuthSessionCookieName } from './better-auth-cookie-prefix.helper';
+import { applyBetterAuthClientIp } from './core-better-auth-client-ip.helper';
 import { isSessionToken } from './core-better-auth-token.helper';
 
 /**
@@ -314,6 +315,8 @@ export async function toWebRequest(req: Request, options: ToWebRequestOptions): 
 
   // Build headers using shared helper
   const headers = convertExpressHeaders(req.headers as Record<string, string | string[] | undefined>);
+  // The client IP Better-Auth's rate limit keys on: request.ip where trustProxy is decided (11.46.14)
+  applyBetterAuthClientIp(headers, req);
 
   // Inject session token into Authorization header if provided
   // This helps Better Auth find the session via bearer token lookup

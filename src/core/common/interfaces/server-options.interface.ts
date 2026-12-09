@@ -879,8 +879,8 @@ export interface IBetterAuthRateLimit {
   message?: string;
 
   /**
-   * Endpoints to skip rate limiting entirely
-   * e.g., ['/iam/session'] for session checks
+   * Endpoints to skip rate limiting entirely, matched as whole path segments.
+   * default: ['/session', '/callback', '/features'] (`/features` since 11.46.14); a list set here replaces it
    */
   skipEndpoints?: string[];
 

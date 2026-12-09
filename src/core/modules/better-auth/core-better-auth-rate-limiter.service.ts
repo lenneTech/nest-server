@@ -49,7 +49,10 @@ const DEFAULT_CONFIG: Required<IBetterAuthRateLimit> = {
   max: 10,
   maxEntries: 10000,
   message: 'Too many requests, please try again later.',
-  skipEndpoints: ['/session', '/callback'],
+  // `/features` (11.46.14): anonymous, read-only, no database. A frontend that renders on the server asks it once per page,
+  // always from the rendering server's address, so with `max: 10` the eleventh render of the whole site within a
+  // minute was refused and the page shipped without its feature flags.
+  skipEndpoints: ['/session', '/callback', '/features'],
   // The routes Better-Auth actually serves, plus the spellings a project may route itself.
   // `/request-password-reset` is the entry point that MINTS a reset token and sends mail; it
   // matched nothing here before (the only `/` in it is followed by `request`, so

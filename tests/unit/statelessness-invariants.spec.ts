@@ -243,6 +243,16 @@ const INVENTORY: StateEntry[] = [
   },
   {
     because:
+      'Which proxy-chain findings this process has already logged for one application (11.46.14: reachable without a '
+      + 'proxy, an untrusted private hop). A log line, once per process and finding: every replica reports once for '
+      + 'itself, which is what a reader of that replica\'s log needs. Held in a WeakMap keyed by the Express '
+      + 'application, so it ends with the application and holds at most two entries. Nothing decides on it.',
+    classification: 'bounded',
+    file: 'modules/better-auth/core-better-auth-client-ip.helper.ts',
+    name: 'reported',
+  },
+  {
+    because:
       'The FALLBACK resend cooldown. With `redis` configured the slot is an atomic SET NX PX, so '
       + 'two replicas cannot both send; without it each replica counts on its own, exactly as before.',
     classification: 'shared',

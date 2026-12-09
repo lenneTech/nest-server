@@ -598,6 +598,24 @@ this protection must set `betterAuth.options.advanced.disableOriginCheck: false`
 removed. `tests/better-auth-signin-csrf.e2e-spec.ts` does; mutations `iam-signin-csrf-check-skipped` /
 `iam-signup-csrf-check-skipped`.
 
+## 11. Better-Auth's own rate limit keys on the client IP nest-server hands it (11.46.14)
+
+Better-Auth limits every request its handler serves (`onRequestRateLimit()` in its router; direct `api.*` calls are not
+counted), on by default with `NODE_ENV=production`, per client IP and path: 3 per 10 s on `/sign-in*`, `/sign-up*`,
+`/change-password*`, `/change-email*` and (two-factor plugin) `/two-factor/*`, 3 per 60 s on password-reset and
+verification mails, 100 per 10 s elsewhere. It reads the IP from `X-Forwarded-For` only when the header holds exactly one
+address; otherwise it uses ONE counter per path for everybody (`no-trusted-ip|<path>`).
+
+| Rule | Why |
+|---|---|
+| Every request built for `authInstance.handler()` goes through `applyBetterAuthClientIp(headers, req)` (`toWebRequest()` does it) | with `trustProxy` decided it writes `X-Forwarded-For: <request.ip>`, so Better-Auth counts the address the framework's limiters count and a client-written header picks nothing. The 2FA branch of `signIn()` built its request by hand without it: every 2FA sign-in shared one counter (mutation `two-factor-sign-in-without-client-ip`) |
+| Without `trustProxy` (and without `trust proxy` in `main.ts`), nothing is rewritten | `request.ip` is then the proxy's address behind a reverse proxy; rewriting would put every client into the proxy's counter, where an overwriting proxy (Traefik's default) works today. `CoreBetterAuthService.warnUndecidedClientIp()` names the gap at boot instead |
+| A decided value must match the deployment | `false` or a subnet list that misses the reverse proxy makes `request.ip` the proxy's address: every client shares its counter, where the proxy's one-address header counted them apart before 11.46.14. A project's `trustedProxies` apply only while nothing is decided; its `ipAddressHeaders` and `disableIpTracking` still decide. The migration guide asks projects with a value to check it. A value that does not fit is reported once per application (log context `TrustProxy`, `reportUnfittingProxyChain()`): a public request without `X-Forwarded-For` on a trusted hop (reachable without a proxy), a private `request.ip` with untrusted entries before it. Addresses are never logged |
+| Never derive Better-Auth's `trustedProxies` from `trustProxy` | a hop count is no CIDR list; one decision (`trustProxy`) feeds both limiters through `request.ip` |
+
+Pinned by `tests/unit/better-auth-client-ip.spec.ts`, which runs Better-Auth's own `getIPFromHeader()` on what nest-server
+produces (mutations `better-auth-forward-raw-client-ip`, `two-factor-sign-in-without-client-ip`).
+
 ## Summary
 
 | Principle | Requirement |
@@ -614,3 +632,4 @@ removed. `tests/better-auth-signin-csrf.e2e-spec.ts` does; mutations `iam-signin
 | `openAPI()` plugin | Registered internally for `setupSwagger()`, kept off the router (`SERVER_ONLY`) unless the project registered it — never by a path check (§9) |
 | Request path under the base path | `CoreBetterAuthPathGuardMiddleware` refuses a non-canonical path first; checks match whole segments of the canonical path (§9) |
 | Direct `api.*` calls | Hand Better-Auth the request (CSRF headers only) + `asResponse: false`, or its login-CSRF check is skipped (§10) |
+| Client IP | Requests for Better-Auth's handler carry `request.ip` once `trustProxy` is decided (`applyBetterAuthClientIp()`), so its own rate limit counts per client (§11) |
