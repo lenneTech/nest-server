@@ -42,7 +42,8 @@ describe('CoreBetterAuthService — warning on rejected JWTs', () => {
     const service = new CoreBetterAuthService(
       authInstance as any,
       connection as any,
-      { secret: 'a-test-secret-with-at-least-32-characters' } as any,
+      // The plugin on explicitly: unset, it is off while cookies are on (12.16.0)
+      { jwt: true, secret: 'a-test-secret-with-at-least-32-characters' } as any,
     );
     const logger = { debug: vi.fn(), error: vi.fn(), log: vi.fn(), warn: vi.fn() };
     (service as any).logger = logger;

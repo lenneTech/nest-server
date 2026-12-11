@@ -24,6 +24,18 @@ used to **exact-pin**, to a vulnerable version:
 | `@graphql-tools/utils` | [GHSA-7mx3-vvmw-hjmv](https://github.com/advisories/GHSA-7mx3-vvmw-hjmv) — high: prototype pollution in `mergeDeep`, which runs while the GraphQL schema is assembled. Covers `<=12.0.0`, patched `>=12.0.1` (added 2026-10-06); [GHSA-c4qx-w738-7hr3](https://github.com/advisories/GHSA-c4qx-w738-7hr3) — high: prototype pollution in `mergeIncrementalResult` via non-primitive path segments. Covers `>=10.10.1 <=12.0.1`, patched `>=12.0.2` (published 2026-10-22) | `@nestjs/graphql` declares utils as an **exact pin**: 13.4.5 — the newest 13.x — `12.0.0`, and 14.0.3, the version this framework declares since 12.0.0, `12.0.1`. 12.0.1 clears the first advisory and is covered by the second, so **this entry is load-bearing on 13.x and on 14.0.x**. 14.1.0, the version this framework declares since 12.1.0, pins `12.1.0`, which clears both: there the entry is inert. `@apollo/server` reaches utils too, through `@graphql-tools/schema` / `merge` — and in a lockfile that still holds schema 10.0.x (resolved before 2026-08-12), as **utils 11.x**: vulnerable too, with no 11.x fix, and outside the override key. Lift it with `pnpm update --depth Infinity @graphql-tools/schema @graphql-tools/merge`; the current releases request utils `^12.1.0`, which needs Node >=22.15 — the framework's own floor since 11.42.10 |
 | `multer` | [GHSA-wc9g-mqfw-jrwm](https://github.com/advisories/GHSA-wc9g-mqfw-jrwm), [GHSA-535w-7cp7-47q4](https://github.com/advisories/GHSA-535w-7cp7-47q4), [GHSA-qfvm-cv95-jqjf](https://github.com/advisories/GHSA-qfvm-cv95-jqjf) — high: DoS via crafted multipart input; [GHSA-qvfw-j98x-7q72](https://github.com/advisories/GHSA-qvfw-j98x-7q72) — low: file size limit bypass. Patched `>=2.3.0`; [GHSA-q7qp-rjg7-q26m](https://github.com/advisories/GHSA-q7qp-rjg7-q26m) — high: DoS via a pending asynchronous `fileFilter` after request teardown. Covers `>=2.0.0 <2.5.0`, patched `>=2.5.0` (published 2026-10-22) | `@nestjs/platform-express` declares multer as an **exact pin**: up to 11.2.5 `2.2.0`, 11.2.6 / 11.2.7 `2.4.0`, and so does 12.2.0, the version this framework declared in 12.0.x. 2.4.0 is covered by GHSA-q7qp-rjg7-q26m, so **this entry is load-bearing up to @nestjs/platform-express 12.2.0**. 12.3.2, the version this framework declares since 12.1.0, pins `2.5.0`: there the entry is inert. A direct `multer` dependency does not move the pin: you get both copies, and FileInterceptor uses the vulnerable one |
 
+**Status since 12.16.0** (verified 2026-12-11): **`graphql-tag` needs an entry**, next to the `ws` entry of 12.15.5.
+[GHSA-j5fj-rhc3-x72w](https://github.com/apollographql/graphql-tag/security/advisories/GHSA-j5fj-rhc3-x72w) (medium,
+published by the graphql-tag maintainers on 2026-12-10): `gql` builds its cache key by collapsing whitespace, commas
+and newlines, inside string literals and comments too, so the document parsed first stands in for a similar one that
+differs only there. Patched in `graphql-tag` 2.13.0, the only fixed 2.x release. `@nestjs/graphql` 14.2.2, the newest
+release and the version this framework declares, exact-pins `2.12.7`, so every project with the framework's GraphQL
+stack resolves the covered copy. `@nestjs/graphql` runs `gql` only on the schema's type definitions, which the
+developer writes, so no request reaches it through the framework; a project that calls `gql` itself on input it does
+not control is affected directly. Add the entry from "The fix" below and remove it once `@nestjs/graphql` pins
+`graphql-tag` >= 2.13.0. Until GitHub's global advisory database lists the advisory, `pnpm audit` reports nothing for
+the vulnerable version.
+
 **Status since 12.15.5** (verified 2026-12-11): **`ws` needs an entry again.** Two advisories published by the ws
 maintainers on 2026-12-09, both high and reachable before any authentication through the GraphQL WebSocket upgrade:
 [GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234) (memory exhaustion
@@ -99,7 +111,8 @@ entries. None of them is optional in practice.
 Add this to your project's `pnpm-workspace.yaml` (pnpm 11+; in pnpm 10 and earlier it lives under
 `pnpm.overrides` in `package.json`).
 
-**Since nest-server 12.15.5** this one entry is needed (see "Status since 12.15.5"):
+**Since nest-server 12.16.0** these two entries are needed (see "Status since 12.16.0" and "Status since 12.15.5");
+on 12.15.5 only the `ws` entry:
 
 ```yaml
 overrides:
@@ -108,6 +121,9 @@ overrides:
   # WebSocket server runs on that copy. Keep the target in LOCKSTEP with the ws version @lenne.tech/nest-server
   # declares (8.23.2 since 12.15.5). Remove once @nestjs/graphql pins ws >= 8.23.2.
   'ws@>=8.0.0 <8.23.2': '8.23.2'
+  # GHSA-j5fj-rhc3-x72w (medium): cache-key collisions in `gql`. Patched in 2.13.0, the only fixed 2.x release.
+  # @nestjs/graphql 14.2.2 exact-pins graphql-tag 2.12.7. Remove once @nestjs/graphql pins graphql-tag >= 2.13.0.
+  'graphql-tag@>=2.0.0 <2.13.0': '2.13.0'
 ```
 
 On nest-server 12.9.4 to 12.11.x the same entry with `8.23.0` was needed for GHSA-37g9-w4hg-h9qr (see "Status 12.9.4

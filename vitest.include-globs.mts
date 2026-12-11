@@ -60,6 +60,8 @@ export const POSTGRES_E2E_ENGINE = 'typeorm';
 export const POSTGRES_E2E_EXCLUDED: Readonly<Record<string, string>> = {
   'tests/core-module-parity.e2e-spec.ts':
     'OWN-DATABASES: assembles the core modules on MongoDB, PostgreSQL, MySQL and MariaDB itself',
+  'tests/database-outage-mariadb.e2e-spec.ts':
+    'OWN-DATABASES: creates its MariaDB database itself; database-outage.e2e-spec.ts covers PostgreSQL here',
   'tests/file-storage-http-parity.e2e-spec.ts':
     'OWN-DATABASES: the file parity matrix routes the metadata to MongoDB and to PostgreSQL itself',
   'tests/file-storage-parity.e2e-spec.ts':

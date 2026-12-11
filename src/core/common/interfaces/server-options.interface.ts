@@ -701,14 +701,15 @@ export interface IBetterAuthEmailVerificationConfig {
 /**
  * JWT plugin configuration for Better-Auth
  *
- * **Enabled by Default:** JWT is enabled by default when BetterAuth is active.
- * This provides stateless authentication for API clients.
- * Set `jwt: false` or `jwt: { enabled: false }` to disable.
+ * **Default (12.16.0):** with `betterAuth.jwt` unset the plugin is on only while cookies are off (`cookies: false`).
+ * With cookies (the default) the browser authenticates with the httpOnly session cookie, and `GET /iam/token` would let
+ * any script in the page turn it into a portable bearer token. Set `jwt: true` (or an object) for clients that send
+ * JWTs next to the cookie (a native app, a frontend on another site); `jwt: false` / `{ enabled: false }` switches it off.
  */
 export interface IBetterAuthJwtConfig {
   /**
-   * Whether JWT plugin is enabled.
-   * @default true (enabled by default when BetterAuth is active)
+   * Whether JWT plugin is enabled. An object without `enabled: false` switches the plugin on.
+   * @default true when the object is given (an unset betterAuth.jwt is on only while cookies are off)
    */
   enabled?: boolean;
 
@@ -2712,7 +2713,7 @@ export interface IServerOptions {
    * See: https://better-auth.com
    *
    * **Zero-Config Philosophy:** BetterAuth is enabled by default.
-   * JWT, 2FA, and Passkey are also enabled by default when BetterAuth is active.
+   * 2FA and Passkey are also enabled by default when BetterAuth is active; JWT only while cookies are off (12.16.0).
    *
    * **Passkey Auto-Activation:**
    * Passkey is automatically enabled when `baseUrl` (or `appUrl`) is configured.
@@ -3775,6 +3776,20 @@ export interface IServerOptions {
      * @since 11.42.16
      */
     mongooseCastErrorFilter?: boolean;
+
+    /**
+     * Answer a request that failed because the database was briefly unreachable (a restarting server, a MongoDB primary
+     * stepping down, a reset connection) with 503 and `ErrorCode.DATABASE_UNAVAILABLE` instead of 500, so clients and
+     * monitoring tell a passing outage from a defect. `Retry-After` is set only where repeating is safe: GET, HEAD and
+     * OPTIONS, and an operation that provably never reached the database. A write whose connection broke while it ran
+     * gets no `Retry-After`, because it may have happened. GraphQL answers with `SERVICE_UNAVAILABLE`. Registered by
+     * `CoreModule` as `APP_FILTER`; it claims only such errors, so every other error reaches the filters it reached
+     * before. `false` restores the 500.
+     *
+     * @default true
+     * @since 12.16.0
+     */
+    databaseUnavailableFilter?: boolean;
 
     /**
      * Mongoose password hashing plugin - automatically hashes passwords on save/update
@@ -5351,20 +5366,27 @@ interface IBetterAuthBase {
   /**
    * JWT plugin configuration for API clients.
    *
-   * **Enabled by Default:** JWT is enabled by default when BetterAuth is active.
-   * This provides stateless authentication for API clients.
+   * **Default (12.16.0): on only while cookies are off.** With cookies (the default) the browser authenticates with the
+   * httpOnly session cookie and needs no JWT; the plugin would let any script in the page mint a portable bearer token
+   * through `GET /iam/token`. With `cookies: false` the lt web clients authenticate with the JWT, so it is on. Before
+   * 12.16.0 an unset value was always on.
    *
    * Accepts:
-   * - `undefined`: Enabled with defaults (zero-config)
-   * - `true` or `{}`: Enable with defaults (same as undefined)
-   * - `{ expiresIn: '1h' }`: Enable with custom settings
-   * - `false` or `{ enabled: false }`: Explicitly disable
+   * - `undefined`: on while `cookies` is off, off while cookies are on
+   * - `true` or `{}`: on with defaults
+   * - `{ expiresIn: '1h' }`: on with custom settings
+   * - `false` or `{ enabled: false }`: off
    *
-   * @default undefined (enabled by default)
+   * Set `true` when clients send Better-Auth JWTs while cookies are on (a native app, a frontend on another site that
+   * falls back to the JWT when the browser blocks the cookie). `cookies: false` with `jwt: false` leaves the lt web
+   * clients without a way to sign in; the boot warns about it.
+   *
+   * @default undefined (on while cookies are off)
    *
    * @example
    * ```typescript
-   * // JWT enabled by default - no config needed
+   * // Cookies on (default): no JWT unless asked for
+   * betterAuth: { jwt: true },               // native app or cross-site client next to the web app
    *
    * // Customize JWT expiry
    * betterAuth: { jwt: { expiresIn: '1h' } },

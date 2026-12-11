@@ -89,7 +89,7 @@ proves the build loads and runs with them unresolvable. Rules: `.claude/rules/pe
 
 All NestJS 12 packages are ESM-only, and so is this one since 12.0.0: `package.json` declares `"type": "module"`,
 `dist/` is one ESM build. A CommonJS project loads it through Node's `require(esm)` (Node 20.19+ / 22.12+;
-`engines.node` is `>= 22.15`) exactly as it loads every `@nestjs/*` package — verified against the unchanged
+`engines.node` is `^22.24.0 || ^24.24.0 || >=26.15.0` since 12.16.0, the security minimum of each line) exactly as it loads every `@nestjs/*` package — verified against the unchanged
 nest-server-starter (type check, all tests, build, `migrate:list`, production start). `tsconfig.json` uses `module` /
 `moduleResolution: nodenext`, so `tsc` resolves exactly like Node, `exports` maps included, plus `isolatedModules`
 (NestJS 12's default; SWC compiles one file at a time anyway).
@@ -148,7 +148,7 @@ CommonJS-scoped files back to the CommonJS loader without a source). It register
 25.x — Node 26 deprecates `module.register()` at runtime (DEP0205), the older lines refuse a CommonJS `load` result
 without a source in synchronous hooks, and a source compiled for them crashes Node 22 and runs without `require.cache`
 on 24.0–24.11 (12.8.3, DEV-4134; mutation `ts-loader-uses-module-register`; the hand-back itself is pinned by the
-`legacy.cts` case, which build.yml's loader job runs on 22.15.0). The loader also routes a `.ts` / `.cts` file that reaches the `.js`
+`legacy.cts` case, which build.yml's loader job runs on engines.node's Node 22 floor, 22.24.0 since 12.16.0). The loader also routes a `.ts` / `.cts` file that reaches the `.js`
 extension handler to SWC: Node 24.22+ and 26 choose the handler by the format a load hook named (`commonjs` → `.js`),
 which happens for a CommonJS entry as soon as a second, asynchronous loader runs next to this one (an instrumentation
 preload through `--import`) — mutation `ts-loader-typescript-reaches-js-handler`.

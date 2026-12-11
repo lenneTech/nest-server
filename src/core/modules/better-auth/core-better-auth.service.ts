@@ -31,6 +31,7 @@ import { isQueryableString } from '../../common/helpers/input.helper.js';
 import { maskEmail, maskToken } from '../../common/helpers/logging.helper.js';
 import { type IBetterAuth, ICookiesConfig } from '../../common/interfaces/server-options.interface.js';
 import { ConfigService } from '../../common/services/config.service.js';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 import { ErrorCode } from '../error-code/error-codes.js';
 import { resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper.js';
 import type { BetterAuthInstance } from './better-auth.config.js';
@@ -44,6 +45,8 @@ import {
 } from './core-better-auth-openapi.helper.js';
 import type { IBetterAuthOpenApiDocument, IBetterAuthRuntime } from './core-better-auth-openapi.helper.js';
 import { cachedJwtSession, cachedJwtSessionRecord, rememberJwtSession } from './core-better-auth-jwt-session.cache.js';
+import { isBetterAuthJwtEnabled } from './core-better-auth-jwt-default.helper.js';
+import { takeBetterAuthDatabaseOutage } from './core-better-auth-outage.helper.js';
 import {
   isEmailAndPasswordSignInEnabled,
   isPasskeyConfigured,
@@ -772,20 +775,18 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
   }
 
   /**
-   * Checks if JWT plugin is enabled.
-   * JWT is enabled by default when BetterAuth is enabled.
-   * Only returns false if explicitly disabled:
-   * - `jwt: false` → disabled
-   * - `jwt: { enabled: false }` → disabled
-   * - `undefined`, `true`, `{}`, or `{ expiresIn: '...' }` → enabled
+   * Checks if the JWT plugin is enabled (`isBetterAuthJwtEnabled()`):
+   * - `jwt: false` / `{ enabled: false }` → disabled
+   * - `true`, `{}`, `{ expiresIn: '...' }` → enabled
+   * - unset → enabled only while cookies are off (12.16.0; before, always enabled)
    */
   isJwtEnabled(): boolean {
     if (!this.isEnabled()) return false;
-    // JWT is enabled by default unless explicitly disabled
-    const jwtConfig = this.config.jwt;
-    if (jwtConfig === false) return false;
-    if (typeof jwtConfig === 'object' && jwtConfig?.enabled === false) return false;
-    return true;
+    // The rule the plugin registration follows (12.16.0): explicit wins, unset is on only while cookies are off
+    return isBetterAuthJwtEnabled(
+      this.config.jwt,
+      ConfigService.configFastButReadOnly?.cookies as boolean | ICookiesConfig | undefined,
+    );
   }
 
   /**
@@ -1003,6 +1004,14 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
     response: globalThis.Response,
     options?: { requestSessionToken?: null | string },
   ): Promise<void> {
+    // A failure of Better-Auth's own route because the database is unreachable answers 503, like every other route
+    // (12.16.0): thrown, the outage reaches DatabaseUnavailableFilter
+    if (response.status >= 500) {
+      const outage = takeBetterAuthDatabaseOutage();
+      if (outage) {
+        throw outage;
+      }
+    }
     await sendWebResponse(res, await this.presentSessionTokens(response, options));
   }
 
@@ -1473,6 +1482,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
         },
       };
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`getSessionByToken error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return { session: null, user: null };
     }
@@ -1583,6 +1593,8 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
       }
       return found;
     } catch (error) {
+      // As on MongoDB (12.16.0): an unreachable database is no answer about the session — 503, never "no session"
+      rethrowDatabaseOutage(error);
       this.logger.debug(`${caller} error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return { session: null, user: null };
     }
@@ -1696,6 +1708,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
       // A signature and an expiry are not enough (12.11.0): the session the JWT was issued from must still live
       return payload && (await this.isJwtSessionLive(payload)) ? payload : null;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`JWT verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }
@@ -1755,6 +1768,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
       }
       return result;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`getJwtSession error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return none;
     }
@@ -1813,6 +1827,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
           undefined;
       }
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.warn(
         `JWT refused: its session could not be looked up (${error instanceof Error ? error.message : 'Unknown error'})`,
       );
@@ -1935,6 +1950,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
         this.reportRejectedJwt('invalid signature', token, context, kid);
         return null;
       }
+      rethrowDatabaseOutage(error);
       this.logger.debug(`JWKS verification error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }

@@ -534,7 +534,7 @@ Three methods to override configuration:
 
 ## Development
 
-**Requirements:** Node.js >= 22.15, pnpm 11, MongoDB and Docker for the e2e suite (the Redis, S3, PostgreSQL, MySQL and MariaDB test containers start automatically)
+**Requirements:** Node.js 22.24+, 24.24+ or 26.15+, pnpm 11, MongoDB and Docker for the e2e suite (the Redis, S3, PostgreSQL, MySQL and MariaDB test containers start automatically)
 
 ```bash
 # Install dependencies

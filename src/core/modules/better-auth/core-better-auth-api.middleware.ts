@@ -3,6 +3,7 @@ import { Response as ExpressResponse, NextFunction, Request } from 'express';
 
 import { isProduction } from '../../common/helpers/logging.helper.js';
 import { ConfigService } from '../../common/services/config.service.js';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 import { CoreBetterAuthChallengeService } from './core-better-auth-challenge.service.js';
 import { BetterAuthCookieHelper, createCookieHelper } from './core-better-auth-cookie.helper.js';
 import { wrapBetterAuthErrorResponse } from './core-better-auth-error-codes.helper.js';
@@ -591,6 +592,8 @@ export class CoreBetterAuthApiMiddleware implements NestMiddleware {
       // not hand out what the framework's own sign-in would not
       await this.betterAuthService.sendBetterAuthResponse(res, response, { requestSessionToken: sessionToken });
     } catch (error) {
+      // A database outage answers 503 through DatabaseUnavailableFilter (12.16.0)
+      rethrowDatabaseOutage(error);
       // A refused request (the password length policy) is an answer, not a handler failure. Nest's middleware
       // proxy hands a thrown exception to the exception filters, so it is rendered like the same refusal from a
       // controller: 400 with its message, and no ERROR line. Answering it here as a 500 told the client nothing.

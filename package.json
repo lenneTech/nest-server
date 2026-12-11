@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "12.15.5",
+  "version": "12.16.0",
   "type": "module",
   "description": "Server framework in TypeScript on top of NestJS: GraphQL and REST APIs on MongoDB, PostgreSQL, MySQL or MariaDB, with authentication, field-level permissions, multi-tenancy, offline sync and an AI assistant.",
   "keywords": [
@@ -97,7 +97,7 @@
     "url": "https://github.com/lenneTech/nest-server/issues"
   },
   "engines": {
-    "node": ">= 22.15",
+    "node": "^22.24.0 || ^24.24.0 || >=26.15.0",
     "pnpm": "^11.0.0"
   },
   "packageManager": "pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96",
@@ -270,7 +270,7 @@
     "@types/http-errors": "2.0.5",
     "@types/lodash": "4.17.28",
     "@types/multer": "2.3.0",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/object-path": "0.11.4",
     "@types/passport": "1.0.17",
     "@types/pg": "8.23.1",

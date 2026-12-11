@@ -25,6 +25,7 @@ import { legacyCredentialAccountIssuer } from './core-better-auth-account-issuer
 import { getBetterAuthSqlStore } from './core-better-auth-sql.registry.js';
 import type { BetterAuthSqlStore } from './core-better-auth-sql.store.js';
 import { isValidObjectId, newObjectId } from '../../common/persistence/mongo/mongoose-compat.js';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 
 /**
  * Interface for Better-Auth session user
@@ -355,6 +356,7 @@ export class CoreBetterAuthUserMapper implements OnApplicationBootstrap, OnModul
         verified: sessionUser.emailVerified, // Use Better-Auth emailVerified status
       });
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.error(`Error mapping Better-Auth user: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }
@@ -775,6 +777,7 @@ export class CoreBetterAuthUserMapper implements OnApplicationBootstrap, OnModul
       this.logger.log(`Migrated legacy user ${maskEmail(userEmail)} to IAM`);
       return true;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.error(`Error migrating account to IAM: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return false;
     }
@@ -1552,6 +1555,7 @@ export class CoreBetterAuthUserMapper implements OnApplicationBootstrap, OnModul
       this.logger.log(`Migrated legacy user ${maskEmail(userEmail)} to IAM`);
       return true;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.error(`Error migrating account to IAM: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return false;
     }

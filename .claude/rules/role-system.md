@@ -548,6 +548,11 @@ error instead of the sign-in (DEV-4393). Pinned against both role guards, REST a
 `tests/session-expired-status.e2e-spec.ts` (`RolesGuard`) and `tests/session-expired-status-iam.e2e-spec.ts`
 (`BetterAuthRolesGuard`); the cases live in `tests/helpers/session-expiry-cases.ts`.
 
+A request whose session could not be LOOKED UP because the database was unreachable is neither: it answers **503**
+(`ErrorCode.DATABASE_UNAVAILABLE`, 12.16.0). Until then the failed lookup read as "no session", and the outage signed
+every user out. A guard or service that catches a lookup error calls `rethrowDatabaseOutage(error)` before deciding
+(`.claude/rules/better-auth.md` §14).
+
 Exception: `ErrorCode.EMAIL_VERIFICATION_REQUIRED` is a legitimate **401** (thrown at sign-in, where
 no session exists yet). Frontends must branch on the ErrorCode, not on the status alone, so this one
 does not trigger the logout flow.

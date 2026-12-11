@@ -50,7 +50,7 @@ const config: { [env: string]: IServerOptions } = {
     betterAuth: {
       // Email verification disabled for test environment (no real mailbox available)
       emailVerification: false,
-      // JWT enabled by default (zero-config)
+      // JWT switched on explicitly (since 12.16.0 an unset jwt is on only while cookies are off)
       jwt: { enabled: true, expiresIn: '15m' },
       // Passkey auto-activated when URLs can be resolved (env: 'local' → localhost defaults)
       passkey: {
@@ -360,7 +360,7 @@ const config: { [env: string]: IServerOptions } = {
     betterAuth: {
       // Email verification disabled for test environment (no real mailbox available)
       emailVerification: false,
-      // JWT enabled by default (zero-config)
+      // JWT switched on explicitly (since 12.16.0 an unset jwt is on only while cookies are off)
       jwt: { enabled: true, expiresIn: '15m' },
       // Passkey auto-activated when URLs can be resolved (env: 'local' → localhost defaults)
       passkey: {

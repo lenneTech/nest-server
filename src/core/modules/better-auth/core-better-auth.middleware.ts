@@ -3,10 +3,13 @@ import { NextFunction, Request, Response } from 'express';
 
 import { hasApiTokenCredential } from '../api-token/core-api-token.helpers.js';
 import { resolveJwtCookieName } from './better-auth-cookie-prefix.helper.js';
+import { reportJwtWhileOff } from './core-better-auth-jwt-default.helper.js';
+import { isIamSignOutRequest } from './core-better-auth-outage.helper.js';
 import { isLegacyJwt } from './core-better-auth-token.helper.js';
 import { BetterAuthSessionUser, CoreBetterAuthUserMapper, MappedUser } from './core-better-auth-user.mapper.js';
 import { convertExpressHeaders, extractSessionToken } from './core-better-auth-web.helper.js';
 import { CoreBetterAuthService } from './core-better-auth.service.js';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 
 /**
  * Extended Express Request with Better-Auth session data
@@ -80,6 +83,9 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
         if (!isLegacy) {
           // Check if token looks like a JWT (has 3 parts)
           if (tokenParts === 3) {
+            if (!this.betterAuthService.isJwtEnabled()) {
+              reportJwtWhileOff(token, (message) => this.logger.warn(message));
+            }
             // Try BetterAuth JWT verification
             if (this.betterAuthService.isJwtEnabled()) {
               const jwtPayload = await this.betterAuthService.verifyJwtFromRequest(req);
@@ -104,7 +110,8 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
                   if (sessionResult?.session && sessionResult?.user) {
                     req.betterAuthSession = { session: sessionResult.session, user: sessionResult.user };
                   }
-                } catch {
+                } catch (error) {
+                  this.rethrowOutage(error, req);
                   // Session resolution is optional - JWT auth still works for NestJS routes
                 }
 
@@ -136,6 +143,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
           }
         }
       } catch (error) {
+        this.rethrowOutage(error, req);
         this.logger.debug(
           `Authorization header validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         );
@@ -179,7 +187,8 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
               if (sessionResult?.session && sessionResult?.user) {
                 req.betterAuthSession = { session: sessionResult.session, user: sessionResult.user };
               }
-            } catch {
+            } catch (error) {
+              this.rethrowOutage(error, req);
               // Session resolution is optional
             }
 
@@ -191,6 +200,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
           }
         }
       } catch (error) {
+        this.rethrowOutage(error, req);
         this.logger.debug(`JWT cookie validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     }
@@ -226,6 +236,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
           }
         }
       } catch (error) {
+        this.rethrowOutage(error, req);
         this.logger.debug(
           `Session cookie validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         );
@@ -233,6 +244,17 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
     }
 
     next();
+  }
+
+  /**
+   * Rethrows a database outage (12.16.0: 503, never "no session") — except on the sign-out (`isIamSignOutRequest()`):
+   * only the server can clear the httpOnly session cookie, so the sign-out goes on anonymous and
+   * `CoreBetterAuthController.signOut()` clears the cookies and answers success.
+   */
+  protected rethrowOutage(error: unknown, req: Request): void {
+    if (!isIamSignOutRequest(req, this.betterAuthService.getBasePath())) {
+      rethrowDatabaseOutage(error);
+    }
   }
 
   /**
@@ -281,6 +303,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
 
       return null;
     } catch (error) {
+      this.rethrowOutage(error, req);
       this.logger.debug(`getSession error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }

@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common';
 
+import { markDatabaseError } from '../../helpers/database-outage.helper.js';
+
 import type { SqlQueryResult, SqlStatement, SqlTenantScope } from './sql-executor.interface.js';
 
 /**
@@ -61,6 +63,37 @@ export function isGuardedPool(pool: unknown): boolean {
   return typeof pool === 'object' && pool !== null && guardedPools.has(pool);
 }
 
+const QUERY_ERRORS_MARKED = Symbol('queryErrorsMarked');
+
+/**
+ * Marks every error a checked-out connection's queries fail with as a database error (12.16.0), so a socket error the
+ * connection dies of (`ECONNRESET`) is told apart from the same code out of a project's own HTTP call
+ * (`classifyDatabaseOutage()`). Covers the callback form (TypeORM) and the promise form; a submittable (cursor, stream)
+ * is returned as it is.
+ */
+function markQueryErrors(client: PgClientLike): void {
+  const target = client as unknown as Record<PropertyKey, any>;
+  if (typeof target.query !== 'function' || target[QUERY_ERRORS_MARKED]) {
+    return;
+  }
+  const query = target.query.bind(client) as (...args: any[]) => any;
+  target.query = (...args: any[]) => {
+    const last = args[args.length - 1];
+    if (typeof last === 'function') {
+      args[args.length - 1] = (error: unknown, ...rest: unknown[]) =>
+        last(error ? markDatabaseError(error) : error, ...rest);
+      return query(...args);
+    }
+    const result = query(...args);
+    return result && typeof result.then === 'function' && typeof result.catch === 'function'
+      ? result.catch((error: unknown) => {
+          throw markDatabaseError(error);
+        })
+      : result;
+  };
+  target[QUERY_ERRORS_MARKED] = true;
+}
+
 /**
  * Make a node-postgres pool destroy every connection that is handed back inside a transaction, with a query still
  * in flight, or after it died, instead of re-using it — and keep a dying connection from ending the process.
@@ -94,6 +127,7 @@ export function guardPool<P>(pool: P): P {
       ? new Error('released inside a transaction or with a query in flight')
       : undefined;
   const wrap = (client: PgClientLike) => {
+    markQueryErrors(client);
     const release = client.release.bind(client);
     let died: Error | undefined;
     const onError: ErrorListener = (error) => {
@@ -109,12 +143,17 @@ export function guardPool<P>(pool: P): P {
   (target as any).connect = (callback?: (...args: any[]) => void) =>
     typeof callback === 'function'
       ? connect((error: Error | undefined, client: PgClientLike, release: any) =>
-          callback(error, client, error ? release : wrap(client)),
+          callback(error ? markDatabaseError(error) : error, client, error ? release : wrap(client)),
         )
-      : connect().then((client: PgClientLike) => {
-          wrap(client);
-          return client;
-        });
+      : connect().then(
+          (client: PgClientLike) => {
+            wrap(client);
+            return client;
+          },
+          (error: unknown) => {
+            throw markDatabaseError(error);
+          },
+        );
   if (!target.listenerCount?.('error')) {
     target.on?.('error', (error) =>
       poolLogger.warn(`An idle database connection failed and was removed from the pool: ${error.message}`),

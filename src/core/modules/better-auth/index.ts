@@ -33,6 +33,8 @@ export * from './core-better-auth-client-ip.helper.js';
 export * from './core-better-auth-cookie.helper.js';
 export * from './core-better-auth-email-verification.service.js';
 export * from './core-better-auth-error-codes.helper.js';
+// Named, not `export *`: resetJwtWhileOffReport() is for tests only
+export { isBetterAuthJwtEnabled } from './core-better-auth-jwt-default.helper.js';
 export * from './core-better-auth-jwt-rejection.helper.js';
 export * from './core-better-auth-migration-status.model.js';
 export * from './core-better-auth-models.js';

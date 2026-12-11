@@ -59,6 +59,16 @@ interface StateEntry {
 const INVENTORY: StateEntry[] = [
   {
     because:
+      'When this process last logged a database outage per cause (12.16.0), so an outage that fails every request '
+      + 'writes one line per cause and ten seconds instead of one per request. One entry per cause name or code, a '
+      + 'set the classification fixes; every replica logs for itself, which is what a reader of its log needs. Nothing '
+      + 'decides on it: the 503 is answered either way.',
+    classification: 'bounded',
+    file: 'common/filters/database-unavailable.filter.ts',
+    name: 'reported',
+  },
+  {
+    because:
       'The timer of a framework job that runs once per interval across the fleet (audit-log retention, mail-outbox '
       + 'retention). Every replica runs one; each run takes a lease (Redis, else the SQL lease table, else cron-locks) '
       + 'for the interval, so the fleet runs the job once per interval. Without any lease store every replica runs it, '

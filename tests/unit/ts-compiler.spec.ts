@@ -119,8 +119,9 @@ describe('TypeScript loader (ts-compiler.js)', () => {
    * The `legacy.cts` case pins that a CommonJS-scoped TypeScript file imported from ESM goes back to the CommonJS
    * loader without a source (DEV-4134). Compiled inside the load hook instead, it crashes Node 22.15 and runs without
    * `require.cache` on 24.13 and earlier; from about 24.19 Node routes it through the CommonJS loader either way, so
-   * on the CI runner's 24.x nothing tells the two apart. The loader job in build.yml runs this case on 22.15.0, where
-   * it does — no registered mutation, because the evidence gate runs on 24.x.
+   * on the CI runner's 24.x nothing tells the two apart. The loader job in build.yml runs this case on engines.node's
+   * Node 22 floor (22.24.0 since 12.16.0; measured to tell the two apart on 22.15.0), where it does — no registered
+   * mutation, because the evidence gate runs on 24.x.
    */
   it('runs an ESM project from source: decorators, .js specifiers, JSON imports, CommonJS and top-level-await ESM packages', () => {
     const dir = tempDir();

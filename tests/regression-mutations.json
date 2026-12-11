@@ -9412,6 +9412,39 @@
       "driverSpecific": false
     },
     {
+      "id": "database-outage-socket-unscoped",
+      "defect": "12.16.0 — a plain socket error (ECONNREFUSED, ECONNRESET) counts as a database outage only when it came out of a database connection; counted everywhere, an unreachable third-party API a project calls would answer 503 as a database outage.",
+      "file": "src/core/common/helpers/database-outage.helper.ts",
+      "find": "      const databaseSocket = fromDatabase || current.fatal === true || typeof current.severity === 'string';\n",
+      "replace": "      const databaseSocket = true;\n",
+      "specs": [
+        "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "database-unavailable-retry-after-on-write",
+      "defect": "12.16.0 — Retry-After invites a client to repeat the request; for a write whose connection broke while it ran the write may have happened, and repeating it could create a second record or send a second mail.",
+      "file": "src/core/common/filters/database-unavailable.filter.ts",
+      "find": "    return outage.sent === 'no' || SAFE_METHODS.has(String(request?.method ?? '').toUpperCase());\n",
+      "replace": "    return true;\n",
+      "specs": [
+        "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "pg-query-errors-unmarked",
+      "defect": "12.16.0 — node-postgres gives a reset connection a bare socket error (ECONNRESET); unmarked, it cannot be told from the same code out of a project’s own HTTP call, so a PostgreSQL outage while a query ran answered 500.",
+      "file": "src/core/common/persistence/sql/sql-session.ts",
+      "find": "    markQueryErrors(client);\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "better-auth-signing-secret-trims-options-secrets",
       "defect": "12.15.5 — a betterAuth.options.secrets value with surrounding whitespace (a secret file read with its trailing newline) reaches Better-Auth verbatim; nest-server trimmed it, so both signed with different secrets and Better-Auth's own routes refused every cookie nest-server set.",
       "file": "src/core/modules/better-auth/core-better-auth-signing-secret.helper.ts",
@@ -9419,6 +9452,120 @@
       "replace": "    return typeof value === 'string' && value.trim() ? value.trim() : undefined;\n",
       "specs": [
         "tests/unit/better-auth-signing-secret.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "database-unavailable-filter-not-registered",
+      "defect": "12.16.0 — without DatabaseUnavailableFilter every request that failed because the database was unreachable answered 500, and a frontend could not tell a passing outage from a defect.",
+      "file": "src/core.module.ts",
+      "find": "    if (config.security?.databaseUnavailableFilter !== false) {\n",
+      "replace": "    if (config.security?.databaseUnavailableFilter === true) {\n",
+      "specs": [
+        "tests/database-outage.e2e-spec.ts",
+        "tests/database-outage-mariadb.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "auth-middleware-swallows-outage",
+      "defect": "12.16.0 — CoreBetterAuthMiddleware read a session lookup that failed because the database was unreachable as \"no session\": the request went on anonymous, a signed-in user got 401, and a frontend signed them out.",
+      "file": "src/core/modules/better-auth/core-better-auth.middleware.ts",
+      "find": "        this.rethrowOutage(error, req);\n        this.logger.debug(\n          `Session cookie validation failed:",
+      "replace": "        this.logger.debug(\n          `Session cookie validation failed:",
+      "specs": [
+        "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "legacy-guard-outage-as-invalid-token",
+      "defect": "12.16.0 — RolesGuard answered a legacy JWT whose user lookup failed because the database was unreachable with \"Invalid token\" (401), so a frontend signed the user out.",
+      "file": "src/core/modules/auth/guards/roles.guard.ts",
+      "find": "          rethrowDatabaseOutage(err);\n          throw new InvalidTokenException();\n",
+      "replace": "          throw new InvalidTokenException();\n",
+      "specs": [
+        "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "better-auth-route-outage-as-500",
+      "defect": "12.16.0 — a route Better-Auth serves itself (/request-password-reset, /verify-email, a social callback) caught the database error in its own handler and answered 500; only its logger saw the error.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "    if (response.status >= 500) {\n      const outage = takeBetterAuthDatabaseOutage();",
+      "replace": "    if (response.status >= 600) {\n      const outage = takeBetterAuthDatabaseOutage();",
+      "specs": [
+        "tests/database-outage.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-default-on-with-cookies",
+      "defect": "12.16.0 — with cookies on, an unset betterAuth.jwt registered the JWT plugin, so a script running in the page could turn the httpOnly session cookie into a portable bearer token through GET /iam/token.",
+      "file": "src/core/modules/better-auth/core-better-auth-jwt-default.helper.ts",
+      "find": "  return !isCookiesEnabled(cookies);\n",
+      "replace": "  return true;\n",
+      "specs": [
+        "tests/unit/better-auth-features-jwt.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-while-off-not-reported",
+      "defect": "12.16.0 — a client that relied on the old JWT default (a native app, a frontend on another site) was served as anonymous without a word in the log once the plugin became off by default while cookies are on.",
+      "file": "src/core/modules/better-auth/core-better-auth.middleware.ts",
+      "find": "              reportJwtWhileOff(token, (message) => this.logger.warn(message));\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-jwt-default.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sign-out-outage-keeps-cookie-middleware",
+      "defect": "12.16.0 review — CoreBetterAuthMiddleware rethrew a database outage on POST /iam/sign-out too: the 503 left the httpOnly session cookie in the browser, and the next person at a shared device was signed in as its owner once the database was back.",
+      "file": "src/core/modules/better-auth/core-better-auth.middleware.ts",
+      "find": "    if (!isIamSignOutRequest(req, this.betterAuthService.getBasePath())) {\n      rethrowDatabaseOutage(error);\n    }\n",
+      "replace": "    rethrowDatabaseOutage(error);\n",
+      "specs": [
+        "tests/database-outage.e2e-spec.ts",
+        "tests/database-outage-mariadb.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sign-out-outage-keeps-cookie-guard",
+      "defect": "12.16.0 review — RolesGuard.tryIdentifyOptionalUser() rethrew a database outage on the public POST /iam/sign-out (legacy and IAM authentication): the sign-out answered 503 and the httpOnly session cookie stayed in the browser.",
+      "file": "src/core/modules/auth/guards/roles.guard.ts",
+      "find": "      if (\n        !(\n          this.betterAuthService?.isEnabled() &&\n          isIamSignOutRequest(this.getRequest(context), this.betterAuthService.getBasePath())\n        )\n      ) {\n        rethrowDatabaseOutage(error);\n      }\n",
+      "replace": "      rethrowDatabaseOutage(error);\n",
+      "specs": [
+        "tests/database-outage.e2e-spec.ts",
+        "tests/database-outage-mariadb.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sql-session-lookup-swallows-outage",
+      "defect": "12.16.0 review — on PostgreSQL, MySQL and MariaDB CoreBetterAuthService.liveSession() read a database outage as \"no session\": a client sending its session token as bearer got 401 and its frontend signed the user out.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "      rethrowDatabaseOutage(error);\n      this.logger.debug(`${caller} error:",
+      "replace": "      this.logger.debug(`${caller} error:",
+      "specs": [
+        "tests/database-outage.e2e-spec.ts",
+        "tests/database-outage-mariadb.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "database-unavailable-log-unmasked-path",
+      "defect": "12.16.0 review — DatabaseUnavailableFilter logged the request path unmasked at ERROR level: a password reset link opened during an outage wrote its token, still valid for an hour, into the log and the Hub log buffer.",
+      "file": "src/core/common/filters/database-unavailable.filter.ts",
+      "find": "    this.report(outage, exception, request ? this.requestTarget(request) : '- -');\n",
+      "replace": "    this.report(outage, exception, `${request?.method} ${String(request?.originalUrl ?? '').split('?')[0]}`);\n",
+      "specs": [
+        "tests/unit/database-unavailable.spec.ts"
       ],
       "driverSpecific": false
     }

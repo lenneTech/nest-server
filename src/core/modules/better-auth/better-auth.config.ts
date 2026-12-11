@@ -7,13 +7,20 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { inspect } from 'util';
 
-import { isLocalEnv, resolveServerUrls, strippedApiHostname } from '../../common/helpers/cookies.helper.js';
+import {
+  isCookiesEnabled,
+  isLocalEnv,
+  resolveServerUrls,
+  strippedApiHostname,
+} from '../../common/helpers/cookies.helper.js';
 import { revalidateWsConnectionsOf } from '../../common/helpers/graphql-ws-connection.helper.js';
-import { IBetterAuth, ICorsConfig } from '../../common/interfaces/server-options.interface.js';
+import { IBetterAuth, ICookiesConfig, ICorsConfig } from '../../common/interfaces/server-options.interface.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper.js';
 import { withSqlStorage } from './better-auth-sql.helper.js';
+import { isBetterAuthJwtEnabled } from './core-better-auth-jwt-default.helper.js';
 import { jwtSessionEnded } from './core-better-auth-jwt-session.cache.js';
+import { noteBetterAuthDatabaseOutage } from './core-better-auth-outage.helper.js';
 import { projectProvidesOpenApiPlugin } from './core-better-auth-openapi.helper.js';
 import { normalizeBetterAuthSecrets } from './core-better-auth-signing-secret.helper.js';
 import {
@@ -45,6 +52,8 @@ function logThroughNest(level: 'debug' | 'error' | 'info' | 'warn', message: str
   const detail = args.length ? ` ${args.map(formatBetterAuthLogArg).join(' ')}` : '';
   const line = `${message}${detail}`;
   if (level === 'error') {
+    // A database outage inside one of Better-Auth's own routes reaches nest-server only here (12.16.0)
+    noteBetterAuthDatabaseOutage(args);
     betterAuthRuntimeLogger.error(line);
   } else if (level === 'warn') {
     betterAuthRuntimeLogger.warn(line);
@@ -232,6 +241,14 @@ export interface CreateBetterAuthOptions {
    * @since 11.25.0
    */
   serverCorsConfig?: boolean | ICorsConfig;
+
+  /**
+   * Server-level cookie configuration (from IServerOptions.cookies). Decides whether an unset `jwt` switches the JWT
+   * plugin on (`isBetterAuthJwtEnabled()`, 12.16.0); without it the configuration ConfigService holds is read.
+   *
+   * @since 12.16.0
+   */
+  serverCookiesConfig?: boolean | ICookiesConfig;
 
   /**
    * Server environment (from IServerOptions.env).
@@ -532,6 +549,7 @@ export function buildBetterAuthOptions(options: CreateBetterAuthOptions): Better
     onPasswordReset,
     sendResetPasswordEmail,
     sendVerificationEmail,
+    serverCookiesConfig,
     serverEnv,
     sqlPool,
   } = options;
@@ -591,7 +609,23 @@ export function buildBetterAuthOptions(options: CreateBetterAuthOptions): Better
   }
 
   // Build configuration components (pass normalized passkey config and resolved URLs)
-  const plugins = buildPlugins(config, { passkeyNormalization, serverEnv });
+  const jwtEnabled = isBetterAuthJwtEnabled(
+    config.jwt,
+    serverCookiesConfig ?? (ConfigService.configFastButReadOnly?.cookies as boolean | ICookiesConfig | undefined),
+  );
+  if (
+    !jwtEnabled &&
+    !isCookiesEnabled(
+      serverCookiesConfig ?? (ConfigService.configFastButReadOnly?.cookies as boolean | ICookiesConfig | undefined),
+    )
+  ) {
+    logger.warn(
+      'cookies: false with betterAuth.jwt off: a client gets no credential it can keep. The lt web clients ' +
+        '(@lenne.tech/nuxt-extensions, @lenne.tech/ng-base) authenticate with the JWT when cookies are off and ' +
+        'cannot sign in. Remove betterAuth.jwt: false, or switch cookies on.',
+    );
+  }
+  const plugins = buildPlugins(config, { jwtEnabled, passkeyNormalization, serverEnv });
   const socialProviders = buildSocialProviders(config);
   const trustedOrigins = withMcpOAuthIssuerOrigin(
     buildTrustedOrigins(config, {
@@ -1116,18 +1150,16 @@ function buildEmailVerificationConfig(
  */
 function buildPlugins(
   config: IBetterAuth,
-  options: { passkeyNormalization: PasskeyNormalizationResult; serverEnv?: string },
+  options: { jwtEnabled: boolean; passkeyNormalization: PasskeyNormalizationResult; serverEnv?: string },
 ): BetterAuthPlugin[] {
-  const { passkeyNormalization, serverEnv } = options;
+  const { jwtEnabled, passkeyNormalization, serverEnv } = options;
   // Always first and always on: it changes nothing about authentication itself, it only ends the
   // WebSocket connections that rode on a session once the session is gone.
   const plugins: BetterAuthPlugin[] = [wsSessionRevocationPlugin()];
 
-  // JWT Plugin for API client compatibility
-  // JWT is enabled by default unless explicitly disabled (jwt: false or jwt: { enabled: false })
-  const jwtExplicitlyDisabled =
-    config.jwt === false || (typeof config.jwt === 'object' && config.jwt?.enabled === false);
-  if (!jwtExplicitlyDisabled) {
+  // JWT Plugin for API clients: switched on or off explicitly, else on only while cookies are off (12.16.0,
+  // isBetterAuthJwtEnabled())
+  if (jwtEnabled) {
     const jwtConfig = typeof config.jwt === 'object' ? config.jwt : {};
     plugins.push(
       jwt({
