@@ -14,6 +14,7 @@ import {
   sensitiveSessionMiddleware,
   sessionMiddleware,
 } from 'better-auth/api';
+import { symmetricDecrypt } from 'better-auth/crypto';
 import { Request } from 'express';
 import type { Response as ExpressResponse } from 'express';
 import { errors as joseErrors, importJWK, jwtVerify } from 'jose';
@@ -186,6 +187,84 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
   async onApplicationBootstrap(): Promise<void> {
     await this.prepareOpenApiSchema();
     await this.warnUndecidedClientIp();
+    await this.checkStoredSecretsDecrypt();
+  }
+
+  /**
+   * Logs ONE error at boot when data Better-Auth encrypted with its secret no longer decrypts with the secret in use
+   * (11.46.15): the private key of the newest JWT signing key (`jwks`) and the TOTP secrets of two-factor users
+   * (`twoFactor`, up to five rows). Both are encrypted with Better-Auth's `secretConfig`, so a deployment that took
+   * over its database under a NEW `betterAuth.secret` boots without complaint, and the only symptom is a 500 on
+   * every `GET <basePath>/token` ("Failed to decrypt private key"), or two-factor users who cannot sign in, possibly
+   * for months. Reads through Better-Auth's own adapter, so MongoDB and SQL sources alike. Never deletes anything and
+   * never logs key material or the secret; a failure of the check itself only goes to the debug log.
+   */
+  protected async checkStoredSecretsDecrypt(): Promise<void> {
+    if (!this.isEnabled()) {
+      return;
+    }
+    try {
+      const context = await (this.getInstance() as { $context?: Promise<any> } | null)?.$context;
+      const key = context?.secretConfig ?? context?.secret;
+      const adapter = context?.adapter;
+      if (!key || typeof adapter?.findMany !== 'function') {
+        return;
+      }
+      const plugins: { id?: string; options?: any }[] = context.options?.plugins ?? [];
+      const decrypts = async (data: () => string): Promise<boolean> => {
+        try {
+          await symmetricDecrypt({ data: data(), key });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const basePath = this.getBasePath();
+
+      const jwtPlugin = plugins.find((plugin) => plugin?.id === 'jwt');
+      if (jwtPlugin && !jwtPlugin.options?.jwks?.disablePrivateKeyEncryption && !jwtPlugin.options?.adapter?.getJwks) {
+        const now = Date.now();
+        const latest = ((await adapter.findMany({ model: 'jwks' })) ?? [])
+          .filter((row: any) => !row?.expiresAt || new Date(row.expiresAt).getTime() > now)
+          .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+        if (latest?.privateKey && !(await decrypts(() => JSON.parse(latest.privateKey)))) {
+          this.logger.error(
+            'Better-Auth cannot decrypt the private key of its newest JWT signing key (`jwks`) with the secret in use: ' +
+              'the key was written under a different `betterAuth.secret`. Every `GET ' +
+              `${basePath}/token\` answers 500 ("Failed to decrypt private key"), so clients that sign in with JWTs ` +
+              'stay on cookies or fail. Fix: restore the previous secret as `betterAuth.secret` (to change the secret, ' +
+              'name the new one in `betterAuth.secrets` and keep the old one there), or delete the rows of `jwks`. ' +
+              'Better-Auth then mints a new key on the next request, and JWTs issued under the old key stop verifying.',
+          );
+        }
+      }
+
+      if (plugins.some((plugin) => plugin?.id === 'two-factor')) {
+        const rows = ((await adapter.findMany({ limit: 5, model: 'twoFactor' })) ?? []).filter(
+          (row: any) => typeof row?.secret === 'string' && row.secret,
+        );
+        let failed = 0;
+        for (const row of rows) {
+          if (!(await decrypts(() => row.secret))) {
+            failed++;
+          }
+        }
+        if (failed) {
+          this.logger.error(
+            `Better-Auth cannot decrypt the two-factor secrets (\`twoFactor\`) with the secret in use: ${failed} of ` +
+              `${rows.length} checked rows were written under a different \`betterAuth.secret\`. These users cannot ` +
+              'complete a sign-in that asks for their second factor. Fix: restore the previous secret as ' +
+              '`betterAuth.secret` (to change the secret, name the new one in `betterAuth.secrets` and keep the old ' +
+              'one there). Deleting the rows is no fix: each affected user then needs two-factor authentication reset ' +
+              'and enrolls again.',
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.debug(
+        `Check of the stored Better-Auth secrets skipped: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+    }
   }
 
   /**

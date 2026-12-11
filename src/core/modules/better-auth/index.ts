@@ -39,6 +39,7 @@ export * from './core-better-auth-models';
 export * from './core-better-auth-path-guard.middleware';
 export * from './core-better-auth-rate-limit.middleware';
 export * from './core-better-auth-rate-limiter.service';
+export * from './core-better-auth-signing-secret.helper';
 export * from './core-better-auth-signup-validator.service';
 export * from './core-better-auth-token.helper';
 export * from './core-better-auth-user.mapper';

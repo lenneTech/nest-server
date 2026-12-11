@@ -13,6 +13,7 @@ import { IBetterAuth, ICorsConfig } from '../../common/interfaces/server-options
 import { ConfigService } from '../../common/services/config.service';
 import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper';
 import { projectProvidesOpenApiPlugin } from './core-better-auth-openapi.helper';
+import { normalizeBetterAuthSecrets } from './core-better-auth-signing-secret.helper';
 
 /**
  * Type for better-auth instance with plugins
@@ -530,6 +531,7 @@ export function createBetterAuthInstance(options: CreateBetterAuthOptions): Crea
   // strip `Secure` from the cookies Better-Auth's native handlers forward.
   const secureCookies = betterAuthBaseUrl.startsWith('https://');
 
+  const rotationSecrets = normalizeBetterAuthSecrets(config.secrets);
   const betterAuthConfig: Record<string, unknown> = {
     advanced: {
       cookiePrefix,
@@ -642,6 +644,9 @@ export function createBetterAuthInstance(options: CreateBetterAuthOptions): Crea
     },
     plugins,
     secret: validation.resolvedSecret || config.secret,
+    // Secret rotation (11.46.15): the first entry signs and encrypts, `secret` keeps reading data written before it.
+    // `options.secrets` (merged below) wins; without either Better-Auth reads BETTER_AUTH_SECRETS itself.
+    ...(rotationSecrets && { secrets: rotationSecrets }),
     socialProviders,
     user: {
       additionalFields,
