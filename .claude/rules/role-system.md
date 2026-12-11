@@ -507,6 +507,11 @@ permission error returned as 401 kicks a logged-in user out of the whole app.
 `S_NO_ONE` is 403 even without a session because authenticating can *never* unlock it — a 401 would
 tell the client to log in and retry, which is a lie.
 
+A request whose session could not be LOOKED UP because the database was unreachable is neither: it answers **503**
+(`ErrorCode.DATABASE_UNAVAILABLE`, 11.47.0). Until then the failed lookup read as "no session", and the outage signed
+every user out. A guard or service that catches a lookup error calls `rethrowDatabaseOutage(error)` before deciding
+(`.claude/rules/better-auth.md` §12).
+
 Exception: `ErrorCode.EMAIL_VERIFICATION_REQUIRED` is a legitimate **401** (thrown at sign-in, where
 no session exists yet). Frontends must branch on the ErrorCode, not on the status alone, so this one
 does not trigger the logout flow.

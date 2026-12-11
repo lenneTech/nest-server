@@ -12,6 +12,7 @@ import { revalidateWsConnectionsOf } from '../../common/helpers/graphql-ws-conne
 import { IBetterAuth, ICorsConfig } from '../../common/interfaces/server-options.interface';
 import { ConfigService } from '../../common/services/config.service';
 import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper';
+import { withBetterAuthOutageNote, type IBetterAuthLoggerOptions } from './core-better-auth-outage.helper';
 import { projectProvidesOpenApiPlugin } from './core-better-auth-openapi.helper';
 import { normalizeBetterAuthSecrets } from './core-better-auth-signing-secret.helper';
 
@@ -798,6 +799,10 @@ export function createBetterAuthInstance(options: CreateBetterAuthOptions): Crea
   } else {
     finalConfig = betterAuthConfig;
   }
+
+  // A database outage inside one of Better-Auth's own routes reaches nest-server only through its logger (11.47.0):
+  // noted there, the forwarding answers 503. The project's `options.logger` keeps every setting and its own `log`.
+  finalConfig.logger = withBetterAuthOutageNote(finalConfig.logger as IBetterAuthLoggerOptions | undefined);
 
   // Create and return the better-auth instance with resolved metadata
   // Type assertion needed for maximum flexibility - allows projects to use any Better-Auth option

@@ -3,10 +3,12 @@ import { NextFunction, Request, Response } from 'express';
 
 import { hasApiTokenCredential } from '../api-token/core-api-token.helpers';
 import { resolveJwtCookieName } from './better-auth-cookie-prefix.helper';
+import { isIamSignOutRequest } from './core-better-auth-outage.helper';
 import { isLegacyJwt } from './core-better-auth-token.helper';
 import { BetterAuthSessionUser, CoreBetterAuthUserMapper, MappedUser } from './core-better-auth-user.mapper';
 import { convertExpressHeaders, extractSessionToken } from './core-better-auth-web.helper';
 import { CoreBetterAuthService } from './core-better-auth.service';
+import { classifyDatabaseOutage, rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 
 /**
  * Extended Express Request with Better-Auth session data
@@ -103,7 +105,8 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
                   if (sessionResult?.session && sessionResult?.user) {
                     req.betterAuthSession = { session: sessionResult.session, user: sessionResult.user };
                   }
-                } catch {
+                } catch (error) {
+                  this.rethrowOutage(error, req);
                   // Session resolution is optional - JWT auth still works for NestJS routes
                 }
 
@@ -135,6 +138,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
           }
         }
       } catch (error) {
+        this.rethrowOutage(error, req);
         this.logger.debug(
           `Authorization header validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         );
@@ -178,7 +182,8 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
               if (sessionResult?.session && sessionResult?.user) {
                 req.betterAuthSession = { session: sessionResult.session, user: sessionResult.user };
               }
-            } catch {
+            } catch (error) {
+              this.rethrowOutage(error, req);
               // Session resolution is optional
             }
 
@@ -190,6 +195,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
           }
         }
       } catch (error) {
+        this.rethrowOutage(error, req);
         this.logger.debug(`JWT cookie validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     }
@@ -225,6 +231,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
           }
         }
       } catch (error) {
+        this.rethrowOutage(error, req);
         this.logger.debug(
           `Session cookie validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         );
@@ -232,6 +239,18 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
     }
 
     next();
+  }
+
+  /**
+   * Rethrows a database outage (11.47.0: 503, never "no session") — except on the sign-out (`isIamSignOutRequest()`):
+   * only the server can clear the httpOnly session cookie, so the sign-out goes on anonymous and
+   * `CoreBetterAuthController.signOut()` clears the cookies and answers success.
+   */
+  protected rethrowOutage(error: unknown, req: Request): void {
+    // Only an outage reads the path: every other caught error (a garbage credential) skips it
+    if (classifyDatabaseOutage(error) && !isIamSignOutRequest(req, this.betterAuthService.getBasePath())) {
+      rethrowDatabaseOutage(error);
+    }
   }
 
   /**
@@ -280,6 +299,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
 
       return null;
     } catch (error) {
+      this.rethrowOutage(error, req);
       this.logger.debug(`getSession error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }

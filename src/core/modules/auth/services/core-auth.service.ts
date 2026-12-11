@@ -11,6 +11,7 @@ import bcrypt = require('bcrypt');
 import { randomUUID } from 'crypto';
 import { sha256 } from 'js-sha256';
 
+import { rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper';
 import { getStringIds } from '../../../common/helpers/db.helper';
 import { prepareServiceOptions } from '../../../common/helpers/service.helper';
 import { ServiceOptions } from '../../../common/interfaces/service-options.interface';
@@ -511,6 +512,7 @@ export class CoreAuthService {
       // Check if response indicates successful authentication
       return !!(response && 'user' in response && response.user);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(
         `IAM password verification failed for ${email}: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );

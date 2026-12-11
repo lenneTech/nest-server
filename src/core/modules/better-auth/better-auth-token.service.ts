@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
 
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { isQueryableString } from '../../common/helpers/input.helper';
 import { BetterAuthenticatedUser } from './better-auth.types';
 import { CoreBetterAuthService } from './core-better-auth.service';
@@ -114,6 +115,7 @@ export class BetterAuthTokenService {
           }
         }
       } catch (error) {
+        rethrowDatabaseOutage(error);
         // Check for token expiration
         if (error instanceof Error && error.message.includes('expired')) {
           this.logger.debug('JWT token expired');
@@ -133,6 +135,7 @@ export class BetterAuthTokenService {
         return this.loadUserFromSessionResult(sessionResult.user);
       }
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`Session lookup failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
 
@@ -194,6 +197,7 @@ export class BetterAuthTokenService {
 
       return this.createUserWithHasRole(user);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(
         `Failed to load user from payload: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );
@@ -240,6 +244,7 @@ export class BetterAuthTokenService {
 
       return this.createUserWithHasRole(user);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(
         `Failed to load user from session: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );

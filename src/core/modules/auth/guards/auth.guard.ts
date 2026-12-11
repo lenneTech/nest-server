@@ -6,6 +6,7 @@ import { defaultOptions } from '@nestjs/passport/dist/options.js';
 import { memoize } from '@nestjs/passport/dist/utils/memoize.util.js';
 import passport = require('passport');
 
+import { rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper';
 import { enforceApiTokenRoute, getApiTokenContext } from '../../api-token/core-api-token.helpers';
 import { BetterAuthTokenService } from '../../better-auth/better-auth-token.service';
 import { BetterAuthenticatedUser } from '../../better-auth/better-auth.types';
@@ -231,6 +232,7 @@ function createAuthGuard(type?: AuthGuardStrategy | string | string[]): Type<IAu
         // Verify token and load user
         return await this.tokenService.verifyAndLoadUser(token);
       } catch (error) {
+        rethrowDatabaseOutage(error);
         this.logger.debug(
           `BetterAuth token verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         );
@@ -269,6 +271,8 @@ function createAuthGuard(type?: AuthGuardStrategy | string | string[]): Type<IAu
      */
     handleRequest(err: Error | null, user: any, info: any, _context: ExecutionContext): TUser {
       if (err) {
+        // The user lookup failed because the database is unreachable: 503, not "invalid token" (11.47.0)
+        rethrowDatabaseOutage(err);
         throw new InvalidTokenException();
       }
       if (!user) {

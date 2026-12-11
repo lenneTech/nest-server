@@ -330,6 +330,16 @@ overrides:
   'ws@>=8.0.0 <8.23.2': '8.23.2'
   # The 7.x copy comes from @nestjs/graphql 13 > subscriptions-transport-ws (legacy transport), same advisories.
   'ws@>=7.0.0 <7.5.15': '7.5.15'
+  # GHSA-j5fj-rhc3-x72w (medium, graphql-tag < 2.13.0, patched 2.13.0, published 2026-12-10; a repository advisory only,
+  # not in GitHub's global database on 2026-12-11, so `pnpm audit` does not report it): `gql` builds its cache key by
+  # collapsing whitespace, commas and newlines, inside string literals and comments too, so a document parsed first
+  # stands in for a similar one that differs only there. @nestjs/graphql 13.4.5 (newest 13.x; also reached via
+  # @nestjs/apollo) exact-pins 2.12.6 and runs `gql` on the schema's type definitions, which the developer writes, so
+  # no request reaches it; the entry keeps the covered copy out of the tree. Target 2.13.0 (published 2026-12-10 15:03
+  # UTC, past minimumReleaseAge since 2026-12-11 15:03 UTC), the only fixed 2.x release: it changes the cache key and
+  # copies a document instead of stripping `loc` in place, exports unchanged. Remove once @nestjs/graphql pins
+  # graphql-tag >= 2.13.0 in the major this line uses. Added 2026-12-11 (11.47.0).
+  'graphql-tag@>=2.0.0 <2.13.0': '2.13.0'
   # Security: Axios formDataToJSON recursion DoS + prototype pollution in auth subfields (3x moderate, patched >=1.18.0) - transitive via node-mailjet>axios (@getbrevo/brevo dropped all runtime deps in v6)
   # Target raised 1.18.1 -> 1.19.0 on 2026-08-22, and the key upper bound with it. NOT cosmetic: an
   # override key matches the REQUESTED RANGE, not the resolved version, so `axios@<1.18.0` still

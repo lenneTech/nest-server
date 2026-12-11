@@ -10,6 +10,7 @@ import {
 import { ModuleRef, Reflector } from '@nestjs/core';
 import { GqlExecutionContext } from '@nestjs/graphql';
 
+import { classifyDatabaseOutage, rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper';
 import { resolveGuardRequest } from '../../../common/helpers/execution-context-request.helper';
 import { firstValueFrom, isObservable } from 'rxjs';
 
@@ -18,6 +19,7 @@ import { ApiTokenKind } from '../../api-token/core-api-token.constants';
 import { enforceApiTokenRoute } from '../../api-token/core-api-token.helpers';
 import { BetterAuthTokenService } from '../../better-auth/better-auth-token.service';
 import { BetterAuthenticatedUser } from '../../better-auth/better-auth.types';
+import { isIamSignOutRequest } from '../../better-auth/core-better-auth-outage.helper';
 import { CoreBetterAuthService } from '../../better-auth/core-better-auth.service';
 import { ErrorCode } from '../../error-code';
 import { delegatesRolesToTenantGuard, isSystemRole, mergeRolesMetadata } from '../../tenant/core-tenant.helpers';
@@ -212,6 +214,7 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
       const result = super.canActivate(context);
       return isObservable(result) ? await firstValueFrom(result) : await result;
     } catch (passportError) {
+      rethrowDatabaseOutage(passportError);
       // Check if this is an "Unknown authentication strategy" error
       // This happens in IAM-only setups where JWT strategy is not registered
       const errorMessage = passportError instanceof Error ? passportError.message : String(passportError);
@@ -271,6 +274,7 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
       // Verify token and load user
       return await this.tokenService.verifyAndLoadUser(token);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(
         `BetterAuth token verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );
@@ -351,6 +355,8 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
       // If user is missing throw token exception
       if (!user) {
         if (err) {
+          // The user lookup failed because the database is unreachable: 503, not "invalid token" (11.47.0)
+          rethrowDatabaseOutage(err);
           throw new InvalidTokenException();
         }
         if (info?.name === 'TokenExpiredError') {
@@ -407,6 +413,17 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
         await result;
       }
     } catch (error) {
+      // An outage answers 503 (11.47.0) — except on the IAM sign-out, which must reach its handler to clear the
+      // httpOnly session cookie (see isIamSignOutRequest())
+      if (
+        classifyDatabaseOutage(error) &&
+        !(
+          this.betterAuthService?.isEnabled() &&
+          isIamSignOutRequest(this.getRequest(context), this.betterAuthService.getBasePath())
+        )
+      ) {
+        rethrowDatabaseOutage(error);
+      }
       // Never denies — but "the caller sent no usable token" and "the strategy itself failed" are
       // not the same thing, and a bare `catch {}` makes them indistinguishable. A rotated secret,
       // an unreachable database inside `validate()`, or a throwing user lookup would degrade every

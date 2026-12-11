@@ -32,6 +32,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { RoleEnum } from '../../common/enums/role.enum';
 import { isCookiesEnabled, isExposeTokenInBodyEnabled } from '../../common/helpers/cookies.helper';
 import type { ICookiesConfig } from '../../common/interfaces/server-options.interface';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { maskEmail, maskToken } from '../../common/helpers/logging.helper';
 import { ConfigService } from '../../common/services/config.service';
 import { ErrorCode } from '../error-code/error-codes';
@@ -387,6 +388,7 @@ export class CoreBetterAuthController {
         this.logger.debug(`Migrated legacy user ${maskEmail(input.email)} to IAM`);
       }
     } catch (error) {
+      rethrowDatabaseOutage(error);
       // Migration failure is not fatal - user might not exist in legacy or already migrated
       this.logger.debug(`Legacy migration check: ${error instanceof Error ? error.message : 'not needed'}`);
     }
@@ -510,6 +512,7 @@ export class CoreBetterAuthController {
 
       throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       this.logger.debug(`Sign-in error: ${errorMessage}`);
 
@@ -662,6 +665,7 @@ export class CoreBetterAuthController {
 
       throw new BadRequestException(ErrorCode.SIGNUP_FAILED);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       this.logger.debug(`Sign-up error: ${errorMessage}`);
       this.rethrowCsrfRefusal(error, 'sign-up');
@@ -811,6 +815,7 @@ export class CoreBetterAuthController {
         user: mappedUser ? this.mapUser(user, mappedUser) : undefined,
       };
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`Get session error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return { success: false };
     }
@@ -1114,6 +1119,7 @@ export class CoreBetterAuthController {
       // Through the token policy: a forwarded route must not hand out what sign-in would not (11.43.7)
       await this.betterAuthService.sendBetterAuthResponse(res, response);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.error(`Better Auth handler error: ${error instanceof Error ? error.message : 'Unknown error'}`);
 
       // Re-throw NestJS exceptions. Matching HttpException (not an enumeration of subclasses) keeps

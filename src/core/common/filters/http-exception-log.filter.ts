@@ -249,11 +249,19 @@ export class HttpExceptionLogFilter implements ExceptionFilter {
       req = context?.req;
       field = typeof info?.fieldName === 'string' ? ` (${clean(info.fieldName, FIELD_MAX_LENGTH)})` : '';
     }
-    const method = req?.method ? clean(req.method, METHOD_MAX_LENGTH) : '-';
-    const path = req ? safePath(req.originalUrl || req.url || '') : '-';
     const message = NEST_ROUTE_NOT_FOUND.test(exception.message)
       ? ''
       : `: ${clean(exception.message, MESSAGE_MAX_LENGTH)}`;
-    return `HTTP ${exception.getStatus()} ${method} ${path}${field}${message}`;
+    return `HTTP ${exception.getStatus()} ${req ? this.requestTarget(req) : '- -'}${field}${message}`;
+  }
+
+  /**
+   * `<method> <path>` of a request as a log line may show it: without query string and fragment, token-like path
+   * segments masked (`/iam/reset-password/***`), control characters replaced. Every line that names a request goes
+   * through here — a reset or invitation token in the path is a credential.
+   */
+  protected requestTarget(req: Pick<Request, 'method' | 'originalUrl' | 'url'>): string {
+    const method = req.method ? clean(req.method, METHOD_MAX_LENGTH) : '-';
+    return `${method} ${safePath(req.originalUrl || req.url || '')}`;
   }
 }

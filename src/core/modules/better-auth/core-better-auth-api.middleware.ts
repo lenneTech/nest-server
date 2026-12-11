@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NestMiddleware, Optional } from '@nestjs/common';
 import { Response as ExpressResponse, NextFunction, Request } from 'express';
 
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { isProduction } from '../../common/helpers/logging.helper';
 import { ConfigService } from '../../common/services/config.service';
 import { CoreBetterAuthChallengeService } from './core-better-auth-challenge.service';
@@ -505,6 +506,8 @@ export class CoreBetterAuthApiMiddleware implements NestMiddleware {
       // not hand out what the framework's own sign-in would not
       await this.betterAuthService.sendBetterAuthResponse(res, response);
     } catch (error) {
+      // A database outage answers 503 through DatabaseUnavailableFilter (11.47.0)
+      rethrowDatabaseOutage(error);
       // Log error with appropriate detail level
       if (this.isProd) {
         this.logger.error('Better Auth handler error');
