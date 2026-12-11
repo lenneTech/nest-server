@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { GqlExecutionContext } from '@nestjs/graphql';
 
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { resolveGuardRequest } from '../../common/helpers/execution-context-request.helper';
 
 import { RoleEnum } from '../../common/enums/role.enum';
@@ -78,6 +79,7 @@ export class BetterAuthRolesGuard implements CanActivate {
       }
       return await tokenService.verifyAndLoadUser(token);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`Token verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }

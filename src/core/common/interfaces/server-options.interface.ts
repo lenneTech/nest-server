@@ -3333,6 +3333,20 @@ export interface IServerOptions {
     mongooseCastErrorFilter?: boolean;
 
     /**
+     * Answer a request that failed because the database was briefly unreachable (a restarting server, a MongoDB primary
+     * stepping down, a reset connection) with 503 and `ErrorCode.DATABASE_UNAVAILABLE` instead of 500, so clients and
+     * monitoring tell a passing outage from a defect. `Retry-After` is set only where repeating is safe: GET, HEAD and
+     * OPTIONS, and an operation that provably never reached the database. A write whose connection broke while it ran
+     * gets no `Retry-After`, because it may have happened. GraphQL answers with `SERVICE_UNAVAILABLE`. Registered by
+     * `CoreModule` as `APP_FILTER`; it claims only such errors, so every other error reaches the filters it reached
+     * before. `false` restores the 500.
+     *
+     * @default true
+     * @since 11.47.0
+     */
+    databaseUnavailableFilter?: boolean;
+
+    /**
      * Mongoose password hashing plugin - automatically hashes passwords on save/update
      * (save, findOneAndUpdate, updateOne, updateMany).
      * Prevents plaintext passwords even when CrudService.process() is bypassed.

@@ -111,6 +111,7 @@ JWT-based authentication for existing projects:
 | **Response Filter Interceptor** | Enforces `@Restricted()` field-level access |
 | **Translation Interceptor** | Applies `_translations` based on `Accept-Language` |
 | **CastError Filter** | `MongooseCastErrorFilter` (`APP_FILTER`, 11.42.16): a malformed id from a route parameter answers 404, one from the query string or an update/filter body 400, instead of an unhandled 500 (a create body raises `ValidationError` and stays a 500); a cast failure on a value the request does not contain stays a 500. See "Malformed ids: 404 / 400, not 500" below |
+| **Database Unavailable Filter** | `DatabaseUnavailableFilter` (`APP_FILTER`, 11.47.0): an error that means the database is unreachable (restart, step-down, reset connection) answers 503 `ErrorCode.DATABASE_UNAVAILABLE`, with `Retry-After` where repeating is safe, wherever it was thrown; the authentication layer rethrows such errors instead of reading them as "no session". See "Database outages: 503, not 401 or 500" below |
 | **Secret Fields Removal** | Configurable fallback removal of password, tokens, etc. |
 | **RequestContext** | `AsyncLocalStorage`-based context for current user in Mongoose hooks. `fromRequest` (11.42.0) marks a context created for a CLIENT operation (HTTP middleware, GraphQL WebSocket), so service-level checks such as `assertTenantRole()` tell an anonymous request apart from system work |
 | **Query Complexity** | GraphQL query complexity analysis to prevent DoS |
@@ -1305,6 +1306,28 @@ covered and stay a 500:
   validate reference ids in the input (`validator: () => [IsMongoId()]` on the `@UnifiedField`);
 - a `BSONError` from `new Types.ObjectId(bad)` in service code carries no value to classify; validate
   such ids in the service, as `CoreFileService.isMalformedFileId()` does.
+
+### Database outages: 503, not 401 or 500 (v11.47.0+)
+
+A database server that restarts, a MongoDB primary that steps down or a connection that is reset made every request
+fail with a generic 500. Worse, the authentication layer read the failed session lookup as "no session": a signed-in
+user got **401**, which every frontend reads as "signed out", and a sign-in answered "invalid credentials".
+
+| Piece | What it does |
+|-------|--------------|
+| `classifyDatabaseOutage()` (`common/helpers/database-outage.helper.ts`) | recognises an outage by the database's own signature: MongoDB driver and Mongoose classes (by name), MongoDB server codes, and for a project's own SQL connection PostgreSQL SQLSTATEs, mysql2 codes and `pg`'s connection messages; walks `cause`, `driverError`, `originalError`. Says whether the operation can have run (`sent: 'unknown'`) or provably did not (`'no'`) |
+| `markDatabaseError()` | a bare socket error (`ECONNRESET`, `ECONNREFUSED`) counts only when it came out of a database connection: the drivers wrap theirs, and a project marks the errors of a connection of its own with this. The same code from a project's own `fetch()` stays a 500 |
+| `DatabaseUnavailableFilter` | `@Catch(DatabaseOutageError)`, a class that answers `instanceof` with the classification, so the filter claims exactly these errors and every other filter keeps its own. REST: 503 with the `HttpExceptionLogFilter` body; `Retry-After: 5` for GET / HEAD / OPTIONS and for an operation that never reached the database, none for a write that may have run. GraphQL: a field error with `extensions.code: 'SERVICE_UNAVAILABLE'`, `status: 503` (@nestjs/apollo would map a 503 `HttpException` to `INTERNAL_SERVER_ERROR`). One log line per cause and ten seconds, the request named like the exception log does (no query string, token-like path segments masked) |
+| `rethrowDatabaseOutage()` | every catch block of the authentication path (Better-Auth middleware, token service, both role guards, `AuthGuard()`, the IAM controller and resolver, the user mapper, the legacy password check) throws an outage again instead of answering "no user" |
+| `noteBetterAuthDatabaseOutage()` | a route Better-Auth serves itself catches the error in its own handler and answers 500; its logger is the only place that sees the error. `withBetterAuthOutageNote()` notes it there per request (Better-Auth's output unchanged), and `sendBetterAuthResponse()` answers 503 instead |
+
+Not covered: an outage inside a project's own catch block that turns it into another answer (use
+`rethrowDatabaseOutage()` there), and a database that hangs without refusing (a paused server): the driver's own
+timeouts decide when the request fails (MongoDB: `serverSelectionTimeoutMS`, `socketTimeoutMS`). A sign-out during an
+outage (`POST <basePath>/sign-out`, below a global prefix or URI version too) still answers success and clears the cookies: it is the one route on which
+the authentication path goes on anonymous instead of answering 503 (`isIamSignOutRequest()`), because only the server
+can clear the httpOnly session cookie; the session itself ends at its expiry. Opt out with
+`security.databaseUnavailableFilter: false` (the authentication path then answers 500 for an outage, never 401).
 
 ### Depth-Based Optimization (v11.23.0+)
 

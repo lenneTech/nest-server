@@ -21,6 +21,18 @@ used to **exact-pin**, to a vulnerable version:
 | `@graphql-tools/utils` | [GHSA-7mx3-vvmw-hjmv](https://github.com/advisories/GHSA-7mx3-vvmw-hjmv) — high: prototype pollution in `mergeDeep`, which runs while the GraphQL schema is assembled. Covers `<=12.0.0`, patched `>=12.0.1` (added 2026-10-06) | `@nestjs/graphql` 13.4.5 — the version this framework declares, and the newest 13.x — declares `"@graphql-tools/utils": "12.0.0"`, an **exact pin**. Only `@nestjs/graphql` 14.x moves it, so **this entry is load-bearing**. `@apollo/server` reaches it too, through `@graphql-tools/schema` / `merge` — and in a lockfile that still holds schema 10.0.x (resolved before 2026-08-12), as **utils 11.x**: vulnerable too, with no 11.x fix, and outside the override key. Lift it with `pnpm update --depth Infinity @graphql-tools/schema @graphql-tools/merge`; the current releases request utils `^12.0.3`, which needs Node >=22.15 — the framework's own floor since 11.42.10, which is why the snippet below targets 12.0.3 |
 | `multer` | [GHSA-wc9g-mqfw-jrwm](https://github.com/advisories/GHSA-wc9g-mqfw-jrwm), [GHSA-535w-7cp7-47q4](https://github.com/advisories/GHSA-535w-7cp7-47q4), [GHSA-qfvm-cv95-jqjf](https://github.com/advisories/GHSA-qfvm-cv95-jqjf) — high: DoS via crafted multipart input; [GHSA-qvfw-j98x-7q72](https://github.com/advisories/GHSA-qvfw-j98x-7q72) — low: file size limit bypass. Patched `>=2.3.0`. [GHSA-q7qp-rjg7-q26m](https://github.com/advisories/GHSA-q7qp-rjg7-q26m) — high: DoS via a pending asynchronous `fileFilter` after request teardown, covers 2.4.0, patched `>=2.5.0` (published 2026-10-23) | `@nestjs/platform-express` up to 11.2.5 declares `"multer": "2.2.0"` — an **exact pin**. A direct `multer` dependency does not move it: you get both copies, and FileInterceptor uses the vulnerable one. 11.2.6 to 11.2.8, the newest 11.x, pin `2.4.0`, which GHSA-q7qp-rjg7-q26m covers. No 11.x update reaches the fix, so **this entry is load-bearing again since 11.43.4** |
 
+**Status since 11.47.0** (verified 2026-12-11): **`graphql-tag` needs an entry**, next to the two `ws` entries.
+[GHSA-j5fj-rhc3-x72w](https://github.com/apollographql/graphql-tag/security/advisories/GHSA-j5fj-rhc3-x72w) (medium,
+published by the graphql-tag maintainers on 2026-12-10): `gql` builds its cache key by collapsing whitespace, commas
+and newlines, inside string literals and comments too, so the document parsed first stands in for a similar one that
+differs only there. Patched in `graphql-tag` 2.13.0, the only fixed 2.x release. `@nestjs/graphql` 13.4.5, the newest
+13.x and the version this framework declares, exact-pins `2.12.6`, so every project with the framework's GraphQL stack
+resolves the covered copy. `@nestjs/graphql` runs `gql` only on the schema's type definitions, which the developer
+writes, so no request reaches it through the framework; a project that calls `gql` itself on input it does not control
+is affected directly. Add the entry from "The fix" below and remove it once `@nestjs/graphql` pins `graphql-tag` >=
+2.13.0. Until GitHub's global advisory database lists the advisory, `pnpm audit` reports nothing for the vulnerable
+version.
+
 **Status since 11.46.15** (verified 2026-12-11): **raise both `ws` entries, key and target together.**
 [GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234) — high: memory
 exhaustion through retained backing buffers — and
@@ -75,6 +87,10 @@ overrides:
   'ws@>=8.0.0 <8.23.2': '8.23.2'
   # The 7.x copy comes from @nestjs/graphql 13 > subscriptions-transport-ws.
   'ws@>=7.0.0 <7.5.15': '7.5.15'
+
+  # GHSA-j5fj-rhc3-x72w (medium): cache-key collisions in `gql`. Patched in 2.13.0, the only fixed 2.x release.
+  # @nestjs/graphql 13.4.5 exact-pins graphql-tag 2.12.6. Remove once @nestjs/graphql pins graphql-tag >= 2.13.0.
+  'graphql-tag@>=2.0.0 <2.13.0': '2.13.0'
 
   # @nestjs/swagger exact-pins js-yaml (11.4.7: 5.3.0) — GHSA-r3ph-w7gj-g6xm (moderate, patched >=5.4.1)
   # and, for older swagger releases, GHSA-pm4m-ph32-ghv5 (high, patched >=5.2.2).

@@ -508,6 +508,23 @@ All error codes follow the format: `#PREFIX_XXXX: Description`
 
 ---
 
+### LTNS_0903: databaseUnavailable
+
+**Message:** Database temporarily unavailable
+
+**Description:** Thrown when the database could not be reached for the request: a restarting server, a primary stepping
+down, a reset connection (11.47.0, `DatabaseUnavailableFilter`). Answered with HTTP 503; the response carries
+`Retry-After` when repeating the request is safe.
+
+**Solution:** Retry after the time `Retry-After` names. Without `Retry-After` (a write whose connection broke while it
+ran) check first whether the write took effect.
+
+**Translations:**
+- DE: Die Datenbank ist vorübergehend nicht erreichbar. Bitte versuchen Sie es gleich noch einmal.
+- EN: The database is temporarily unavailable. Please try again shortly.
+
+---
+
 ## Extending Error Codes
 
 Projects can extend the error code system by creating their own error registry:

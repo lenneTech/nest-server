@@ -59,6 +59,16 @@ interface StateEntry {
 const INVENTORY: StateEntry[] = [
   {
     because:
+      'When this process last logged a database outage per cause (11.47.0), so an outage that fails every request '
+      + 'writes one line per cause and ten seconds instead of one per request. One entry per cause name or code, a '
+      + 'set the classification fixes; every replica logs for itself, which is what a reader of its log needs. Nothing '
+      + 'decides on it: the 503 is answered either way.',
+    classification: 'bounded',
+    file: 'common/filters/database-unavailable.filter.ts',
+    name: 'reported',
+  },
+  {
+    because:
       'Connection ids whose capability detection just threw, mapped to the timestamp after '
       + 'which they may be probed again. Genuinely divergent across replicas and deliberately '
       + 'so: the bound is the 5-minute TTL, entries expire on their own and are swept on write, '

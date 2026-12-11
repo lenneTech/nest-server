@@ -25,6 +25,7 @@ import {
   isExposeTokenInBodyEnabled,
   shouldConvertSessionTokenToJwt,
 } from '../../common/helpers/cookies.helper';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { isQueryableString } from '../../common/helpers/input.helper';
 import { maskEmail, maskToken } from '../../common/helpers/logging.helper';
 import { IBetterAuth, ICookiesConfig } from '../../common/interfaces/server-options.interface';
@@ -48,6 +49,7 @@ import {
   unavailableBetterAuthOperations,
 } from './core-better-auth-openapi.helper';
 import type { IBetterAuthOpenApiDocument, IBetterAuthRuntime } from './core-better-auth-openapi.helper';
+import { takeBetterAuthDatabaseOutage } from './core-better-auth-outage.helper';
 import { isJwtShaped } from './core-better-auth-token.helper';
 import { presentSessionTokens } from './core-better-auth-session-token.helper';
 import { BetterAuthSessionUser } from './core-better-auth-user.mapper';
@@ -953,6 +955,14 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
    * cannot hand a client a token the framework's own sign-in would not.
    */
   async sendBetterAuthResponse(res: ExpressResponse, response: globalThis.Response): Promise<void> {
+    // A failure of Better-Auth's own route because the database is unreachable answers 503, like every other route
+    // (11.47.0): thrown, the outage reaches DatabaseUnavailableFilter
+    if (response.status >= 500) {
+      const outage = takeBetterAuthDatabaseOutage();
+      if (outage) {
+        throw outage;
+      }
+    }
     await sendWebResponse(res, await this.presentSessionTokens(response));
   }
 
@@ -1415,6 +1425,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
         },
       };
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`getSessionByToken error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return { session: null, user: null };
     }
@@ -1612,6 +1623,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
       this.logger.debug(`JWT verification: unsupported algorithm=${alg} or missing kid`);
       return null;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`JWT verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }
@@ -1719,6 +1731,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
         this.reportRejectedJwt('invalid signature', token, context, kid);
         return null;
       }
+      rethrowDatabaseOutage(error);
       this.logger.debug(`JWKS verification error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }

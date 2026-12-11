@@ -17,6 +17,7 @@ const scryptPromise = (password: string, salt: string, keylen: number, options: 
 };
 
 import { RoleEnum } from '../../common/enums/role.enum';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { maskEmail } from '../../common/helpers/logging.helper';
 import { legacyCredentialAccountIssuer } from './core-better-auth-account-issuer.helper';
 
@@ -273,6 +274,7 @@ export class CoreBetterAuthUserMapper {
         verified: sessionUser.emailVerified, // Use Better-Auth emailVerified status
       });
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.error(`Error mapping Better-Auth user: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }
@@ -590,6 +592,7 @@ export class CoreBetterAuthUserMapper {
 
       return true;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.error(`Error migrating account to IAM: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return false;
     }
