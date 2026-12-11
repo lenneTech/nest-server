@@ -34,6 +34,8 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node-version }}
+          # A range picks the runner's cached release, which lags behind the engines floor (24.22.3 under ^24.24.0)
+          check-latest: true
           cache: 'pnpm'
 
       - name: Start MongoDB
@@ -146,6 +148,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24.x
+          check-latest: true
           cache: 'pnpm'
 
       - name: Install dependencies
@@ -181,6 +184,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node-version }}
+          check-latest: true
           cache: 'pnpm'
 
       - name: Install dependencies
