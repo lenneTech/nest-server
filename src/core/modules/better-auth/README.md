@@ -383,6 +383,41 @@ export BETTER_AUTH_SECRET="your-generated-secret-here"
 | Recommended     | 44+ characters (32 bytes base64)                      |
 | Character types | At least 2 of: lowercase, uppercase, numbers, special |
 
+### Changing the secret of a deployment with data
+
+Better-Auth encrypts two kinds of stored data with its secret: the private key of the JWT signing key (`jwks`) and
+the TOTP secrets of two-factor users (`twoFactor`). A deployment that takes over its database under a NEW secret (a
+move to another platform, a regenerated secret) cannot read them: every `GET /iam/token` answers 500 ("Failed to
+decrypt private key"), and two-factor users cannot complete their sign-in. Nothing else fails, so this can go
+unnoticed for months.
+
+Since 12.15.5 `CoreBetterAuthService` test-decrypts the newest live `jwks` key and up to five `twoFactor` rows at boot,
+with the secret Better-Auth uses (`secretConfig`, versioned secrets of `BETTER_AUTH_SECRETS` included), and logs ONE
+error per finding. It reads through Better-Auth's own adapter (MongoDB and SQL alike), never deletes anything and never
+logs key material. The fixes the error names:
+
+| Data        | Fix                                                                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `jwks`      | Restore the previous secret, or delete the rows of `jwks`: Better-Auth mints a new key on the next request, and JWTs issued under the old key stop verifying |
+| `twoFactor` | Restore the previous secret. Deleting the rows is no fix: each affected user needs two-factor authentication reset and enrolls again                         |
+
+Move a database together with its secret. To change the secret of a deployment that has data, use rotation
+(12.15.5+):
+
+1. Keep the OLD secret as `betterAuth.secret`. It reads everything encrypted before the rotation (that data carries no
+   version).
+2. Name the NEW secret in `betterAuth.secrets`, newest first: `[{ version: 1, value: <new> }]`, or as a string
+   `NSC__BETTER_AUTH__SECRETS="1:<new>"`. Better-Auth's own environment variable `BETTER_AUTH_SECRETS` works as well;
+   `betterAuth.options.secrets` wins over both.
+3. Better-Auth and nest-server now sign cookies and tokens with the new secret, and new data is encrypted with it under
+   its version. Existing sessions end once, because their cookies were signed with the old secret.
+4. For a later change, put the next secret first (`"2:<newer>,1:<new>"`) and keep the previous versions listed as long
+   as data written under them exists.
+
+The old secret can only go once nothing encrypted with it is left: the `jwks` key is replaced (delete its rows, or
+configure Better-Auth's `jwks.rotationInterval`), and every two-factor user enrolled again (backup codes are re-encrypted
+when one is used, TOTP secrets only on a new enrollment). In practice keep it.
+
 ### Configuration Examples
 
 **Via Environment Variable (Recommended):**

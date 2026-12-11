@@ -24,7 +24,19 @@ used to **exact-pin**, to a vulnerable version:
 | `@graphql-tools/utils` | [GHSA-7mx3-vvmw-hjmv](https://github.com/advisories/GHSA-7mx3-vvmw-hjmv) — high: prototype pollution in `mergeDeep`, which runs while the GraphQL schema is assembled. Covers `<=12.0.0`, patched `>=12.0.1` (added 2026-10-06); [GHSA-c4qx-w738-7hr3](https://github.com/advisories/GHSA-c4qx-w738-7hr3) — high: prototype pollution in `mergeIncrementalResult` via non-primitive path segments. Covers `>=10.10.1 <=12.0.1`, patched `>=12.0.2` (published 2026-10-22) | `@nestjs/graphql` declares utils as an **exact pin**: 13.4.5 — the newest 13.x — `12.0.0`, and 14.0.3, the version this framework declares since 12.0.0, `12.0.1`. 12.0.1 clears the first advisory and is covered by the second, so **this entry is load-bearing on 13.x and on 14.0.x**. 14.1.0, the version this framework declares since 12.1.0, pins `12.1.0`, which clears both: there the entry is inert. `@apollo/server` reaches utils too, through `@graphql-tools/schema` / `merge` — and in a lockfile that still holds schema 10.0.x (resolved before 2026-08-12), as **utils 11.x**: vulnerable too, with no 11.x fix, and outside the override key. Lift it with `pnpm update --depth Infinity @graphql-tools/schema @graphql-tools/merge`; the current releases request utils `^12.1.0`, which needs Node >=22.15 — the framework's own floor since 11.42.10 |
 | `multer` | [GHSA-wc9g-mqfw-jrwm](https://github.com/advisories/GHSA-wc9g-mqfw-jrwm), [GHSA-535w-7cp7-47q4](https://github.com/advisories/GHSA-535w-7cp7-47q4), [GHSA-qfvm-cv95-jqjf](https://github.com/advisories/GHSA-qfvm-cv95-jqjf) — high: DoS via crafted multipart input; [GHSA-qvfw-j98x-7q72](https://github.com/advisories/GHSA-qvfw-j98x-7q72) — low: file size limit bypass. Patched `>=2.3.0`; [GHSA-q7qp-rjg7-q26m](https://github.com/advisories/GHSA-q7qp-rjg7-q26m) — high: DoS via a pending asynchronous `fileFilter` after request teardown. Covers `>=2.0.0 <2.5.0`, patched `>=2.5.0` (published 2026-10-22) | `@nestjs/platform-express` declares multer as an **exact pin**: up to 11.2.5 `2.2.0`, 11.2.6 / 11.2.7 `2.4.0`, and so does 12.2.0, the version this framework declared in 12.0.x. 2.4.0 is covered by GHSA-q7qp-rjg7-q26m, so **this entry is load-bearing up to @nestjs/platform-express 12.2.0**. 12.3.2, the version this framework declares since 12.1.0, pins `2.5.0`: there the entry is inert. A direct `multer` dependency does not move the pin: you get both copies, and FileInterceptor uses the vulnerable one |
 
-**Status since 12.12.0** (verified 2026-11-30): **the `ws` entry can go.** `@nestjs/graphql` 14.2.2, the version this
+**Status since 12.15.5** (verified 2026-12-11): **`ws` needs an entry again.** Two advisories published by the ws
+maintainers on 2026-12-09, both high and reachable before any authentication through the GraphQL WebSocket upgrade:
+[GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234) (memory exhaustion
+through retained backing buffers of fragmented messages) and
+[GHSA-w7p6-25gg-jppr](https://github.com/websockets/ws/security/advisories/GHSA-w7p6-25gg-jppr) (an uncaught
+`TypeError` while parsing frames ends the process). Both cover `>=8.0.0 <8.23.2` (and `>=7.0.0 <7.5.15`), patched in
+`ws` 8.23.2. `@nestjs/graphql` 14.2.2, the newest release and the version this framework declares, exact-pins `8.23.0`,
+and the GraphQL WebSocket server runs on that copy, so the `ws` dependency nest-server declares (`8.23.2` since
+12.15.5) does not lift it. Add the entry from "The fix" below and remove it once `@nestjs/graphql` pins `ws` >= 8.23.2.
+Until GitHub's global advisory database lists the two advisories, `pnpm audit` reports nothing for the vulnerable
+version; do not read a green audit as "not affected".
+
+**Status 12.12.0 to 12.15.4** (verified 2026-11-30): **the `ws` entry can go.** `@nestjs/graphql` 14.2.2, the version this
 framework declares since 12.12.0, exact-pins `ws` 8.23.0, which clears GHSA-37g9-w4hg-h9qr; a fresh resolve of
 nest-server's tree with and without the entry yields the same packages, a single `ws@8.23.0`, and the same audit. Raise
 your project's `@nestjs/*` pins to the framework's (`pnpm run update` does it: `@nestjs/graphql` / `@nestjs/apollo`
@@ -87,17 +99,19 @@ entries. None of them is optional in practice.
 Add this to your project's `pnpm-workspace.yaml` (pnpm 11+; in pnpm 10 and earlier it lives under
 `pnpm.overrides` in `package.json`).
 
-**On nest-server 12.9.4 to 12.11.x** this one entry is needed (see "Status 12.9.4 to 12.11.x"); on 12.12.0 and later
-only while your project pins `@nestjs/graphql` below 14.2.2 (see "Status since 12.12.0"):
+**Since nest-server 12.15.5** this one entry is needed (see "Status since 12.15.5"):
 
 ```yaml
 overrides:
-  # GHSA-37g9-w4hg-h9qr (high): memory-exhaustion DoS through unbounded automatic pong replies, before any
-  # authentication. Patched in 8.23.0. @nestjs/graphql 14.2.1 exact-pins ws 8.22.1, and the GraphQL WebSocket
-  # server runs on that copy. Keep the target in LOCKSTEP with the ws version @lenne.tech/nest-server declares
-  # (8.23.0 since 12.9.4). Remove once @nestjs/graphql pins ws >= 8.23.0.
-  'ws@>=8.0.0 <8.23.0': '8.23.0'
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (high): memory exhaustion and a process crash through crafted frames,
+  # before any authentication. Patched in 8.23.2. @nestjs/graphql 14.2.2 exact-pins ws 8.23.0, and the GraphQL
+  # WebSocket server runs on that copy. Keep the target in LOCKSTEP with the ws version @lenne.tech/nest-server
+  # declares (8.23.2 since 12.15.5). Remove once @nestjs/graphql pins ws >= 8.23.2.
+  'ws@>=8.0.0 <8.23.2': '8.23.2'
 ```
+
+On nest-server 12.9.4 to 12.11.x the same entry with `8.23.0` was needed for GHSA-37g9-w4hg-h9qr (see "Status 12.9.4
+to 12.11.x"); the entry above covers that advisory too.
 
 On nest-server **12.0.x** the two entries below are all it takes — a fresh resolve of nest-server 12.0.0's own tree
 with and without every other former entry audits identically. On **12.1.x** neither is needed once your `@nestjs/*`
@@ -147,8 +161,9 @@ way, and remove the entries once your consumers move to minimatch 11 / glob 14.
 successors pin patched ones (`ws` 8.22.0, `js-yaml` 5.5.0). On nest-server 12 remove both entries — an
 inert `ws` entry is not harmless there: pnpm rewrites `graphql-ws`'s `ws` peer range to the override
 target, so a target below 8.22.0 makes `pnpm peers check` report `unmet peer ws`. From 12.9.4 to 12.11.x nest-server 12
-needed its own `ws` entry again, for GHSA-37g9-w4hg-h9qr: replace the 11.x entry with the one from "The fix". Since
-12.12.0 no entry is needed with the framework's `@nestjs/graphql` 14.2.2.
+needed its own `ws` entry again, for GHSA-37g9-w4hg-h9qr; from 12.12.0 to 12.15.4 none was needed with the
+framework's `@nestjs/graphql` 14.2.2. Since 12.15.5 nest-server 12 needs one again: replace the 11.x entry with the one
+from "The fix".
 
 ```yaml
   # nest-server 11.x only (@nestjs/graphql 13 exact-pins ws; GHSA-96hv-2xvq-fx4p, patched >=8.21.0)
@@ -173,9 +188,9 @@ tree to `2.0.11` even though nothing needed help any more.
 
 ### The `ws` target must stay in lockstep with the declared `ws` version
 
-This applies while a project carries a `ws` entry at all: on nest-server 11.x, on 12.9.4 to 12.11.x, and on 12.12.0
-and later while the project pins `@nestjs/graphql` below 14.2.2. `8.23.0`
-(since 12.9.4; `8.22.0` since 12.0.0, `8.21.3` before) is not an arbitrary "latest patch" — it is the version
+This applies while a project carries a `ws` entry at all: on nest-server 11.x, on 12.9.4 to 12.11.x, and since
+12.15.5. `8.23.2` (since 12.15.5; `8.23.0` since 12.9.4, `8.22.0` since 12.0.0, `8.21.3` before) is not an arbitrary
+"latest patch" — it is the version
 `@lenne.tech/nest-server` declares as an ordinary **dependency**, so it is already in your tree whether
 or not you list `ws` yourself. The override target has to equal it.
 
@@ -210,7 +225,8 @@ Commit `package.json`/`pnpm-workspace.yaml` **and** `pnpm-lock.yaml` together.
 > Projects generated from `nest-server-starter` or `lt-monorepo` carry the starter's overrides as they were when the
 > project was created. From 12.9.4 to 12.11.x that was not enough for `ws`: their entry `'ws@>=8.0.0 <8.22.1': 8.22.1`
 > misses the exact `8.22.1` that `@nestjs/graphql` 14.2.1 requests and must be **replaced** by the entry from "The fix"
-> (see the rule above). On 12.12.0, with `@nestjs/graphql` raised to 14.2.2, remove the `ws` entry instead.
+> (see the rule above). On 12.12.0, with `@nestjs/graphql` raised to 14.2.2, remove the `ws` entry instead. Since
+> 12.15.5 add the entry from "The fix" again; a project that kept an older 8.x entry raises its key and target together.
 
 ## Rules for writing your own overrides
 

@@ -15,6 +15,7 @@ import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better
 import { withSqlStorage } from './better-auth-sql.helper.js';
 import { jwtSessionEnded } from './core-better-auth-jwt-session.cache.js';
 import { projectProvidesOpenApiPlugin } from './core-better-auth-openapi.helper.js';
+import { normalizeBetterAuthSecrets } from './core-better-auth-signing-secret.helper.js';
 import {
   isPasskeyConfigured,
   isTwoFactorConfigured,
@@ -641,6 +642,7 @@ export function buildBetterAuthOptions(options: CreateBetterAuthOptions): Better
 
   const sessionOptions = resolveSessionOptions(config);
 
+  const rotationSecrets = normalizeBetterAuthSecrets(config.secrets);
   const betterAuthConfig: Record<string, unknown> = {
     // Through Nest's logger; a project's own `options.logger` is merged over it (see below).
     logger: { log: logThroughNest },
@@ -759,6 +761,9 @@ export function buildBetterAuthOptions(options: CreateBetterAuthOptions): Better
     ...(errorUrl && { onAPIError: { errorURL: errorUrl } }),
     plugins,
     secret: validation.resolvedSecret || config.secret,
+    // Secret rotation (12.15.5): the first entry signs and encrypts, `secret` keeps reading data written before it.
+    // `options.secrets` (merged below) wins; without either Better-Auth reads BETTER_AUTH_SECRETS itself.
+    ...(rotationSecrets && { secrets: rotationSecrets }),
     socialProviders,
     user: {
       additionalFields,
