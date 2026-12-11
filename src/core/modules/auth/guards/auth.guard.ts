@@ -8,6 +8,7 @@ import {
   isAgentCallContext,
   resolveAgentCallRequest,
 } from '../../../common/helpers/execution-context-request.helper.js';
+import { rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper.js';
 import { enforceApiTokenRoute, getApiTokenContext } from '../../api-token/core-api-token.helpers.js';
 import { BetterAuthTokenService } from '../../better-auth/better-auth-token.service.js';
 import { BetterAuthenticatedUser } from '../../better-auth/better-auth.types.js';
@@ -271,6 +272,7 @@ function createAuthGuard(type?: AuthGuardStrategy | string | string[]): Type<IAu
         // Verify token and load user
         return await this.tokenService.verifyAndLoadUser(token);
       } catch (error) {
+        rethrowDatabaseOutage(error);
         this.logger.debug(
           `BetterAuth token verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         );
@@ -314,6 +316,8 @@ function createAuthGuard(type?: AuthGuardStrategy | string | string[]): Type<IAu
      */
     handleRequest(err: Error | null, user: any, info: any, _context: ExecutionContext): TUser {
       if (err) {
+        // The user lookup failed because the database is unreachable: 503, not "invalid token" (12.16.0)
+        rethrowDatabaseOutage(err);
         throw new InvalidTokenException();
       }
       if (!user) {

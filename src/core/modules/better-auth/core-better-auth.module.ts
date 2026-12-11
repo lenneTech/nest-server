@@ -15,7 +15,7 @@ import type { Connection } from 'mongoose';
 
 import { maskEmail } from '../../common/helpers/logging.helper.js';
 import { getPersistenceRuntime } from '../../common/persistence/persistence-runtime.registry.js';
-import { IBetterAuth, ICorsConfig } from '../../common/interfaces/server-options.interface.js';
+import { IBetterAuth, ICookiesConfig, ICorsConfig } from '../../common/interfaces/server-options.interface.js';
 import { BrevoService } from '../../common/services/brevo.service.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { RolesGuardRegistry } from '../auth/guards/roles-guard-registry.js';
@@ -43,6 +43,7 @@ import { CoreBetterAuthEmailVerificationService } from './core-better-auth-email
 import { CoreBetterAuthPathGuardMiddleware } from './core-better-auth-path-guard.middleware.js';
 import { CoreBetterAuthRateLimitMiddleware } from './core-better-auth-rate-limit.middleware.js';
 import { CoreBetterAuthRateLimiter } from './core-better-auth-rate-limiter.service.js';
+import { isBetterAuthJwtEnabled } from './core-better-auth-jwt-default.helper.js';
 import { resolveBetterAuthSigningSecret } from './core-better-auth-signing-secret.helper.js';
 import { revokeApiTokensOfUser } from '../api-token/core-api-token.registry.js';
 import { getInFlightResetPassword } from './core-better-auth-password-reset.registry.js';
@@ -660,6 +661,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
       fallbackSecrets: effectiveFallbackSecrets,
       serverAppUrl: effectiveServerAppUrl,
       serverBaseUrl: effectiveServerBaseUrl,
+      serverCookiesConfig: globalConfig?.cookies,
       serverCorsConfig: effectiveServerCorsConfig,
       serverEnv: effectiveServerEnv,
     });
@@ -1060,6 +1062,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
       fallbackSecrets?: (string | undefined)[];
       serverAppUrl?: string;
       serverBaseUrl?: string;
+      serverCookiesConfig?: boolean | ICookiesConfig;
       serverCorsConfig?: boolean | ICorsConfig;
       serverEnv?: string;
     },
@@ -1122,6 +1125,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
               sendVerificationEmail,
               serverAppUrl: options?.serverAppUrl,
               serverBaseUrl: options?.serverBaseUrl,
+              serverCookiesConfig: options?.serverCookiesConfig,
               serverCorsConfig: options?.serverCorsConfig,
               serverEnv: options?.serverEnv,
             };
@@ -1236,8 +1240,13 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
       return false;
     };
 
-    // JWT and 2FA are enabled by default unless explicitly disabled
-    if (!isExplicitlyDisabled(config.jwt)) {
+    // JWT by the rule the plugin registration follows (12.16.0: unset → on only while cookies are off), 2FA by default
+    if (
+      isBetterAuthJwtEnabled(
+        config.jwt,
+        ConfigService.configFastButReadOnly?.cookies as boolean | ICookiesConfig | undefined,
+      )
+    ) {
       features.push('JWT');
     }
     if (!isExplicitlyDisabled(config.twoFactor)) {

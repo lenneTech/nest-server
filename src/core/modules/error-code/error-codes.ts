@@ -633,6 +633,20 @@ export const LtnsErrors = {
     },
   },
 
+  /**
+   * The database could not be reached for this request (12.16.0): a restarting server, a primary stepping down, a reset
+   * connection. Answered with 503 by `DatabaseUnavailableFilter`, with `Retry-After` when repeating the
+   * request is safe.
+   */
+  DATABASE_UNAVAILABLE: {
+    code: 'LTNS_0903',
+    message: 'Database temporarily unavailable',
+    translations: {
+      de: 'Die Datenbank ist vorübergehend nicht erreichbar. Bitte versuchen Sie es gleich noch einmal.',
+      en: 'The database is temporarily unavailable. Please try again shortly.',
+    },
+  },
+
   // =====================================================
   // System Setup Errors (LTNS_0050-LTNS_0059)
   // =====================================================

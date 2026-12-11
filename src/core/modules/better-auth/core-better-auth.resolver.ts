@@ -5,6 +5,7 @@ import { Request, Response } from 'express';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { RoleEnum } from '../../common/enums/role.enum.js';
 import { maskEmail } from '../../common/helpers/logging.helper.js';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 import { ErrorCode } from '../error-code/error-codes.js';
 import {
   BetterAuth2FAResponse,
@@ -363,6 +364,7 @@ export class CoreBetterAuthResolver {
 
       throw new UnauthorizedException(ErrorCode.INVALID_CREDENTIALS);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(
         `[SignIn] Sign-in failed for ${maskEmail(email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );
@@ -532,6 +534,7 @@ export class CoreBetterAuthResolver {
 
       throw new BadRequestException(ErrorCode.SIGNUP_FAILED);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       this.logger.debug(`Sign-up error: ${errorMessage}`);
       if (errorMessage.includes('already exists')) {
@@ -626,6 +629,7 @@ export class CoreBetterAuthResolver {
 
       throw new UnauthorizedException(ErrorCode.INVALID_2FA_CODE);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`2FA verification error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       throw new UnauthorizedException(ErrorCode.INVALID_2FA_CODE);
     }
@@ -685,6 +689,7 @@ export class CoreBetterAuthResolver {
         totpUri: response.totpURI,
       };
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`2FA enable error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return { error: error instanceof Error ? error.message : 'Failed to enable 2FA', success: false };
     }
@@ -729,6 +734,7 @@ export class CoreBetterAuthResolver {
 
       return response?.status === true;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`2FA disable error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return false;
     }
@@ -771,6 +777,7 @@ export class CoreBetterAuthResolver {
 
       return response?.backupCodes || null;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`Generate backup codes error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }
@@ -820,6 +827,7 @@ export class CoreBetterAuthResolver {
         success: true,
       };
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`Passkey challenge error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return { error: error instanceof Error ? error.message : 'Failed to get passkey challenge', success: false };
     }
@@ -867,6 +875,7 @@ export class CoreBetterAuthResolver {
         name: pk.name,
       }));
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`List passkeys error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }
@@ -914,6 +923,7 @@ export class CoreBetterAuthResolver {
 
       return response?.status === true;
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`Delete passkey error: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return false;
     }

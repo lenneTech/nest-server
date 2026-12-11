@@ -15,6 +15,7 @@ import {
 } from '../../common/helpers/execution-context-request.helper.js';
 
 import { RoleEnum } from '../../common/enums/role.enum.js';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 import { ApiTokenKind } from '../api-token/core-api-token.constants.js';
 import { enforceApiTokenRoute } from '../api-token/core-api-token.helpers.js';
 import { ErrorCode } from '../error-code/index.js';
@@ -82,6 +83,7 @@ export class BetterAuthRolesGuard implements CanActivate {
       }
       return await tokenService.verifyAndLoadUser(token);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(`Token verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }

@@ -43,11 +43,13 @@ describe('PostgreSQL e2e coverage', () => {
     // 21 since phase 6: three MySQL / MariaDB suites that never touch the default source — no PostgreSQL coverage lost.
     // 22 since DEV-3901: the sync contract matrix runs every PostgreSQL engine itself — no PostgreSQL coverage lost
     // 23 since DEV-3903: the clock-skew suite boots its server processes on PostgreSQL itself — no coverage lost
+    // 24 since 12.16.0: the MariaDB outage suite creates its MariaDB database itself; the PostgreSQL outage is the
+    // shared outage suite's run in this project — no coverage lost
     const excluded = Object.keys(POSTGRES_E2E_EXCLUDED).length;
     expect(
       excluded,
       `${excluded} of ${e2eFiles.size} suites are excluded from the postgres project`,
-    ).toBeLessThanOrEqual(23);
+    ).toBeLessThanOrEqual(24);
     expect(e2eFiles.size - excluded).toBeGreaterThan(90);
   });
 });

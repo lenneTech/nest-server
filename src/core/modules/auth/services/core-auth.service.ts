@@ -15,6 +15,7 @@ import { getStringIds } from '../../../common/helpers/db.helper.js';
 import { prepareServiceOptions } from '../../../common/helpers/service.helper.js';
 import { ServiceOptions } from '../../../common/interfaces/service-options.interface.js';
 import { ConfigService } from '../../../common/services/config.service.js';
+import { rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper.js';
 import { CoreBetterAuthUserMapper } from '../../better-auth/core-better-auth-user.mapper.js';
 import { CoreBetterAuthService } from '../../better-auth/core-better-auth.service.js';
 import { ErrorCode } from '../../error-code/index.js';
@@ -511,6 +512,7 @@ export class CoreAuthService {
       // Check if response indicates successful authentication
       return !!(response && 'user' in response && response.user);
     } catch (error) {
+      rethrowDatabaseOutage(error);
       this.logger.debug(
         `IAM password verification failed for ${email}: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );

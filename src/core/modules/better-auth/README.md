@@ -47,7 +47,7 @@ const config = {
 
 ### Built-in Plugins
 
-- **JWT Tokens** - For API clients and stateless authentication (**enabled by default**)
+- **JWT Tokens** - For API clients and stateless authentication (**on by default only while cookies are off**; `jwt: true` for clients that send JWTs next to the cookie, since 12.16.0)
 - **Two-Factor Authentication (2FA)** - TOTP-based second factor (**enabled by default**)
 - **Passkey/WebAuthn** - Passwordless authentication (**enabled by default**, requires resolvable URLs)
 - **Email Verification** - Verify user email addresses (**enabled by default** since v11.13.0)
@@ -185,7 +185,7 @@ betterAuth: { enabled: false } // Disable (allows pre-configuration)
 
 **Default values (used when not configured):**
 
-- **JWT**: Enabled by default
+- **JWT**: Enabled by default only while cookies are off (12.16.0; `jwt: true` switches it on next to cookies)
 - **2FA/TOTP**: Enabled by default (users can optionally set up 2FA)
 - **Passkey**: Enabled by default (requires resolvable URLs via `baseUrl`, `appUrl`, or `env: 'local'`)
 - **Secret**: Falls back to `jwt.secret` → `jwt.refresh.secret` → auto-generated
@@ -458,7 +458,7 @@ The following table shows which features are active based on your configuration:
 **Key points:**
 
 - **BetterAuth** is enabled by default (zero-config)
-- **JWT** is enabled by default (stateless authentication)
+- **JWT** is enabled by default only while cookies are off (12.16.0; `jwt: true` for native apps and cross-site clients)
 - **2FA/TOTP** is enabled by default (users can optionally set up 2FA)
 - **Passkey/WebAuthn** is enabled by default, but requires resolvable URLs:
   - Explicitly: `passkey.rpId`, `passkey.origin`, `trustedOrigins`
@@ -496,7 +496,7 @@ The following table shows which features are active based on your configuration:
 export default {
   // ... other config
 
-  // MINIMAL: Just enable BetterAuth (JWT enabled by default)
+  // MINIMAL: Just enable BetterAuth (JWT on only while cookies are off, 12.16.0)
   betterAuth: true,
 
   // OR with customization:
@@ -506,8 +506,10 @@ export default {
     // baseUrl: 'http://localhost:3000', // Default
     // basePath: '/iam', // Default
 
-    // JWT Plugin - ENABLED BY DEFAULT (no config needed)
-    // Only add this block to customize or explicitly disable
+    // JWT Plugin - since 12.16.0 on by default only while cookies are off (`cookies: false`). With cookies the
+    // browser needs no JWT, and the plugin would let a script in the page mint a portable bearer token through
+    // GET /iam/token. Switch it on for clients that send JWTs next to the cookie (a native app, a frontend on
+    // another site); setting this block switches it on.
     jwt: {
       expiresIn: '30m', // Default: '15m'
       // enabled: false,  // Uncomment to disable JWT
@@ -1101,13 +1103,13 @@ Better-Auth provides a rich plugin ecosystem. This module uses a **hybrid approa
 
 ### Built-in Plugins
 
-| Plugin         | Default State | Config to Disable  | Default Values                                                 |
-| -------------- | ------------- | ------------------ | -------------------------------------------------------------- |
-| **JWT**        | **ENABLED**   | `jwt: false`       | `expiresIn: '15m'`                                             |
-| **Two-Factor** | **ENABLED**   | `twoFactor: false` | `appName: 'Nest Server'`                                       |
-| **Passkey**    | **ENABLED**   | `passkey: false`   | Auto-detected from `baseUrl`/`appUrl`, `rpName: 'Nest Server'` |
+| Plugin         | Default State                                             | Config to Disable              | Default Values                                                 |
+| -------------- | --------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------- |
+| **JWT**        | **ON while `cookies: false`**, off with cookies (12.16.0) | `jwt: false` (on: `jwt: true`) | `expiresIn: '15m'`                                             |
+| **Two-Factor** | **ENABLED**                                               | `twoFactor: false`             | `appName: 'Nest Server'`                                       |
+| **Passkey**    | **ENABLED**                                               | `passkey: false`               | Auto-detected from `baseUrl`/`appUrl`, `rpName: 'Nest Server'` |
 
-**All three plugins are enabled by default** - no configuration needed. Passkey requires resolvable URLs to function (via `baseUrl`, `appUrl`, or `env: 'local'/'ci'/'e2e'`). If URLs cannot be resolved, Passkey is disabled with a warning (graceful degradation).
+**Two-Factor and Passkey are enabled by default; JWT is on by default only while cookies are off** (since 12.16.0: with cookies the browser needs no JWT, and `GET /iam/token` would let a script in the page turn the httpOnly cookie into a portable bearer token). Passkey requires resolvable URLs to function (via `baseUrl`, `appUrl`, or `env: 'local'/'ci'/'e2e'`). If URLs cannot be resolved, Passkey is disabled with a warning (graceful degradation).
 
 #### Minimal Syntax (Recommended for Development)
 
@@ -1153,7 +1155,7 @@ const config = {
 };
 ```
 
-**Note:** All three plugins (JWT, 2FA, Passkey) are enabled by default. Passkey requires resolvable URLs to function. Use `false` or `{ enabled: false }` to disable any plugin.
+**Note:** 2FA and Passkey are enabled by default, JWT only while cookies are off (12.16.0). Passkey requires resolvable URLs to function. Use `false` or `{ enabled: false }` to disable any plugin.
 
 ### Dynamic Plugins (plugins Array)
 
@@ -1413,16 +1415,16 @@ const config = {
 
 When enabled, Better-Auth exposes the following endpoints at the configured `basePath` (default: `/iam`):
 
-| Endpoint               | Method | Description                   |
-| ---------------------- | ------ | ----------------------------- |
-| `/iam/sign-up/email`   | POST   | Register new user             |
-| `/iam/sign-in/email`   | POST   | Sign in with email/password   |
-| `/iam/sign-out`        | GET    | Sign out (invalidate session) |
-| `/iam/session`         | GET    | Get current session           |
-| `/iam/token`           | GET    | Get fresh JWT token           |
-| `/iam/forgot-password` | POST   | Request password reset        |
-| `/iam/reset-password`  | POST   | Reset password with token     |
-| `/iam/verify-email`    | POST   | Verify email address          |
+| Endpoint               | Method | Description                                           |
+| ---------------------- | ------ | ----------------------------------------------------- |
+| `/iam/sign-up/email`   | POST   | Register new user                                     |
+| `/iam/sign-in/email`   | POST   | Sign in with email/password                           |
+| `/iam/sign-out`        | POST   | Sign out (invalidate session)                         |
+| `/iam/session`         | GET    | Get current session                                   |
+| `/iam/token`           | GET    | Get fresh JWT token (only while the JWT plugin is on) |
+| `/iam/forgot-password` | POST   | Request password reset                                |
+| `/iam/reset-password`  | POST   | Reset password with token                             |
+| `/iam/verify-email`    | POST   | Verify email address                                  |
 
 ### In the Swagger document (since 11.42.9)
 

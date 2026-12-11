@@ -13,6 +13,7 @@ import { GraphQLModule } from '@nestjs/graphql';
 import type { Context } from 'graphql-ws';
 import graphqlUploadExpress from 'graphql-upload/graphqlUploadExpress.mjs';
 
+import { DatabaseUnavailableFilter } from './core/common/filters/database-unavailable.filter.js';
 import { MongooseCastErrorFilter } from './core/common/filters/mongoose-cast-error.filter.js';
 import { merge } from './core/common/helpers/config.helper.js';
 import { processGraphQlUploadRequest } from './core/common/helpers/graphql-upload.helper.js';
@@ -444,6 +445,16 @@ export class CoreModule implements NestModule {
       providers.push({
         provide: APP_INTERCEPTOR,
         useClass: ResponseModelInterceptor,
+      });
+    }
+
+    // DatabaseUnavailableFilter (12.16.0): an error that means the database was briefly unreachable answers 503 instead
+    // of 500, wherever it was thrown (middleware, guard, handler). It claims only such errors, so every other error
+    // reaches the filters it reached before.
+    if (config.security?.databaseUnavailableFilter !== false) {
+      providers.push({
+        provide: APP_FILTER,
+        useClass: DatabaseUnavailableFilter,
       });
     }
 

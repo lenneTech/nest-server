@@ -715,6 +715,21 @@ address; otherwise it uses ONE counter per path for everybody (`no-trusted-ip|<p
 Pinned by `tests/unit/better-auth-client-ip.spec.ts`, which runs Better-Auth's own `getIPFromHeader()` on what nest-server
 produces (mutations `better-auth-forward-raw-client-ip`, `two-factor-sign-in-without-client-ip`).
 
+## 14. An unreachable database is not "no session" (12.16.0)
+
+Every lookup on the authentication path (session by token, JWT session binding, JWKS key, user mapping, legacy user,
+IAM password check) used to catch its error and answer "nothing found". During a database outage that read as an
+anonymous request: a signed-in user got 401 and every frontend signed them out; a sign-in answered "invalid
+credentials". Each such catch block now starts with `rethrowDatabaseOutage(error)`, and `DatabaseUnavailableFilter`
+answers 503 (`.claude/rules/configurable-features.md` → Database Unavailable Filter).
+
+| Rule | Why |
+|---|---|
+| A new catch block that turns a failed lookup into "no user", "invalid", `null` or `false` calls `rethrowDatabaseOutage(error)` first | one catch without it brings the 401 back for every request that passes through it (mutations `auth-middleware-swallows-outage`, `legacy-guard-outage-as-invalid-token`) |
+| A response of Better-Auth's handler goes through `sendBetterAuthResponse()` | Better-Auth catches the error in its own route and answers 500; only its logger sees it (`noteBetterAuthDatabaseOutage()` in `logThroughNest()`), and `sendBetterAuthResponse()` turns that 500 into the outage (mutation `better-auth-route-outage-as-500`). A project that replaces `options.logger` loses this and gets Better-Auth's 500 |
+| Sign-out stays a success during an outage: `POST <basePath>/sign-out` is the one route on which the Better-Auth middleware and `RolesGuard.tryIdentifyOptionalUser()` do not rethrow (`isIamSignOutRequest()`) | it clears the cookies; the session ends at its expiry. Only the server can clear the httpOnly session cookie: a 503 kept the browser signed in, and the next person at a shared device was its owner once the database was back (mutations `sign-out-outage-keeps-cookie-middleware`, `sign-out-outage-keeps-cookie-guard`) |
+| The SQL session lookup (`liveSession()`) rethrows like the MongoDB one | without it a session token sent as bearer answered 401 on PostgreSQL, MySQL and MariaDB (mutation `sql-session-lookup-swallows-outage`) |
+
 ## Summary
 
 | Principle | Requirement |
@@ -734,3 +749,4 @@ produces (mutations `better-auth-forward-raw-client-ip`, `two-factor-sign-in-wit
 | SQL source | Better-Auth follows the users table; the framework reaches its data through `BetterAuthSqlStore`, ids stay strings (§11) |
 | JWT | Bound to its session (`sid`), verified in `verifyJwtToken()` only, resolved by `getJwtSession()` (§12) |
 | Client IP | Requests for Better-Auth's handler carry `request.ip` once `trustProxy` is decided (`applyBetterAuthClientIp()`), so its own rate limit counts per client (§13) |
+| Database outage | A failed lookup on the auth path rethrows an outage (`rethrowDatabaseOutage()`), never "no session": 503, not 401 (§14) |

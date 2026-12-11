@@ -220,12 +220,13 @@ export class ServerModule {}
 
 #### Zero-Config (Default):
 
-BetterAuth is **enabled by default** with JWT + 2FA. No configuration required!
+BetterAuth is **enabled by default** with 2FA. No configuration required! The JWT plugin is on by default only while
+cookies are off (12.16.0); set `betterAuth.jwt: true` for clients that send JWTs next to the cookie.
 
 ```typescript
 const config = {
   // BetterAuth is automatically enabled with:
-  // - JWT tokens (for API clients)
+  // - session cookies (httpOnly); JWT tokens only with cookies: false or betterAuth.jwt: true
   // - 2FA/TOTP (users can enable it in settings)
   // No betterAuth config needed!
 
