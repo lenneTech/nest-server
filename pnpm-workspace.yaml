@@ -69,10 +69,10 @@ peerDependencyRules:
 # Security overrides — ONLY entries that change the resolved tree. Empty from 12.1.0 to 12.9.3; i18next 26 since
 # 12.10.0 (below). ws 8 -> 8.23.0 (GHSA-37g9-w4hg-h9qr, 12.9.4 to 12.11.3) left in 12.12.0: @nestjs/graphql 14.2.2
 # exact-pins ws 8.23.0 itself; two fresh resolves with and without the entry gave the identical package set and the
-# same audit (verified 2026-11-30). minimatch 11 -> 11.0.9 (12.10.0 to 12.10.1) left in 12.11.0: @nestjs/cli 12.0.15
-# exact-pins 11.0.9 itself; two fresh resolves with and without the entry gave the identical package set. The
-# minimatch 10.x copies (dev tooling) stay: GHSA-c859-jr93-m5j4 has no 10.x fix and is declared in auditConfig
-# (since 2026-12-02).
+# same audit (verified 2026-11-30); back since 12.15.5 for two newer advisories (below). minimatch 11 -> 11.0.9
+# (12.10.0 to 12.10.1) left in 12.11.0: @nestjs/cli 12.0.15 exact-pins 11.0.9 itself; two fresh resolves with and
+# without the entry gave the identical package set. The minimatch 10.x copies (dev tooling) stay: GHSA-c859-jr93-m5j4
+# has no 10.x fix and is declared in auditConfig (since 2026-12-02).
 #
 # They do NOT reach consumers of the published package: `overrides:` is honoured only for the ROOT
 # project of an install. A green `pnpm audit` here says nothing about a consumer's tree, which is why
@@ -111,12 +111,28 @@ overrides:
   # 2026-12-08: raised 11.0.10 -> 11.0.11, key with it. GHSA-2mvf-44v5-7m6v (low, >= 11.0.6 <= 11.0.10, patched 11.0.11:
   # `defaults()` leaves inherited options out of the cache key, a residual of GHSA-3924) covers 11.0.10.
   # GHSA-49wm-jrhm-7jr8 (low, >= 11.0.3 <= 11.0.11, patched 11.0.12: `null`, `NaN` and `±Infinity` options share one
-  # cache key) still covers 11.0.11; 11.0.12 was published 2026-12-08 18:07 UTC and clears minimumReleaseAge on
-  # 2026-12-09 18:08 UTC, raise to it then. Both are repository advisories only (not in GitHub's global database on
-  # 2026-12-08) and both need matcher options an attacker controls, which no consumer here passes. @nestjs/cli 12.0.15
-  # still exact-pins 11.0.9, glob 14.0.8 asks ^11.0.8, @ts-morph/common 0.29.1 ^11.0.1. Remove once every consumer
+  # cache key) still covers 11.0.11.
+  # 2026-12-10: raised 11.0.11 -> 11.0.12, key with it, now that 11.0.12 (published 2026-12-08 18:07 UTC) cleared
+  # minimumReleaseAge: it clears GHSA-49wm-jrhm-7jr8. Both advisories were repository advisories only when the target
+  # moved, and both need matcher options an attacker controls, which no consumer here passes. @nestjs/cli 12.0.15
+  # still exact-pins 11.0.9, glob 14.0.9 asks ^11.0.8, @ts-morph/common 0.29.1 ^11.0.1. Remove once every consumer
   # resolves >= the target itself.
-  'minimatch@>=11.0.0 <11.0.11': '11.0.11'
+  'minimatch@>=11.0.0 <11.0.12': '11.0.12'
+  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (moderate, css-what >= 3.0.0 < 8.1.0, patched 8.1.0;
+  # in GitHub's global database since 2026-12-10 00:04 UTC): reached only through @compodoc/compodoc 2.0.0 > cheerio >
+  # cheerio-select / css-select, which ask ^6.1.0 — dev tooling, no 6.x fix exists. Target 8.1.0 (published
+  # 2026-12-02), a new major: ESM-only, which Node >= 20.19 loads from CommonJS, and `compodoc -p tsconfig.json` builds
+  # the documentation with it (verified 2026-12-10). Remove once cheerio-select / css-select ask >= 8.1.0 themselves.
+  'css-what@<8.1.0': '8.1.0'
+  # GHSA-rx28-c24h-x234 (high: an incomplete message sent in fragments keeps a large backing buffer alive per fragment,
+  # memory exhaustion) and GHSA-w7p6-25gg-jppr (high: timed frames trigger an uncaught TypeError that ends the process),
+  # both ws >= 8.0.0 < 8.23.2, patched 8.23.2 (published 2026-12-09 20:45 UTC); repository advisories only, not in
+  # GitHub's global database on 2026-12-11, so `pnpm audit` does not report them. Any peer reaches them before
+  # authentication, through the WebSocket upgrade. The GraphQL WebSocket server runs on @nestjs/graphql's own ws, which
+  # 14.2.2 (newest) exact-pins at 8.23.0, so the declared `ws` dependency alone cannot lift it. Target in lockstep with
+  # the declared `ws` version (docs/security-overrides.md). Remove once @nestjs/graphql pins ws >= 8.23.2. Verified
+  # 2026-12-11.
+  'ws@>=8.0.0 <8.23.2': '8.23.2'
 
 # Supply-chain hold-back: never resolve a version published less than a day ago, so a compromised
 # release has time to be detected and unpublished. pnpm 11's own default, set explicitly so the policy
