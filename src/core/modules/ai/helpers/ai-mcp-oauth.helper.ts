@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 
 import { resolveServerUrls } from '../../../common/helpers/cookies.helper.js';
+import { withoutTrailingSlashes } from '../../../common/helpers/trailing-slash.helper.js';
 import { ConfigService } from '../../../common/services/config.service.js';
 import { CoreAiMcpOAuthService } from '../services/core-ai-mcp-oauth.service.js';
 import { IMountedMcpOAuth, setMountedMcpOAuth } from './ai-mcp-oauth.registry.js';
@@ -185,15 +186,19 @@ function guardErrorRedirects(
   router: (req: any, res: any, next: (error?: unknown) => void) => void,
 ): (req: any, res: any, next: (error?: unknown) => void) => void {
   return (req, res, next) => {
-    if (
-      String(req.path ?? '')
-        .toLowerCase()
-        .replace(/\/+$/, '') === '/authorize'
-    ) {
+    if (isMcpAuthorizePath(req.path)) {
       refuseUnvouchedErrorRedirects(res);
     }
     router(req, res, next);
   };
+}
+
+/**
+ * Whether an Express request path is the OAuth `/authorize` route, case and trailing slashes ignored (12.16.1). The
+ * router is mounted at the root, so every request no route answered passes here: the slashes are trimmed in linear time.
+ */
+export function isMcpAuthorizePath(path: unknown): boolean {
+  return withoutTrailingSlashes(String(path ?? '').toLowerCase()) === '/authorize';
 }
 
 /** Answers an error redirect of the SDK directly unless the request reached the provider's `authorize` */

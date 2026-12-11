@@ -9526,7 +9526,7 @@
       "id": "sign-out-outage-keeps-cookie-middleware",
       "defect": "12.16.0 review — CoreBetterAuthMiddleware rethrew a database outage on POST /iam/sign-out too: the 503 left the httpOnly session cookie in the browser, and the next person at a shared device was signed in as its owner once the database was back.",
       "file": "src/core/modules/better-auth/core-better-auth.middleware.ts",
-      "find": "    if (!isIamSignOutRequest(req, this.betterAuthService.getBasePath())) {\n      rethrowDatabaseOutage(error);\n    }\n",
+      "find": "    if (classifyDatabaseOutage(error) && !isIamSignOutRequest(req, this.betterAuthService.getBasePath())) {\n      rethrowDatabaseOutage(error);\n    }\n",
       "replace": "    rethrowDatabaseOutage(error);\n",
       "specs": [
         "tests/database-outage.e2e-spec.ts",
@@ -9538,7 +9538,7 @@
       "id": "sign-out-outage-keeps-cookie-guard",
       "defect": "12.16.0 review — RolesGuard.tryIdentifyOptionalUser() rethrew a database outage on the public POST /iam/sign-out (legacy and IAM authentication): the sign-out answered 503 and the httpOnly session cookie stayed in the browser.",
       "file": "src/core/modules/auth/guards/roles.guard.ts",
-      "find": "      if (\n        !(\n          this.betterAuthService?.isEnabled() &&\n          isIamSignOutRequest(this.getRequest(context), this.betterAuthService.getBasePath())\n        )\n      ) {\n        rethrowDatabaseOutage(error);\n      }\n",
+      "find": "      if (\n        classifyDatabaseOutage(error) &&\n        !(\n          this.betterAuthService?.isEnabled() &&\n          isIamSignOutRequest(this.getRequest(context), this.betterAuthService.getBasePath())\n        )\n      ) {\n        rethrowDatabaseOutage(error);\n      }\n",
       "replace": "      rethrowDatabaseOutage(error);\n",
       "specs": [
         "tests/database-outage.e2e-spec.ts",
@@ -9566,6 +9566,39 @@
       "replace": "    this.report(outage, exception, `${request?.method} ${String(request?.originalUrl ?? '').split('?')[0]}`);\n",
       "specs": [
         "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sign-out-outage-ignores-global-prefix",
+      "defect": "12.16.1 — under a global prefix or URI versioning (POST /api/iam/sign-out) the sign-out during a database outage answered 503 and the httpOnly session cookie stayed in the browser: isIamSignOutRequest() compared the whole path with <basePath>/sign-out, while the middleware sees the prefixed path.",
+      "file": "src/core/modules/better-auth/core-better-auth-outage.helper.ts",
+      "find": "  return withoutTrailingSlashes(path).toLowerCase().endsWith(target);\n",
+      "replace": "  return withoutTrailingSlashes(path).toLowerCase() === target;\n",
+      "specs": [
+        "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "better-auth-sign-out-check-quadratic-trim",
+      "defect": "12.16.1 — isIamSignOutRequest() trimmed trailing slashes with /\\/+$/, which backtracks once per slash of a run inside the path: an anonymous POST with 16,000 slashes blocked the event loop for 0.1 to 0.7 s depending on the Node.js version, from every catch of the Better-Auth middleware.",
+      "file": "src/core/common/helpers/trailing-slash.helper.ts",
+      "find": "  let end = value.length;\n  while (end > 0 && value.charCodeAt(end - 1) === 47 /* '/' */) {\n    end--;\n  }\n  return value.slice(0, end);\n",
+      "replace": "  return value.replace(/\\/+$/, '');\n",
+      "specs": [
+        "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-oauth-authorize-path-quadratic-trim",
+      "defect": "12.16.1 — the MCP OAuth router's /authorize guard trimmed trailing slashes with /\\/+$/. The router is mounted at the root, so with ai.mcp.oauth on every request no route answered ran the regex: an anonymous request with 16,000 slashes in its path blocked the event loop for about 0.1 s.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-oauth.helper.ts",
+      "find": "  return withoutTrailingSlashes(String(path ?? '').toLowerCase()) === '/authorize';\n",
+      "replace": "  return String(path ?? '').toLowerCase().replace(/\\/+$/, '') === '/authorize';\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-error-redirect.spec.ts"
       ],
       "driverSpecific": false
     }

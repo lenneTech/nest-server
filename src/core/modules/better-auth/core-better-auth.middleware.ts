@@ -9,7 +9,7 @@ import { isLegacyJwt } from './core-better-auth-token.helper.js';
 import { BetterAuthSessionUser, CoreBetterAuthUserMapper, MappedUser } from './core-better-auth-user.mapper.js';
 import { convertExpressHeaders, extractSessionToken } from './core-better-auth-web.helper.js';
 import { CoreBetterAuthService } from './core-better-auth.service.js';
-import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
+import { classifyDatabaseOutage, rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 
 /**
  * Extended Express Request with Better-Auth session data
@@ -252,7 +252,8 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
    * `CoreBetterAuthController.signOut()` clears the cookies and answers success.
    */
   protected rethrowOutage(error: unknown, req: Request): void {
-    if (!isIamSignOutRequest(req, this.betterAuthService.getBasePath())) {
+    // Only an outage reads the path: every other caught error (a garbage credential) skips it
+    if (classifyDatabaseOutage(error) && !isIamSignOutRequest(req, this.betterAuthService.getBasePath())) {
       rethrowDatabaseOutage(error);
     }
   }
