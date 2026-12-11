@@ -4511,6 +4511,28 @@
         "tests/unit/better-auth-client-ip.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "better-auth-signing-secret-ignores-rotation",
+      "defect": "11.46.15 \u2014 with Better-Auth\u2019s secret rotation (betterAuth.secrets, options.secrets, BETTER_AUTH_SECRETS) nest-server signed its session cookies with betterAuth.secret, the OLD secret, while Better-Auth verified them with the current one: after a sign-in through nest-server, /iam/get-session found no session and /iam/token answered 401.",
+      "file": "src/core/modules/better-auth/core-better-auth-signing-secret.helper.ts",
+      "find": "    (authInstance ? betterAuthRotationSecret(options?.secrets) : undefined) ||\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-signing-secret.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "better-auth-signing-secret-trims-options-secrets",
+      "defect": "11.46.15 — a betterAuth.options.secrets value with surrounding whitespace (a secret file read with its trailing newline) reaches Better-Auth verbatim; nest-server trimmed it, so both signed with different secrets and Better-Auth's own routes refused every cookie nest-server set.",
+      "file": "src/core/modules/better-auth/core-better-auth-signing-secret.helper.ts",
+      "find": "    return typeof value === 'string' && value ? value : undefined;\n",
+      "replace": "    return typeof value === 'string' && value.trim() ? value.trim() : undefined;\n",
+      "specs": [
+        "tests/unit/better-auth-signing-secret.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

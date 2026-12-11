@@ -4666,6 +4666,31 @@ interface IBetterAuthBase {
   secret?: string;
 
   /**
+   * Secret rotation (11.46.15): change the secret of a deployment that has data, without losing what Better-Auth
+   * encrypted with the old one (the private key of the JWT signing key in `jwks`, two-factor secrets and backup codes).
+   *
+   * The FIRST entry is the current secret: Better-Auth (and nest-server's own cookies) sign with it, and new data is
+   * encrypted with it under its version. Further entries keep older VERSIONED data readable. Data written without
+   * rotation carries no version and is read with `secret`, so on the first change `secret` STAYS the old value and the
+   * new one goes here.
+   *
+   * Accepts a list or Better-Auth's string form `"<version>:<secret>,<version>:<secret>"` (newest first), which is what
+   * `NSC__BETTER_AUTH__SECRETS` delivers. Without it Better-Auth reads the environment variable `BETTER_AUTH_SECRETS`
+   * itself; `betterAuth.options.secrets` wins over both. An entry that cannot be read stops the boot.
+   *
+   * @default undefined (no rotation: everything is signed and encrypted with `secret`)
+   *
+   * @example
+   * ```typescript
+   * // First change: keep the old secret, add the new one as version 1
+   * secret: process.env.OLD_SECRET,
+   * secrets: [{ version: 1, value: process.env.NEW_SECRET }],
+   * // or: NSC__BETTER_AUTH__SECRET=<old>  NSC__BETTER_AUTH__SECRETS="1:<new>"
+   * ```
+   */
+  secrets?: string | { value: string; version: number }[];
+
+  /**
    * Skip tenant validation on IAM endpoints.
    *
    * When true (default), IAM endpoints (sign-up, sign-in, sign-out, session, etc.)

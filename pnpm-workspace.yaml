@@ -119,9 +119,9 @@ auditConfig:
     # in glob 14.0.6, and @nestjs/cli 11.0.24 (the newest 11.x) pins glob 13.0.6 exactly. The CLI's glob matches the
     # developer's own build patterns, never request input.
     # 2026-12-08 (11.46.14): rimraf's glob 14 copy lifted 14.0.7 -> 14.0.8 by a lockfile refresh (no override: a fresh
-    # resolve with and without the overrides block takes 14.0.8) for GHSA-hp5p-9wvv-f553 (low, >= 14.0.6 < 14.0.8). Still
-    # open there: GHSA-c2rc-mfgr-7g6v (low, < 14.0.9), whose 14.0.9 clears minimumReleaseAge on 2026-12-09 18:26 UTC. Both
-    # are glob's repository advisories, not yet in the global database, and neither covers the CLI's 13.0.6.
+    # resolve with and without the overrides block takes 14.0.8) for GHSA-hp5p-9wvv-f553 (low, >= 14.0.6 < 14.0.8).
+    # 2026-12-10 (11.46.15): lifted 14.0.8 -> 14.0.9 the same way for GHSA-c2rc-mfgr-7g6v (low, < 14.0.9). Both are glob's
+    # repository advisories, and neither covers the CLI's 13.0.6.
     - GHSA-c6wh-w8c3-cv3g
   unusableFixConsumers:
     GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
@@ -226,6 +226,9 @@ overrides:
   # resolves. @nestjs/graphql's exact schema 10.1.0 / merge 9.2.3 stay as they are. 12.1.0 is a minor with the same dependencies and engines as 12.0.4. It preserves
   # symbol-keyed schema extensions and adds an options-object form of `mergeDeep`; the positional
   # form still works but is deprecated. No new advisory.
+  # 2026-12-11 (11.46.15): @apollo/server stays 5.5.1. From 5.5.2 it caps its own ranges for Node 20 — utils
+  # `^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2` — so a project without this override would resolve utils 12.0.1, which
+  # GHSA-c4qx-w738-7hr3 covers; the same hold as on 12.x.
   # Remove once @nestjs/graphql pins >=12.0.1 in the major this repo uses.
   '@graphql-tools/utils@>=12.0.0 <12.1.0': '12.1.0'
   # Security: qs — two MODERATE advisories, patched >=6.16.0 (added 2026-09-02)
@@ -242,7 +245,11 @@ overrides:
   # arrayLimit applied to colliding values); no new advisory.
   # Target raised 6.16.1 -> 6.17.1 on 2026-11-14, key with it: GHSA-w4cr-vjpx-p82q (low) covers 6.16.0 – 6.16.1
   # (patched 6.16.2); 6.17.1 is the newest 6.x and inside every requester's caret.
-  'qs@<6.17.1': '6.17.1'
+  # 2026-12-11 (11.46.15): raised 6.17.1 -> 6.17.2, key with it. A hold-back again: body-parser 2.4.0 (`^6.16.1`) and
+  # express 5.2.1 (`^6.14.0`) intersect the old key and were pinned to 6.17.1, while superagent's `^6.17.1` lies outside
+  # it, so a fresh resolve carried 6.17.2 next to it. 6.17.2 (published 2026-12-10) is parse / stringify fixes only; no
+  # advisory covers 6.17.1.
+  'qs@<6.17.2': '6.17.2'
   # Security: multer - four advisories, patched >=2.3.0 (added 2026-09-14)
   #   GHSA-wc9g-mqfw-jrwm, GHSA-535w-7cp7-47q4, GHSA-qfvm-cv95-jqjf  DoS via crafted / oversized /
   #                                                                  file-count multipart input (high)
@@ -315,9 +322,14 @@ overrides:
   #   Patched in 8.23.0 and 7.5.14. The GraphQL WebSocket server runs on @nestjs/graphql's own ws, and
   #   @nestjs/graphql 13.4.5 (newest 13.x) exact-pins ws 8.21.3, so the declared `ws` dependency alone cannot lift it. Target in lockstep with the
   #   declared `ws` version (11.46.5); key and target move together. Verified 2026-11-14.
-  'ws@>=8.0.0 <8.23.0': '8.23.0'
-  # The 7.x copy comes from @nestjs/graphql 13 > subscriptions-transport-ws (legacy transport), same advisory.
-  'ws@>=7.0.0 <7.5.14': '7.5.14'
+  # 2026-12-11 (11.46.15): both entries raised, key and target together, 8.23.0 -> 8.23.2 and 7.5.14 -> 7.5.15, with
+  #   the declared `ws` (8.23.0 -> 8.23.2). GHSA-rx28-c24h-x234 (high, memory-exhaustion DoS via retained backing
+  #   buffers) and GHSA-w7p6-25gg-jppr (high, DoS via an uncaught TypeError while parsing frames) cover
+  #   `>=8.0.0 <8.23.2` and `>=7.0.0 <7.5.15`, patched 8.23.2 / 7.5.15 (published 2026-12-09). Both are ws's repository
+  #   advisories, not yet in GitHub's global database, so `pnpm audit` does not report them.
+  'ws@>=8.0.0 <8.23.2': '8.23.2'
+  # The 7.x copy comes from @nestjs/graphql 13 > subscriptions-transport-ws (legacy transport), same advisories.
+  'ws@>=7.0.0 <7.5.15': '7.5.15'
   # Security: Axios formDataToJSON recursion DoS + prototype pollution in auth subfields (3x moderate, patched >=1.18.0) - transitive via node-mailjet>axios (@getbrevo/brevo dropped all runtime deps in v6)
   # Target raised 1.18.1 -> 1.19.0 on 2026-08-22, and the key upper bound with it. NOT cosmetic: an
   # override key matches the REQUESTED RANGE, not the resolved version, so `axios@<1.18.0` still
@@ -385,9 +397,16 @@ overrides:
   # advisory, not yet in the global database) covered the old target. Since 11.46.13 the copy also sits on a production
   # path: ts-morph > @ts-morph/common 0.29.1 (the Permissions module's scanner) besides rimraf > glob 14. A fresh resolve
   # without the block takes 11.0.11 as well, so the old entry was also a lock. GHSA-49wm-jrhm-7jr8 (low, >= 11.0.3
-  # <= 11.0.11, patched 11.0.12) is still open: 11.0.12 clears minimumReleaseAge on 2026-12-09 18:08 UTC; raise the
-  # key and target to it then.
-  'minimatch@>=11.0.0 <11.0.11': '11.0.11'
+  # <= 11.0.11, patched 11.0.12) still covered it.
+  # 2026-12-10 (11.46.15): raised 11.0.11 -> 11.0.12, key with it, now that 11.0.12 (published 2026-12-08 18:07 UTC)
+  # cleared minimumReleaseAge; it clears GHSA-49wm-jrhm-7jr8.
+  'minimatch@>=11.0.0 <11.0.12': '11.0.12'
+  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (moderate, css-what >= 3.0.0 < 8.1.0, patched 8.1.0;
+  # in GitHub's global database since 2026-12-10 00:04 UTC): reached only through @compodoc/compodoc 2.0.0 > cheerio >
+  # cheerio-select / css-select, which ask ^6.1.0 — dev tooling, no 6.x fix exists. Target 8.1.0 (published
+  # 2026-12-02), a new major: ESM-only, which Node >= 20.19 loads from CommonJS, and `compodoc -p tsconfig.json` builds
+  # the documentation with it (verified 2026-12-10). Remove once cheerio-select / css-select ask >= 8.1.0 themselves.
+  'css-what@<8.1.0': '8.1.0'
   # Security: js-yaml quadratic CPU consumption via YAML merge-key chains (GHSA-52cp-r559-cp3m, high, patched >=4.3.0) - dev only, transitive via @compodoc/compodoc>cosmiconfig and @nestjs/cli>fork-ts-checker-webpack-plugin>cosmiconfig
   # Inert today. Remove once cosmiconfig requests >=4.3.0.
   # Target raised 4.3.1 -> 4.3.2 on 2026-09-14, key upper bound with it: GHSA-2883-xcg3-v3hh (high,
@@ -533,7 +552,9 @@ overrides:
   # Target raised 4.13.18 -> 4.13.23 on 2026-12-07 (11.46.13 maintenance run), key with it: 4.13.23 fixes
   # GHSA-586x-c76g-h528, GHSA-656w-x92q-369m and GHSA-mhwf-w6q6-q58w (medium, hono repository advisories of
   # 2026-11-26), which covered the old target 4.13.18 on the production path through @modelcontextprotocol/sdk.
-  'hono@>=4.0.0 <4.13.23': '4.13.23'
+  # 2026-12-11 (11.46.15): raised 4.13.23 -> 4.13.24, key with it: the SDK's `^4.11.4` intersects the key, so the entry
+  # held hono below 4.13.24 (published 2026-12-08, a type-only fix; no advisory covers 4.13.23).
+  'hono@>=4.0.0 <4.13.24': '4.13.24'
   # Security: body-parser DoS on malformed urlencoded input (GHSA-v422-hmwv-36x6, low, patched >=2.3.0) - transitive via @apollo/server, @as-integrations/express5 and express itself (22 paths)
   # Inert today. Remove once express / @apollo/server request >=2.3.0.
   # 2026-10-29 (11.43.4): raised 2.3.0 -> 2.4.0 for GHSA-27r3-jxmh-p828 (high, patched >=2.4.0): the old
@@ -574,6 +595,10 @@ overrides:
   #   @compodoc/compodoc 2.0.0 (newest) exact-pins i18next 26.3.3 for its own UI strings. Dev tooling only
   #   (`pnpm run docs`). Target is the oldest 26.x that clears both, as on the current line since 12.10.0. Remove once
   #   compodoc pins >= 26.4.4. Verified 2026-11-25.
+  # 2026-12-11 (11.46.15): GHSA-q76c-gcvw-89x9 (high, process exit on a language code named after an inherited property,
+  #   published 2026-11-16) covers `< 27.1.3` and is fixed only in 27.1.3, a new major; still a repository advisory only.
+  #   compodoc serves no requests here. Once the global database lists it, decide it like GHSA-g3hv (auditConfig), as on
+  #   the 12.x line. The target holds nothing back: compodoc's exact 26.3.3 is the only requester.
   'i18next@>=26.0.0 <26.4.4': '26.4.4'
 
 # Supply-chain hold-back: do not resolve a version published less than a day ago, so a compromised

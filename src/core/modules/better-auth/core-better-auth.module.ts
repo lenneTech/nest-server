@@ -35,6 +35,7 @@ import { CoreBetterAuthEmailVerificationService } from './core-better-auth-email
 import { CoreBetterAuthPathGuardMiddleware } from './core-better-auth-path-guard.middleware';
 import { CoreBetterAuthRateLimitMiddleware } from './core-better-auth-rate-limit.middleware';
 import { CoreBetterAuthRateLimiter } from './core-better-auth-rate-limiter.service';
+import { resolveBetterAuthSigningSecret } from './core-better-auth-signing-secret.helper';
 import { revokeApiTokensOfUser } from '../api-token/core-api-token.registry';
 import { getInFlightResetPassword } from './core-better-auth-password-reset.registry';
 import { CoreBetterAuthSignUpValidatorService } from './core-better-auth-signup-validator.service';
@@ -227,25 +228,13 @@ function normalizeBetterAuthConfig(config: boolean | IBetterAuth | undefined): I
   return config;
 }
 
-/**
- * The secret Better-Auth actually signs with, for the NestJS layer (controller cookie helper,
- * API middleware, CoreBetterAuthService) to sign its cookies with the same value.
- *
- * `createBetterAuthInstance` resolves it as `betterAuth.secret` → first fallback of at least 32
- * characters → auto-generated. Only the instance knows the generated one; without it the cookie
- * went out unsigned and every native Better-Auth endpoint (`/iam/token`, MCP authorize, passkey,
- * 2FA) rejected the session with 401.
- */
+/** The secret Better-Auth actually signs with (see {@link resolveBetterAuthSigningSecret}) */
 function resolveSigningSecret(
   authInstance: BetterAuthInstance | null,
   config: IBetterAuth,
   fallbackSecrets?: (string | undefined)[],
 ): string | undefined {
-  return (
-    (authInstance as null | { options?: { secret?: string } })?.options?.secret ||
-    config.secret ||
-    fallbackSecrets?.find((s) => s && s.length >= 32)
-  );
+  return resolveBetterAuthSigningSecret(authInstance, config, fallbackSecrets);
 }
 
 /**
