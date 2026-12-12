@@ -4657,12 +4657,23 @@
     },
     {
       "id": "better-auth-sign-out-check-quadratic-trim",
-      "defect": "11.47.0 — isIamSignOutRequest() trimmed trailing slashes with /\\/+$/, which backtracks once per slash of a run inside the path: an anonymous POST with 16,000 slashes blocked the event loop for about 0.7 s, from every catch of the Better-Auth middleware.",
-      "file": "src/core/modules/better-auth/core-better-auth-outage.helper.ts",
-      "find": "  let end = value.length;\n  while (end > 0 && value.charCodeAt(end - 1) === 47) {\n    end--;\n  }\n  return value.slice(0, end);\n",
+      "defect": "11.47.0 — isIamSignOutRequest() trimmed trailing slashes with /\\/+$/, which backtracks once per slash of a run inside the path: an anonymous POST with 16,000 slashes blocked the event loop for about 0.1 s, from every catch of the Better-Auth middleware.",
+      "file": "src/core/common/helpers/trailing-slash.helper.ts",
+      "find": "  let end = value.length;\n  while (end > 0 && value.charCodeAt(end - 1) === 47 /* '/' */) {\n    end--;\n  }\n  return value.slice(0, end);\n",
       "replace": "  return value.replace(/\\/+$/, '');\n",
       "specs": [
         "tests/unit/database-unavailable.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "iam-route-path-quadratic-regex",
+      "defect": "11.47.1 — the IAM API middleware's route matchers (password reset, revoke-session) trimmed trailing slashes with /\\/+$/, which backtracks quadratically on a long run of slashes. Every unauthenticated /iam/* request runs them; a 16 KB path blocked the event loop for about 0.1 s.",
+      "file": "src/core/modules/better-auth/core-better-auth-api.middleware.ts",
+      "find": "  return withoutTrailingSlashes(path).toLowerCase();\n",
+      "replace": "  return path.replace(/\\/+$/, '').toLowerCase();\n",
+      "specs": [
+        "tests/unit/iam-route-path.spec.ts"
       ],
       "driverSpecific": false
     }

@@ -557,17 +557,17 @@ describe('isIamSignOutRequest()', () => {
   });
 
   /**
-   * @regression   11.47.0 — the check trimmed trailing slashes with `/\/+$/`, which backtracks once per slash of a run
-   *   that does not end the path: an anonymous POST with 16,000 slashes in its path blocked the event loop for about
-   *   0.7 s, reachable from every catch of the Better-Auth middleware.
+   * @regression   11.47.0 (pre-release) — the check trimmed trailing slashes with `/\/+$/`, which backtracks once per
+   *   slash of a run that does not end the path: an anonymous POST with 16,000 slashes in its path blocked the event
+   *   loop for about 0.1 s, reachable from every catch of the Better-Auth middleware.
    * @seen-failing Trim with `value.replace(/\/+$/, '')` in withoutTrailingSlashes() in
-   *   src/core/modules/better-auth/core-better-auth-outage.helper.ts — registered as mutation
+   *   src/core/common/helpers/trailing-slash.helper.ts — registered as mutation
    *   `better-auth-sign-out-check-quadratic-trim` in tests/regression-mutations.json.
    */
   it('reads a path with a long run of slashes in linear time', () => {
     const started = performance.now();
-    expect(isIamSignOutRequest(req('POST', `/iam${'/'.repeat(30_000)}x`), '/iam')).toBe(false);
-    expect(isIamSignOutRequest(req('POST', `/iam/sign-out${'/'.repeat(30_000)}`), '/iam')).toBe(true);
+    expect(isIamSignOutRequest(req('POST', `/iam${'/'.repeat(60_000)}x`), '/iam')).toBe(false);
+    expect(isIamSignOutRequest(req('POST', `/iam/sign-out${'/'.repeat(60_000)}`), '/iam')).toBe(true);
     expect(performance.now() - started).toBeLessThan(250);
   });
 });

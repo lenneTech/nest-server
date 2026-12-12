@@ -3,6 +3,7 @@ import { Response as ExpressResponse, NextFunction, Request } from 'express';
 
 import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { isProduction } from '../../common/helpers/logging.helper';
+import { withoutTrailingSlashes } from '../../common/helpers/trailing-slash.helper';
 import { ConfigService } from '../../common/services/config.service';
 import { CoreBetterAuthChallengeService } from './core-better-auth-challenge.service';
 import { BetterAuthCookieHelper, createCookieHelper } from './core-better-auth-cookie.helper';
@@ -31,6 +32,17 @@ import { CoreBetterAuthService } from './core-better-auth.service';
  * body has no password field": switching the matcher to `startsWith` would start rewriting that
  * redirect's body on the strength of a comment that was never true.
  */
+/**
+ * A request path without trailing slashes and lower-cased — the form the route tables are matched in (11.47.1).
+ *
+ * Not `path.replace(/\/+$/, '')`: that regex backtracks quadratically on a long run of slashes followed by another
+ * character, and the path comes from an unauthenticated request; every `/iam/*` request reaches these matchers before
+ * authentication (and before any rate limit unless `betterAuth.rateLimit` is configured).
+ */
+export function normalizeIamRoutePath(path: string): string {
+  return withoutTrailingSlashes(path).toLowerCase();
+}
+
 export const PASSWORD_RESET_PATHS: { field: string; path: string }[] = [
   { field: 'newPassword', path: '/reset-password' },
   { field: 'password', path: '/email-otp/reset-password' },
@@ -91,7 +103,7 @@ export class CoreBetterAuthApiMiddleware implements NestMiddleware {
     // `===` — so a variant it accepts but this table does not would silently skip BOTH the
     // normalization and the legacy mirror, i.e. reproduce the exact lockout this method exists
     // to prevent, through a URL shape rather than a code change.
-    const normalizedPath = relativePath.replace(/\/+$/, '').toLowerCase();
+    const normalizedPath = normalizeIamRoutePath(relativePath);
     const route = PASSWORD_RESET_PATHS.find((entry) => normalizedPath === entry.path);
     if (!route) {
       return undefined;
@@ -135,7 +147,7 @@ export class CoreBetterAuthApiMiddleware implements NestMiddleware {
    * already carries a `token` is left as it is (revoking by token keeps working).
    */
   protected async resolveRevokeSessionId(req: Request, relativePath: string): Promise<void> {
-    if (req.method !== 'POST' || relativePath.replace(/\/+$/, '').toLowerCase() !== '/revoke-session') {
+    if (req.method !== 'POST' || normalizeIamRoutePath(relativePath) !== '/revoke-session') {
       return;
     }
     const body = req.body as Record<string, unknown> | undefined;
