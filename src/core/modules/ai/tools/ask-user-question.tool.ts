@@ -57,7 +57,6 @@ export class AskUserQuestionAiTool extends AiTool {
     super(registry);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async execute(args: Record<string, any>, _context: AiToolContext): Promise<AiToolResult> {
     const question = typeof args?.question === 'string' ? args.question.trim() : '';
     if (!question) {

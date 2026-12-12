@@ -482,8 +482,11 @@ export class TestHelper {
 
   /**
    * GraphQL request
+   *
+   * The type parameter types the result: `await testHelper.graphQl<User[]>({ name: 'findUsers', … })`. It defaults to
+   * `any`, so calls without it compile as before. The helper does not validate the shape; the type is the test's claim.
    */
-  async graphQl(graphql: string | TestGraphQLConfig, options: TestGraphQLOptions = {}): Promise<any> {
+  async graphQl<T = any>(graphql: string | TestGraphQLConfig, options: TestGraphQLOptions = {}): Promise<T> {
     // Default options
     const config = {
       convertEnums: true,
@@ -563,7 +566,9 @@ export class TestHelper {
     }
 
     if ((graphql as TestGraphQLConfig).type === TestGraphQLType.SUBSCRIPTION) {
-      return this.getSubscription(graphql as TestGraphQLConfig, query, config);
+      // The received messages: a subscription's `T` is the array the caller expects
+      const messages: unknown = await this.getSubscription(graphql as TestGraphQLConfig, query, config);
+      return messages as T;
     }
 
     // Convert uppercase strings in arguments of query to enums
@@ -767,8 +772,11 @@ export class TestHelper {
 
   /**
    * Send REST request
+   *
+   * The type parameter types the result: `await testHelper.rest<User>('/users/me', { token })`. It defaults to `any`, so
+   * calls without it compile as before. The helper does not validate the shape; the type is the test's claim.
    */
-  async rest(url: string, options: TestRestOptions = {}): Promise<any> {
+  async rest<T = any>(url: string, options: TestRestOptions = {}): Promise<T> {
     // Default options
     const config: TestRestOptions = {
       log: false,
