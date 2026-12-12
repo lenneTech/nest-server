@@ -61,6 +61,7 @@ import { RoleEnum } from '../../src/core/common/enums/role.enum';
 import { guardPool } from '../../src/core/common/persistence/sql/sql-session';
 import { RequestContext } from '../../src/core/common/services/request-context.service';
 import {
+  isIamSignOutRequest,
   noteBetterAuthDatabaseOutage,
   takeBetterAuthDatabaseOutage,
 } from '../../src/core/modules/better-auth/core-better-auth-outage.helper';
@@ -368,7 +369,7 @@ describe('DatabaseUnavailableFilter', () => {
       message: '#LTNS_0903: Database temporarily unavailable',
       statusCode: 503,
     });
-    expect(JSON.stringify(res.body)).not.toMatch(/10\.20\.0\.246|ECONNREFUSED|Mongo/);
+    expect(JSON.stringify(res.body)).not.toMatch(/192\.0\.2\.10|ECONNREFUSED|Mongo/);
   });
 
   it('offers Retry-After for a write only when it never reached the database', async () => {
@@ -559,5 +560,49 @@ describe('RolesGuard.handleRequest() during an outage', () => {
     expect(() =>
       new RolesGuard(new Reflector()).handleRequest(new Error('jwt malformed'), undefined, undefined, context),
     ).toThrow(InvalidTokenException);
+  });
+});
+
+/**
+ * Which request is the IAM sign-out, the one route that goes on anonymous during an outage. The path comes from an
+ * unauthenticated request.
+ */
+describe('isIamSignOutRequest()', () => {
+  const req = (method: string, url: string) => ({ method, originalUrl: url, url });
+
+  /**
+   * @regression   12.16.1 — under a global prefix (`app.setGlobalPrefix('api')`) or URI versioning the sign-out during
+   *   an outage answered 503 and the httpOnly session cookie stayed in the browser: the check compared the whole path
+   *   with `<basePath>/sign-out`, while the middleware sees the prefixed one.
+   * @seen-failing Compare the path with `===` instead of `endsWith()` in isIamSignOutRequest() in
+   *   src/core/modules/better-auth/core-better-auth-outage.helper.ts — registered as mutation
+   *   `sign-out-outage-ignores-global-prefix` in tests/regression-mutations.json.
+   */
+  it('recognises the sign-out below a global prefix or URI version', () => {
+    expect(isIamSignOutRequest(req('POST', '/iam/sign-out'), '/iam')).toBe(true);
+    expect(isIamSignOutRequest(req('POST', '/api/iam/sign-out'), '/iam')).toBe(true);
+    expect(isIamSignOutRequest(req('POST', '/api/v1/IAM/Sign-Out/?x=1'), '/iam')).toBe(true);
+  });
+
+  it('paired: another method, another route or another segment keeps the 503', () => {
+    expect(isIamSignOutRequest(req('GET', '/api/iam/sign-out'), '/iam')).toBe(false);
+    expect(isIamSignOutRequest(req('POST', '/api/iam/sign-in/email'), '/iam')).toBe(false);
+    expect(isIamSignOutRequest(req('POST', '/xiam/sign-out'), '/iam')).toBe(false);
+    expect(isIamSignOutRequest(req('POST', '/iam/sign-out/extra'), '/iam')).toBe(false);
+  });
+
+  /**
+   * @regression   12.16.1 — the check trimmed trailing slashes with `/\/+$/`, which backtracks once per slash of a run
+   *   that does not end the path: an anonymous POST with 16,000 slashes in its path blocked the event loop for 0.1 to
+   *   0.7 s (depending on the Node.js version), reachable from every catch of the Better-Auth middleware.
+   * @seen-failing Trim with `value.replace(/\/+$/, '')` in withoutTrailingSlashes() in
+   *   src/core/common/helpers/trailing-slash.helper.ts — registered as mutation
+   *   `better-auth-sign-out-check-quadratic-trim` in tests/regression-mutations.json.
+   */
+  it('reads a path with a long run of slashes in linear time', () => {
+    const started = performance.now();
+    expect(isIamSignOutRequest(req('POST', `/iam${'/'.repeat(60_000)}x`), '/iam')).toBe(false);
+    expect(isIamSignOutRequest(req('POST', `/iam/sign-out${'/'.repeat(60_000)}`), '/iam')).toBe(true);
+    expect(performance.now() - started).toBeLessThan(250);
   });
 });

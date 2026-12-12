@@ -18,7 +18,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { ConfigService } from '../../src/core/common/services/config.service';
-import { mountAiMcpOAuth } from '../../src/core/modules/ai/helpers/ai-mcp-oauth.helper';
+import { isMcpAuthorizePath, mountAiMcpOAuth } from '../../src/core/modules/ai/helpers/ai-mcp-oauth.helper';
 import { CoreAiMcpOAuthService } from '../../src/core/modules/ai/services/core-ai-mcp-oauth.service';
 import { createMcpOAuthMemoryConnection } from '../helpers/mcp-oauth-memory-connection';
 
@@ -165,5 +165,30 @@ describe('MCP OAuth /authorize — no redirect to a registered URI before the us
       expect(response.headers.location).toBeUndefined();
       expect(response.text).toContain('lt_mcp_csrf');
     }
+  });
+});
+
+describe('MCP OAuth /authorize guard — which path it treats as /authorize', () => {
+  it('recognises /authorize regardless of case and trailing slashes, and nothing else', () => {
+    expect(isMcpAuthorizePath('/authorize')).toBe(true);
+    expect(isMcpAuthorizePath('/AUTHORIZE//')).toBe(true);
+    expect(isMcpAuthorizePath('/authorize/x')).toBe(false);
+    expect(isMcpAuthorizePath('/token')).toBe(false);
+    expect(isMcpAuthorizePath(undefined)).toBe(false);
+  });
+
+  /**
+   * @regression   12.16.1 — the guard trimmed trailing slashes with `/\/+$/`, which backtracks once per slash of a run
+   *   that does not end the path. The router is mounted at the root, so with `ai.mcp.oauth` on every request no route
+   *   answered ran it: an anonymous request with 16,000 slashes blocked the event loop for about 0.1 s.
+   * @seen-failing Trim with `.replace(/\/+$/, '')` in isMcpAuthorizePath() in
+   *   src/core/modules/ai/helpers/ai-mcp-oauth.helper.ts — registered as mutation
+   *   `mcp-oauth-authorize-path-quadratic-trim` in tests/regression-mutations.json.
+   */
+  it('reads a path with a long run of slashes in linear time', () => {
+    const started = performance.now();
+    expect(isMcpAuthorizePath(`/x${'/'.repeat(60_000)}y`)).toBe(false);
+    expect(isMcpAuthorizePath(`/authorize${'/'.repeat(60_000)}`)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(250);
   });
 });

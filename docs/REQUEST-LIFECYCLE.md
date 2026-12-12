@@ -1365,7 +1365,7 @@ user got **401**, which every frontend reads as "signed out", and a sign-in answ
 Not covered: an outage inside a project's own catch block that turns it into another answer (use
 `rethrowDatabaseOutage()` there), and a database that hangs without refusing (a paused server): the driver's own
 timeouts decide when the request fails (MongoDB: `serverSelectionTimeoutMS`, `socketTimeoutMS`). A sign-out during an
-outage (`POST <basePath>/sign-out`) still answers success and clears the cookies: it is the one route on which
+outage (`POST <basePath>/sign-out`, below a global prefix or URI version too) still answers success and clears the cookies: it is the one route on which
 the authentication path goes on anonymous instead of answering 503 (`isIamSignOutRequest()`), because only the server
 can clear the httpOnly session cookie; the session itself ends at its expiry. Opt out with
 `security.databaseUnavailableFilter: false` (the authentication path then answers 500 for an outage, never 401).

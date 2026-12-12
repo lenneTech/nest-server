@@ -1,4 +1,5 @@
 import { classifyDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
+import { withoutTrailingSlashes } from '../../common/helpers/trailing-slash.helper.js';
 import { RequestContext } from '../../common/services/request-context.service.js';
 
 /** Per request: the database outage Better-Auth reported while it handled the request */
@@ -47,8 +48,9 @@ export function takeBetterAuthDatabaseOutage(): unknown {
  * the httpOnly session cookie, so a 503 there left the browser signed in, and the next person at a shared device was
  * signed in as its owner once the database was back. The request goes on anonymous instead, and
  * `CoreBetterAuthController.signOut()` clears the cookies and answers success; the session ends at its expiry. Compared
- * on the path the router resolves (dot segments removed, trailing slashes and case ignored) — a spelling this misses
- * keeps the 503 and never widens anything.
+ * on the path the router resolves (dot segments removed, trailing slashes and case ignored), which may carry a global
+ * prefix or URI version before the base path (`/api/iam/sign-out`) — a spelling this misses keeps the 503 and never
+ * widens anything.
  */
 export function isIamSignOutRequest(req: unknown, basePath: string | undefined): boolean {
   const request = req as undefined | { method?: unknown; originalUrl?: unknown; url?: unknown };
@@ -62,5 +64,9 @@ export function isIamSignOutRequest(req: unknown, basePath: string | undefined):
   } catch {
     return false;
   }
-  return path.replace(/\/+$/, '').toLowerCase() === `${basePath.replace(/\/+$/, '')}/sign-out`.toLowerCase();
+  const base = withoutTrailingSlashes(basePath);
+  const target = `${base.startsWith('/') ? '' : '/'}${base}/sign-out`.toLowerCase();
+  // The middleware runs below a global prefix or URI version and sees `/api/iam/sign-out`: the path ends in the target,
+  // and the target's leading slash keeps the match on a segment boundary (`/xiam/sign-out` is no sign-out)
+  return withoutTrailingSlashes(path).toLowerCase().endsWith(target);
 }

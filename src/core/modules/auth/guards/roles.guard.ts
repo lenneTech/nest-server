@@ -18,7 +18,7 @@ import {
 import { firstValueFrom, isObservable } from 'rxjs';
 
 import { RoleEnum } from '../../../common/enums/role.enum.js';
-import { rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper.js';
+import { classifyDatabaseOutage, rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper.js';
 import { ApiTokenKind } from '../../api-token/core-api-token.constants.js';
 import { enforceApiTokenRoute } from '../../api-token/core-api-token.helpers.js';
 import { BetterAuthTokenService } from '../../better-auth/better-auth-token.service.js';
@@ -438,6 +438,7 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
       // An outage answers 503 (12.16.0) — except on the IAM sign-out, which must reach its handler to clear the
       // httpOnly session cookie (see isIamSignOutRequest())
       if (
+        classifyDatabaseOutage(error) &&
         !(
           this.betterAuthService?.isEnabled() &&
           isIamSignOutRequest(this.getRequest(context), this.betterAuthService.getBasePath())
