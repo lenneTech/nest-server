@@ -9582,7 +9582,7 @@
     },
     {
       "id": "better-auth-sign-out-check-quadratic-trim",
-      "defect": "12.16.1 — isIamSignOutRequest() trimmed trailing slashes with /\\/+$/, which backtracks once per slash of a run inside the path: an anonymous POST with 16,000 slashes blocked the event loop for 0.1 to 0.7 s depending on the Node.js version, from every catch of the Better-Auth middleware.",
+      "defect": "12.16.1 — isIamSignOutRequest() trimmed trailing slashes with /\\/+$/, which backtracks once per slash of a run inside the path: an anonymous POST with 16,000 slashes blocked the event loop for about 0.1 s, from every catch of the Better-Auth middleware.",
       "file": "src/core/common/helpers/trailing-slash.helper.ts",
       "find": "  let end = value.length;\n  while (end > 0 && value.charCodeAt(end - 1) === 47 /* '/' */) {\n    end--;\n  }\n  return value.slice(0, end);\n",
       "replace": "  return value.replace(/\\/+$/, '');\n",
