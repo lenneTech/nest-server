@@ -10,6 +10,7 @@ import { Readable } from 'stream';
 import { GridFSHelper } from '../../common/helpers/gridfs.helper';
 import { ITusConfig } from '../../common/interfaces/server-options.interface';
 import { buildCorsConfig } from '../../common/helpers/cookies.helper';
+import { withoutTrailingSlashes } from '../../common/helpers/trailing-slash.helper';
 import { ConfigService } from '../../common/services/config.service';
 import { CoreRedisService } from '../../common/services/core-redis.service';
 import { CoreS3Service } from '../../common/services/core-s3.service';
@@ -632,10 +633,10 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
    * that rewrites the path in any other way.
    */
   protected uploadCollectionPath(req: any): string {
-    const configured = (this.config.path || DEFAULT_TUS_CONFIG.path).replace(/\/+$/, '');
+    const configured = withoutTrailingSlashes(this.config.path || DEFAULT_TUS_CONFIG.path);
     let requested: string;
     try {
-      requested = new URL(String(req?.url ?? ''), 'http://localhost').pathname.replace(/\/+$/, '');
+      requested = withoutTrailingSlashes(new URL(String(req?.url ?? ''), 'http://localhost').pathname);
     } catch {
       return configured;
     }

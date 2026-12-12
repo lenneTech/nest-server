@@ -188,6 +188,15 @@ peerDependencyRules:
 #   LOCKSTEP nodemailer override (nest-server-starter: bare `nodemailer: 9.1.1`) must raise it to
 #   10.0.13 together with the framework - a bare key would otherwise drag this direct dependency
 #   back to 9.1.1 in their tree.
+#   2026-12-12 (11.47.1) re-verified with two fresh resolves. LOAD-BEARING (without the block a covered version
+#   returns): @graphql-tools/utils (12.0.0), ws 8.x (8.21.3), graphql-tag (2.12.6), css-what (6.2.2), i18next (26.3.3),
+#   and '@nestjs/cli>webpack' for the peer conflict (5.106.2). minimatch still changes the tree: minimatch 9.0.9
+#   returns (covered only by the suppressed GHSA-g3hv / GHSA-c859), with brace-expansion 2.1.8 (no advisory).
+#   Every other entry resolves identically with and without the block, ws 7.x included (7.5.15 either way; kept,
+#   because its advisories are repository-only and `pnpm audit` would not notice a parent pinning back). No entry
+#   holds a package below what a fresh resolve picks. No target raised: webpack (5.113.0), js-yaml 5.x (5.6.0),
+#   postcss (8.5.34, resolved anyway) and i18next (26.7.2) have newer in-major releases, but no advisory covers the
+#   current targets, and GHSA-q76c-gcvw-89x9 covers every i18next 26.x.
 #
 # DOWNGRADE-LOCK is the failure mode to hunt for here, and the 2026-08-22 run found three of them
 # (axios, ip-address, hono). A key is matched against the REQUESTED RANGE, not the resolved

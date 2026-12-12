@@ -1,6 +1,7 @@
 import { createLogger } from '@better-auth/core/env';
 
 import { classifyDatabaseOutage } from '../../common/helpers/database-outage.helper';
+import { withoutTrailingSlashes } from '../../common/helpers/trailing-slash.helper';
 import { RequestContext } from '../../common/services/request-context.service';
 
 /** Per request: the database outage Better-Auth reported while it handled the request */
@@ -105,17 +106,4 @@ export function isIamSignOutRequest(req: unknown, basePath: string | undefined):
   // The middleware runs below a global prefix or URI version and sees `/api/iam/sign-out`: the path ends in the target,
   // and the target's leading slash keeps the match on a segment boundary (`/xiam/sign-out` is no sign-out)
   return withoutTrailingSlashes(path).toLowerCase().endsWith(target);
-}
-
-/**
- * `value` without its trailing slashes — a loop, not `/\/+$/`: the path comes from an unauthenticated request, and the
- * regex backtracks once per slash of a run that does not end the string, quadratic in its length (16,000 slashes blocked
- * the event loop for about 0.7 s, 11.47.0).
- */
-function withoutTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) {
-    end--;
-  }
-  return value.slice(0, end);
 }
