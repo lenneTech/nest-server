@@ -474,9 +474,13 @@ a JWT (`/token`) and other plugins' tokens alone. Since 12.7.0 (DEV-4109) a sess
 `POST /revoke-session` takes `{ sessionId }`, which `CoreBetterAuthApiMiddleware.resolveRevokeSessionId()` resolves
 among the caller's own sessions (`CoreBetterAuthService.sessionTokenOfUser()`; an unknown or foreign id becomes an
 empty token, so nothing is revoked and nothing is disclosed); `{ token }` keeps working. The caller is looked up under
-the `userId` of its own session, not `user.id` (12.7.2, DEV-4133): the session lookup prefers a STORED `id`, the legacy
-migration writes one next to `_id`, and every session references `_id` — under `user.id` a migrated user's sessions
-were never found (mutations `revoke-session-id-by-stored-user-id`, `migrated-user-revoke-by-id-ends-nothing`). Never call `sendWebResponse()` for a
+the `userId` of its own session, not `user.id` (12.7.2, DEV-4133): until 12.17.1 the session lookup preferred a STORED
+`id`, which the legacy migration wrote next to `_id`, while every session references `_id` — under `user.id` a migrated
+user's sessions were never found (mutation `revoke-session-id-by-stored-user-id`). Since 12.17.1 the migration writes no
+second id, the session lookup and `CorePersistenceModel.map()` identify a MongoDB document by its `_id`, and a role
+change clears the user cache under the row's id as well as the stored `iamId`, which an account migrated earlier may
+still hold as a random value (mutations `session-user-id-prefers-stored-id`, `migration-writes-random-user-id`,
+`map-prefers-stored-id`, `role-change-cache-misses-row-id`). Never call `sendWebResponse()` for a
 forwarded response directly — pinned by `tests/unit/better-auth-session-token-presentation.spec.ts` (mutations
 `session-token-*`, `session-lookup-not-wired`, `session-cookie-name-not-from-instance`,
 `forwarded-session-token-not-presented`, `session-list-tokens-kept`, `revoke-session-id-not-resolved`,
