@@ -78,7 +78,15 @@ function declaredRoles(target: unknown): string[] | undefined {
     return undefined;
   }
   const roles = Reflect.getMetadata('roles', target as object) as unknown;
-  return Array.isArray(roles) ? roles.filter((role): role is string => typeof role === 'string') : undefined;
+  if (roles === undefined || roles === null) {
+    return undefined;
+  }
+  // Roles the guards cannot read never open a route: such an entry kept the route closed before (nobody matched it), so
+  // a value that is no list of strings — `[{ '0': 'admin' }]` from an indexed NSC__ variable — locks it
+  if (!Array.isArray(roles) || roles.some((role) => typeof role !== 'string')) {
+    return [RoleEnum.S_NO_ONE];
+  }
+  return roles as string[];
 }
 
 function combineOption(target: unknown): RolesCombine | undefined {
@@ -122,8 +130,10 @@ export function resolveRouteRoles(handler: unknown, controller: unknown): IRoute
     const fromHandler = name && prototype ? restrictedRoles(prototype, name) : undefined;
     const fromClass = restrictedRoles(controller);
     if (fromHandler || fromClass) {
+      // The handler's own @Restricted() decides; the class's applies to handlers without one. An OR of both would let
+      // an opening class role (S_USER) open a handler restricted to ADMIN
       handlerRoles = fromHandler;
-      classRoles = fromClass;
+      classRoles = fromHandler ? undefined : fromClass;
       fromRestricted = true;
     }
   }

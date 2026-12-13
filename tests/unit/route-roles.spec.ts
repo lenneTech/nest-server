@@ -98,6 +98,29 @@ class RestrictedClass {
 
 class RestrictedSubclass extends RestrictedOnly {}
 
+@Controller('restricted-both')
+@Restricted(RoleEnum.S_USER)
+class RestrictedBoth {
+  @Get('purge')
+  @Restricted(RoleEnum.ADMIN)
+  purge() {}
+
+  @Get('list')
+  list() {}
+}
+
+@Controller('malformed')
+class Malformed {
+  @Get('indexed')
+  indexed() {}
+
+  @Get('scalar')
+  scalar() {}
+}
+// What an indexed NSC__ variable makes of a role list (`NSC__HUB__ROLES__0=admin`), and a bare string
+Reflect.defineMetadata('roles', [{ '0': 'admin' }], Malformed.prototype.indexed);
+Reflect.defineMetadata('roles', 'admin', Malformed.prototype.scalar);
+
 @Controller('roles-and-restricted')
 @Roles(RoleEnum.ADMIN)
 class RolesAndRestricted {
@@ -203,6 +226,20 @@ describe('resolveRouteRoles()', () => {
     }
   });
 
+  /**
+   * @regression   12.17.0 (pre-release) — role metadata that is no list of strings read as "no roles", i.e. public: a Hub
+   *   configured through `NSC__HUB__ROLES__0=admin` (metadata `[{ '0': 'admin' }]`) answered anonymous callers. Before,
+   *   the entry kept the route closed.
+   * @seen-failing Filter non-string entries out of the role metadata in declaredRoles()
+   *   (src/core/common/helpers/route-roles.helper.ts) — registered as mutation `route-roles-malformed-metadata-opens` in
+   *   tests/regression-mutations.json.
+   */
+  it('locks a route whose role metadata is no list of strings', () => {
+    useRouteRoles();
+    expect(resolveRouteRoles(Malformed.prototype.indexed, Malformed).roles).toEqual([RoleEnum.S_NO_ONE]);
+    expect(resolveRouteRoles(Malformed.prototype.scalar, Malformed).roles).toEqual([RoleEnum.S_NO_ONE]);
+  });
+
   describe('@Restricted() on a route without @Roles()', () => {
     it('counts as @Roles() — on the handler, on the class, inherited', () => {
       useRouteRoles();
@@ -212,11 +249,22 @@ describe('resolveRouteRoles()', () => {
       expect(resolveRouteRoles(RestrictedClass.prototype.a, RestrictedClass).roles).toEqual([RoleEnum.ADMIN]);
       expect(resolveRouteRoles(RestrictedOnly.prototype.fac, RestrictedSubclass).roles).toEqual([RoleEnum.ADMIN]);
       // Only conditions: locked, never open
-      expect(resolveRouteRoles(RestrictedOnly.prototype.conditions, RestrictedOnly).roles).toEqual([
-        RoleEnum.S_NO_ONE,
-      ]);
+      expect(resolveRouteRoles(RestrictedOnly.prototype.conditions, RestrictedOnly).roles).toEqual([RoleEnum.S_NO_ONE]);
       // Nothing declared at all stays public
       expect(resolveRouteRoles(RestrictedOnly.prototype.open, RestrictedOnly).roles).toEqual([]);
+    });
+
+    /**
+     * @regression   12.17.0 (pre-release) — the fallback OR-ed the handler's and the class's `@Restricted()`, so a class-level
+     *   S_USER opened a handler restricted to ADMIN while the boot log called it guarded.
+     * @seen-failing Merge the class's `@Restricted()` roles next to the handler's in resolveRouteRoles()
+     *   (src/core/common/helpers/route-roles.helper.ts) — registered as mutation `route-roles-restricted-merges-class` in
+     *   tests/regression-mutations.json.
+     */
+    it("takes the handler's own @Restricted() alone, the class's only for handlers without one", () => {
+      useRouteRoles();
+      expect(resolveRouteRoles(RestrictedBoth.prototype.purge, RestrictedBoth).roles).toEqual([RoleEnum.ADMIN]);
+      expect(resolveRouteRoles(RestrictedBoth.prototype.list, RestrictedBoth).roles).toEqual([RoleEnum.S_USER]);
     });
 
     it('never widens a route that has @Roles() somewhere', () => {
@@ -285,6 +333,14 @@ describe('the role guards decide by resolveRouteRoles()', () => {
         useRouteRoles(combine ? { combine } : undefined);
         await expect(decide(Widened.prototype.list, Widened, member())).resolves.toBeTruthy();
       }
+    });
+
+    it('refuses an admin-only handler under an opening class @Restricted(), and a route with unreadable roles', async () => {
+      useRouteRoles();
+      await expect(decide(RestrictedBoth.prototype.purge, RestrictedBoth, member())).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(decide(Malformed.prototype.indexed, Malformed, member())).rejects.toBeInstanceOf(ForbiddenException);
     });
 
     it('refuses a @Restricted(ADMIN)-only route to a signed-in non-admin', async () => {

@@ -823,6 +823,15 @@ export class CoreTenantGuard implements CanActivate, OnApplicationBootstrap, OnM
       if (headerTenantId && !hasSkipDecorator) {
         return this.handleSystemRoleWithTenantHeader(user, headerTenantId, request, isAdmin);
       }
+      // No header: the context the no-header path below gives every other route — an admin sees all data, a member
+      // the data of their tenants. Returning without it left tenant-scoped reads in the handler to the safety net (403).
+      if (!hasSkipDecorator) {
+        if (isAdmin) {
+          request.isAdminBypass = true;
+        } else {
+          await this.resolveUserTenantIds(request);
+        }
+      }
       return true;
     }
 

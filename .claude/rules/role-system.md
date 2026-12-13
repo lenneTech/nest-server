@@ -416,7 +416,8 @@ route with a real role to `CoreTenantGuard`, and the tenant guard grants it like
 name a tenant of the caller's). Before, only `BetterAuthRolesGuard` decided it: the legacy `RolesGuard` never granted
 it, and under multi-tenancy `@Roles(S_SELF, ADMIN)` refused a member their own record. A tenant API token is nobody's
 self (unchanged). Never compare ids yourself in a new guard — call `grantsSelf()` (mutations `tenant-guard-ignores-self`,
-`roles-guard-ignores-self`, `self-check-stringifies-object-id`, `tenant-guard-bypasses-route-roles`).
+`roles-guard-ignores-self`, `self-check-stringifies-object-id`, `tenant-guard-bypasses-route-roles`, `api-token-bypasses-route-roles`,
+`tenant-guard-self-drops-context`, `route-roles-malformed-metadata-opens`, `route-roles-restricted-merges-class`).
 
 ## Role Decorators
 

@@ -9821,6 +9821,50 @@
         "tests/unit/route-self.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "api-token-bypasses-route-roles",
+      "defect": "12.17.0 — a tenant token is decided by assertTenantApiTokenRouteAccess() alone (every guard returns right after it); reading @Roles() itself instead of resolveRouteRoles(), it saw no roles on a released @Restricted()-only route and let any tenant token through.",
+      "file": "src/core/modules/api-token/core-api-token.helpers.ts",
+      "find": "  const { roles, systemCheckRoles } = resolveRouteRoles(handler, controllerClass);\n",
+      "replace": "  const roles: string[] = [\n    ...(((handler ? Reflect.getMetadata('roles', handler) : undefined) as string[] | undefined) ?? []),\n    ...(((controllerClass ? Reflect.getMetadata('roles', controllerClass) : undefined) as string[] | undefined) ?? []),\n  ];\n  const systemCheckRoles = roles;\n",
+      "specs": [
+        "tests/unit/api-token.helpers.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-guard-self-drops-context",
+      "defect": "12.17.0 (pre-release) — CoreTenantGuard's S_SELF branch returned before the no-header path, so an admin lost the admin bypass on their own record and a member got no tenant ids; tenant-scoped reads in the handler were refused by the safety net.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "      if (!hasSkipDecorator) {\n        if (isAdmin) {\n          request.isAdminBypass = true;\n        } else {\n          await this.resolveUserTenantIds(request);\n        }\n      }\n      return true;\n    }\n",
+      "replace": "      return true;\n    }\n",
+      "specs": [
+        "tests/unit/route-self.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "route-roles-malformed-metadata-opens",
+      "defect": "12.17.0 (pre-release) — role metadata that is no list of strings (an indexed NSC__ variable gives [{ '0': 'admin' }]) read as no roles, so the route became public where it was closed before; the Hub answered anonymous callers.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "  if (!Array.isArray(roles) || roles.some((role) => typeof role !== 'string')) {\n    return [RoleEnum.S_NO_ONE];\n  }\n",
+      "replace": "  if (!Array.isArray(roles)) {\n    return undefined;\n  }\n  if (roles.some((role) => typeof role !== 'string')) {\n    return roles.filter((role): role is string => typeof role === 'string');\n  }\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "route-roles-restricted-merges-class",
+      "defect": "12.17.0 (pre-release) — the @Restricted() fallback OR-ed the handler's and the class's roles, so a class-level S_USER opened a handler restricted to ADMIN while the boot log called it guarded.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "      classRoles = fromHandler ? undefined : fromClass;\n",
+      "replace": "      classRoles = fromClass;\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

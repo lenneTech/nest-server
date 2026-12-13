@@ -243,6 +243,23 @@ describe('under multi-tenancy CoreTenantGuard grants S_SELF like the role guards
     },
   );
 
+  /**
+   * @regression   12.17.0 (pre-release) — the S_SELF branch returned before the no-header path, so an admin lost the admin
+   *   bypass on their own record and a member got no tenant ids: tenant-scoped reads in the handler hit the safety net.
+   * @seen-failing Drop the no-header context from the grantsSelf() branch in CoreTenantGuard.decideTenantAccess() in
+   *   src/core/modules/tenant/core-tenant.guard.ts — registered as mutation `tenant-guard-self-drops-context` in
+   *   tests/regression-mutations.json.
+   */
+  it('without a header keeps the no-header context: a member gets their tenants, an admin the bypass', async () => {
+    const member = await both(() => new BetterAuthRolesGuard(), SelfRoutes, 'show', { id: 'u1', user: signedIn('u1') });
+    expect(member.tenantIds).toEqual(['t1']);
+    const admin = await both(() => new BetterAuthRolesGuard(), SelfRoutes, 'remove', {
+      id: 'a1',
+      user: signedIn('a1', [RoleEnum.ADMIN]),
+    });
+    expect(admin.isAdminBypass).toBe(true);
+  });
+
   it('a tenant header naming one of the caller tenants sets the context, a foreign one is refused', async () => {
     const req = await both(() => new BetterAuthRolesGuard(), SelfRoutes, 'remove', {
       id: 'u1',
