@@ -58,11 +58,13 @@ describe('Better-Auth path guard', () => {
     expect(hasNonCanonicalPathSegments(path)).toBe(false);
   });
 
+  // 60,000 characters and 250 ms: a linear check takes a few milliseconds, a quadratic one about two seconds, so the
+  // bound holds on a loaded machine (50 ms at 16,000 characters failed under parallel load) and still catches a regression
   it('stays linear on a long path from an unauthenticated request', () => {
-    const path = `/iam/${'a/'.repeat(8000)}x`;
+    const path = `/iam/${'a/'.repeat(30_000)}x`;
     const started = performance.now();
     expect(hasNonCanonicalPathSegments(path)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(250);
   });
 
   it('answers 400 with its own error code and stops the chain', () => {

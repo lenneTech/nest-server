@@ -593,8 +593,8 @@ describe('isIamSignOutRequest()', () => {
 
   /**
    * @regression   12.16.1 — the check trimmed trailing slashes with `/\/+$/`, which backtracks once per slash of a run
-   *   that does not end the path: an anonymous POST with 16,000 slashes in its path blocked the event loop for 0.1 to
-   *   0.7 s (depending on the Node.js version), reachable from every catch of the Better-Auth middleware.
+   *   that does not end the path: an anonymous POST with 16,000 slashes in its path blocked the event loop for about
+   *   0.1 s, reachable from every catch of the Better-Auth middleware.
    * @seen-failing Trim with `value.replace(/\/+$/, '')` in withoutTrailingSlashes() in
    *   src/core/common/helpers/trailing-slash.helper.ts — registered as mutation
    *   `better-auth-sign-out-check-quadratic-trim` in tests/regression-mutations.json.

@@ -127,7 +127,6 @@ export class CoreAiMcpClientService {
       name: namespacedName,
       parameters: descriptor.inputSchema || { properties: {}, type: 'object' },
       roles: config.defaultRoles || [RoleEnum.S_USER],
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       execute: async (args: Record<string, any>, _context: AiToolContext): Promise<AiToolResult> => {
         try {
           const res = await client.callTool({ arguments: args ?? {}, name: descriptor.name });

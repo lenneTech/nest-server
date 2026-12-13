@@ -261,7 +261,6 @@ function warnIfLikelyMisconfiguredEnumOptions(value: unknown, propertyHint: stri
     !Object.prototype.hasOwnProperty.call(obj, 'enum') &&
     (Object.prototype.hasOwnProperty.call(obj, 'enumName') || Object.prototype.hasOwnProperty.call(obj, 'options'))
   ) {
-    // eslint-disable-next-line no-console
     console.warn(
       `[@UnifiedField] Probable misconfiguration on "${propertyHint}": the enum option has ` +
         `"enumName" or "options" but no "enum" key. Did you mean { enum: MyEnum, enumName: ... }? ` +
@@ -352,7 +351,6 @@ export function UnifiedField(opts: UnifiedFieldOptions = {}): PropertyDecorator 
 
     // Deprecation warning for long-form enum: { enum: MyEnum, ... }
     if (originalEnumOpts) {
-      // eslint-disable-next-line no-console
       console.warn(
         `[@UnifiedField] Deprecated long-form enum on "${target.constructor?.name || '?'}.${key}": ` +
           `enum: { enum: ... } is deprecated. Use enum: MyEnum` +

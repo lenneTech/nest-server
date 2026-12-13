@@ -21,6 +21,22 @@ const testHelper = new TestHelper(app, 'ws://127.0.0.1:3030/graphql');
 const result = await testHelper.rest('/endpoint', options);
 ```
 
+The result is typed through a type parameter (12.16.2+); without one it stays `any`, as before:
+
+```typescript
+const user = await testHelper.rest<User>('/users/me', { token });
+const users = await testHelper.graphQl<User[]>({
+  name: 'findUsers',
+  type: TestGraphQLType.QUERY,
+  fields: ['id', 'email'],
+});
+```
+
+The helper does not check the shape at runtime: the type is the test's claim about the answer, the assertions prove it.
+
+A project that overrides `rest()` or `graphQl()` keeps compiling unchanged; to call its override with a type parameter,
+declare it there too: `override async rest<T = any>(url, options): Promise<T> { return super.rest<T>(url, options); }`.
+
 ### TestRestOptions
 
 | Option           | Type                                              | Default | Description                                      |
