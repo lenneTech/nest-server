@@ -1420,7 +1420,10 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
         user: {
           email: user.email,
           emailVerified: user.emailVerified,
-          id: user.id || user._id?.toString(),
+          // The row's id: `_id` on MongoDB — the id every session, account and membership references. A STORED `id` is
+          // the random value the legacy→IAM migration wrote before 11.48.1; preferring it handed consumers an id that
+          // matches nothing (`id` serves an object without `_id`)
+          id: user._id?.toString() || user.id,
           name: user.name,
         },
       };
@@ -1506,7 +1509,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
           ? {
               email: user.email,
               emailVerified: user.emailVerified,
-              id: user.id || user._id?.toString(),
+              id: user._id?.toString() || user.id,
               name: user.name,
             }
           : null,

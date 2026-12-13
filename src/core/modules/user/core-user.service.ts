@@ -649,9 +649,7 @@ export abstract class CoreUserService<
         const user = await this.mainDbModel.findByIdAndUpdate(userId, { roles }).exec();
 
         // Invalidate BetterAuth user cache so changed roles take effect immediately
-        if (this.options?.betterAuthUserMapper && (user as any)?.iamId) {
-          this.options.betterAuthUserMapper.invalidateUserCache((user as any).iamId);
-        }
+        this.invalidateIamUserCache(user, userId);
 
         // ... including on the user's OPEN GraphQL WebSockets, which were authorized with the old
         // roles. After the cache above, so the re-check reads the new ones.
@@ -751,8 +749,8 @@ export abstract class CoreUserService<
       !!input &&
       typeof input === 'object' &&
       ('roles' in (input as any) || 'verified' in (input as any) || 'emailVerified' in (input as any));
-    if (rightsMayHaveChanged && this.options?.betterAuthUserMapper && (oldUser as any)?.iamId) {
-      this.options.betterAuthUserMapper.invalidateUserCache((oldUser as any).iamId);
+    if (rightsMayHaveChanged) {
+      this.invalidateIamUserCache(oldUser, id);
     }
     // ... and re-check the user's OPEN GraphQL WebSockets, which were authorized with the old values.
     if (rightsMayHaveChanged) {
@@ -760,6 +758,34 @@ export abstract class CoreUserService<
     }
 
     return updatedUser;
+  }
+
+  /**
+   * Clears the Better-Auth user cache of an IAM-linked user, on this replica and (with `redis`) on every other one,
+   * which also re-checks the user's open WebSockets there.
+   *
+   * The cache is keyed by the id a session names, which is the row's id (`_id` on MongoDB). A user the legacy
+   * migration linked before 11.48.1 can still carry a random `iamId` that names nothing; invalidating only under that
+   * key left a withdrawn role working until the entry expired. So the row's id is cleared too, and `iamId` where it
+   * differs.
+   *
+   * @param user - the user as stored (the result of the update, or the state before it)
+   * @param userId - the id the caller addressed the user by
+   */
+  protected invalidateIamUserCache(user: unknown, userId: unknown): void {
+    const mapper = this.options?.betterAuthUserMapper;
+    const iamId = (user as { iamId?: unknown } | null | undefined)?.iamId;
+    if (!mapper || typeof iamId !== 'string' || !iamId) {
+      return;
+    }
+    const keys = new Set<string>([iamId]);
+    const rowId = userId === undefined || userId === null ? '' : String(userId);
+    if (rowId) {
+      keys.add(rowId);
+    }
+    for (const key of keys) {
+      mapper.invalidateUserCache(key);
+    }
   }
 
   /**

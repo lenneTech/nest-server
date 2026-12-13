@@ -128,7 +128,11 @@ export abstract class CorePersistenceModel extends CoreModel {
   override map(input) {
     super.map(input);
     if (input._id) {
-      this.id = getStringIds(input);
+      // A raw MongoDB document (a lean result, `doc.toObject()`) is identified by its own `_id`. A stored `id` next to
+      // it is not its id: the legacy→IAM migration wrote a random one into user documents before 11.48.1, and
+      // preferring it made every mapped user carry an id that matches nothing (`createdBy` refused it as ObjectId).
+      // An `_id` that is not an own property is a getter (a model instance, a hydrated document) derived from `id`.
+      this.id = getStringIds(Object.prototype.hasOwnProperty.call(input, '_id') ? input._id : input);
     }
     return this;
   }
