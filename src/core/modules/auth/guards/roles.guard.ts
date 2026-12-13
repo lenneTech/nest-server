@@ -19,6 +19,8 @@ import { firstValueFrom, isObservable } from 'rxjs';
 
 import { RoleEnum } from '../../../common/enums/role.enum.js';
 import { classifyDatabaseOutage, rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper.js';
+import { resolveRouteRoles } from '../../../common/helpers/route-roles.helper.js';
+import { grantsSelf } from '../../../common/helpers/route-self.helper.js';
 import { ApiTokenKind } from '../../api-token/core-api-token.constants.js';
 import { enforceApiTokenRoute } from '../../api-token/core-api-token.helpers.js';
 import { BetterAuthTokenService } from '../../better-auth/better-auth-token.service.js';
@@ -26,7 +28,7 @@ import { BetterAuthenticatedUser } from '../../better-auth/better-auth.types.js'
 import { isIamSignOutRequest } from '../../better-auth/core-better-auth-outage.helper.js';
 import { CoreBetterAuthService } from '../../better-auth/core-better-auth.service.js';
 import { ErrorCode } from '../../error-code/index.js';
-import { delegatesRolesToTenantGuard, isSystemRole, mergeRolesMetadata } from '../../tenant/core-tenant.helpers.js';
+import { delegatesRolesToTenantGuard, isSystemRole } from '../../tenant/core-tenant.helpers.js';
 import { AuthGuardStrategy } from '../auth-guard-strategy.enum.js';
 import { ExpiredTokenException } from '../exceptions/expired-token.exception.js';
 import { InvalidTokenException } from '../exceptions/invalid-token.exception.js';
@@ -82,8 +84,11 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
    * Ensure Reflector is available.
    * Due to mixin inheritance from AuthGuard, NestJS DI may not inject Reflector correctly.
    * This fallback resolves Reflector from moduleRef if not injected.
+   *
+   * The guard reads route roles through `resolveRouteRoles()` since 12.17.0; this stays for subclasses that read
+   * metadata of their own.
    */
-  private ensureReflector(): Reflector {
+  protected ensureReflector(): Reflector {
     if (this.reflector) {
       return this.reflector;
     }
@@ -140,12 +145,9 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
    * This order ensures IAM-only setups work without requiring JWT strategy registration.
    */
   override async canActivate(context: ExecutionContext): Promise<boolean> {
-    // Get roles FIRST to check if authentication is even needed
-    const reflectorRoles = this.ensureReflector().getAll<string[][]>('roles', [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    const roles = mergeRolesMetadata(reflectorRoles);
+    // Get roles FIRST to check if authentication is even needed — handler and class combined by the one rule every
+    // caller uses (security.routeRoles, 12.17.0)
+    const { roles, systemCheckRoles } = resolveRouteRoles(context.getHandler(), context.getClass());
 
     // Check if locked - always deny. 403, never 401: the endpoint is locked permanently, so
     // authenticating can never grant access and a 401 ("authenticate and retry") would be a lie.
@@ -159,7 +161,7 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
     if (isAgentCallContext(context) && !this.getRequest(context)) {
       // The method's own roles win over the class's, as CoreTenantGuard decides system roles: a class-level
       // S_EVERYONE does not open a method that asks for S_USER
-      const effective = reflectorRoles?.[0]?.some((value) => !!value) ? reflectorRoles[0] : roles;
+      const effective = systemCheckRoles;
       if (!effective || !effective.some((value) => !!value) || effective.includes(RoleEnum.S_EVERYONE)) {
         return true;
       }
@@ -343,12 +345,8 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
    * Handle request
    */
   override handleRequest(err: Error | null, user: any, info: any, context: ExecutionContext) {
-    // Get roles
-    const reflectorRoles = this.ensureReflector().getAll<string[][]>('roles', [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    const roles = mergeRolesMetadata(reflectorRoles);
+    // Get roles (security.routeRoles, as in canActivate)
+    const { roles } = resolveRouteRoles(context.getHandler(), context.getClass());
 
     // Check if locked — 403, never 401 (see canActivate: authenticating can never unlock it)
     if (roles && roles.includes(RoleEnum.S_NO_ONE)) {
@@ -364,6 +362,12 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
     if (!user?.hasRole?.(roles)) {
       // Check special user roles (user is logged in or access is free for any)
       if ((user && roles.includes(RoleEnum.S_USER)) || roles.includes(RoleEnum.S_EVERYONE)) {
+        return user;
+      }
+
+      // S_SELF: the route addresses the caller's own record — the rule BetterAuthRolesGuard and CoreTenantGuard apply
+      // too (grantsSelf, 12.17.0). Before, this guard never decided it and refused the caller their own record.
+      if (user && grantsSelf(context, user, roles)) {
         return user;
       }
 

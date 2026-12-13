@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 
+import { RoleEnum } from '../../common/enums/role.enum.js';
 import { IFileConfig } from '../../common/interfaces/server-options.interface.js';
 import { CoreFileController } from './core-file.controller.js';
 import { CoreFileResolver } from './core-file.resolver.js';
@@ -42,8 +43,9 @@ const ENDPOINT_PROTOTYPES: Record<FileEndpointClassName, unknown> = {
  * TWO PROPERTIES A READER SHOULD KNOW ABOUT:
  *
  * 1. **ADMIN always keeps access.** Both classes carry a class-level
- *    `@Roles(RoleEnum.ADMIN)`, and the guards UNION handler and class metadata
- *    (`mergeRolesMetadata`) rather than letting one override the other. So
+ *    `@Roles(RoleEnum.ADMIN)`, the guards UNION handler and class metadata, and since 12.17.0
+ *    ADMIN is also written into the handler roles here — so it holds under
+ *    `security.routeRoles.combine: 'override'` too, where a handler's roles replace the class's. So
  *    `downloadRoles: ['editor']` grants editors *in addition to* admins. That is
  *    intended — it keeps a misconfiguration from locking the owner out — but it
  *    does mean these knobs cannot be used to exclude admins.
@@ -69,6 +71,8 @@ export function applyFileRoles(config?: IFileConfig): void {
       continue;
     }
 
-    Reflect.defineMetadata('roles', resolved.get(key), target);
+    // ADMIN next to the configured roles: with security.routeRoles.combine 'override' the handler roles replace the
+    // class-level @Roles(ADMIN), and the configuration must never lock the platform admins out
+    Reflect.defineMetadata('roles', [...new Set([...(resolved.get(key) ?? []), RoleEnum.ADMIN as string])], target);
   }
 }

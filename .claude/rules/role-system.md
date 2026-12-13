@@ -370,6 +370,54 @@ roles: [RoleEnum.ADMIN]    // Real role
 
 The `S_` prefix indicates a **system check**, not an actual role. These are evaluated dynamically at runtime based on context (current user, request, object being accessed).
 
+## Class and handler `@Roles()` — one rule for every entry point (12.17.0)
+
+`@Roles()` on a controller / resolver and on its handlers is combined by ONE function, `resolveRouteRoles()`
+(`common/helpers/route-roles.helper.ts`). Both role guards, `CoreTenantGuard`, the API-token check, the Swagger
+document, AI agent functions and `rolesOfRoute()` ask it — REST, GraphQL, `@nestjs/ai` / `@nestjs/mcp` calls and MCP
+tools decide alike. Never read `'roles'` metadata and merge it yourself in a new guard or helper.
+
+The lt convention is ADDITIVE: the class carries the restrictive role, a handler that must be reachable by more adds
+its role. Measured 2026-12-13 over 36 projects (3,761 routes): every combined declaration follows it, none narrows
+its class.
+
+```typescript
+@Roles(RoleEnum.ADMIN)                      // the class: admins
+@Controller('invoices')
+export class InvoiceController {
+  @Roles(RoleEnum.S_USER)                   // admins OR any signed-in user
+  list() {}
+
+  @Roles('accounting', { combine: 'override' })  // accounting only — replaces the class for this handler
+  approve() {}
+}
+```
+
+| `security.routeRoles.combine` | Handler with `@Roles()` | Handler narrower than an opening system role of its class (class `S_USER`, handler `ADMIN`) |
+|---|---|---|
+| unset (default) | role guards: OR with the class; `CoreTenantGuard` / API-token check: the handler's system roles decide | role guards OPEN it through the class, `CoreTenantGuard` refuses — reported at boot |
+| `'extend'` | OR with the class, everywhere | decided by the handler (fail-closed) — reported at boot |
+| `'override'` | replaces the class, everywhere | decided by the handler |
+
+`@Roles(..., { combine })` on a handler, or on a class for its handlers, wins over the configuration. Opening system
+roles are `S_EVERYONE` > `S_USER` > `S_VERIFIED`; `S_SELF` / `S_CREATOR` compare a person with a record and open
+nothing on their own.
+
+**`@Restricted()` on a route is not a role check — unless no `@Roles()` exists (12.17.0).** The guards read `@Roles()`
+only; `@Restricted()` is a field-level decorator. A route whose handler and class carry `@Restricted()` but no
+`@Roles()` was therefore PUBLIC. `security.routeRoles.restrictedFallback` (default `true`) reads it as `@Roles()` there,
+never where `@Roles()` exists (it can only narrow), and the boot names every such route. Declare `@Roles()` anyway.
+
+**`S_SELF` on a route — one rule for all three guards (12.17.0).** `grantsSelf()` (`common/helpers/route-self.helper.ts`)
+grants `S_SELF` when the route addresses the caller's own record: the route parameter `id` (`/users/:id`), a GraphQL
+`id` argument, or an agent / MCP call's `id` argument — never the body or the query string — equal to the user's id
+(a string, or an ObjectId through `toHexString()`; a plain object is no id). The role guards check it BEFORE they hand a
+route with a real role to `CoreTenantGuard`, and the tenant guard grants it like `S_USER` (a tenant header must still
+name a tenant of the caller's). Before, only `BetterAuthRolesGuard` decided it: the legacy `RolesGuard` never granted
+it, and under multi-tenancy `@Roles(S_SELF, ADMIN)` refused a member their own record. A tenant API token is nobody's
+self (unchanged). Never compare ids yourself in a new guard — call `grantsSelf()` (mutations `tenant-guard-ignores-self`,
+`roles-guard-ignores-self`, `self-check-stringifies-object-id`, `tenant-guard-bypasses-route-roles`).
+
 ## Role Decorators
 
 - `@Roles(RoleEnum.ADMIN)` - Method-level authorization
@@ -395,7 +443,7 @@ const HR = createHierarchyRoles({ viewer: 1, editor: 2, admin: 3, owner: 4 });
 @Roles('auditor')           // exact match only, no level compensation
 ```
 
-**System role OR semantics in CoreTenantGuard:** System roles (`S_EVERYONE`, `S_USER`, `S_VERIFIED`) are checked as OR alternatives **before** real roles. Method-level system roles take precedence over class-level ones (e.g., class `S_EVERYONE` + method `S_USER` → `S_USER` applies). When a system role grants access and `X-Tenant-Id` header is present, membership is still validated to set tenant context — a non-member gets 403 with `S_USER`/`S_VERIFIED` (admin bypass applies).
+**System role OR semantics in CoreTenantGuard:** System roles (`S_EVERYONE`, `S_USER`, `S_VERIFIED`, and since 12.17.0 a matching `S_SELF`) are checked as OR alternatives **before** real roles. Method-level system roles take precedence over class-level ones (e.g., class `S_EVERYONE` + method `S_USER` → `S_USER` applies) — the unset `security.routeRoles.combine`; see "Class and handler `@Roles()`" above for the configurable rule. When a system role grants access and `X-Tenant-Id` header is present, membership is still validated to set tenant context — a non-member gets 403 with `S_USER`/`S_VERIFIED` (admin bypass applies).
 
 **Tenant context rule for real roles:** When `X-Tenant-Id` header is present, only `membership.role` is checked. `user.roles` is ignored (except ADMIN bypass). Without header, `user.roles` is checked.
 
@@ -445,6 +493,15 @@ system work by the Mongoose plugins). `CoreAiMcpController.scopeLateResolvedUser
 and asks `CoreTenantGuard.resolveMembershipContext()` (via `core-tenant-context.registry.ts`), the
 guard's own `S_EVERYONE` decision. When you add such a route, do the same — never take the header's
 tenant at face value (mutations `mcp-oauth-user-tenant-unscoped`, `mcp-oauth-tenant-from-header`).
+An MCP OAuth token bound to a tenant at the consent (12.17.0, `ai.mcp.tenantBinding`) carries that tenant
+and no other: it is re-checked against an active membership on every request, and a header naming another
+tenant is refused with 403 (mutation `mcp-bound-tenant-unchecked`). A binding is a claim the CONSENT made,
+so the consent offers only the user's own active memberships and checks the returned choice against that
+list (mutation `mcp-consent-tenant-not-from-choices`). A refresh binds an unbound grant only where the consent
+would not ask — one membership, no global role (mutation `mcp-refresh-binds-tenant-with-choice`) — and only a grant
+for `/ai/mcp`, the one endpoint that enforces it (mutation `mcp-project-resource-grant-bound`). An AI tool's roles
+taken from a route (`rolesOfRoute()`) follow the tenant guard: a controller's system role counts only while the method
+declares none (mutation `ai-tool-route-keeps-class-system-role`).
 
 **System work vs. an anonymous request.** Both have no current user. `assertTenantRole()` exempts
 system work (cron, migration, seed) and refuses the anonymous caller of a public route with 401 — told

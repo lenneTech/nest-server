@@ -299,6 +299,11 @@ reconnects. A custom `onConnect` must call `registerWsConnection()` to keep that
 with `return refuseWsHandshake(extra.socket, reason)` (4401) — never by throwing (graphql-ws: 4500 + an
 "internal error" log line) or a bare `false` (4403, which the client retries) (12.0.0).
 
+Since 12.17.0 one rule combines `@Roles()` on a class and its handlers for every guard and entry point
+(`resolveRouteRoles()`, `security.routeRoles.combine`: `'extend'` / `'override'`, unset = as before), and `@Restricted()`
+on a route without `@Roles()` guards it (`restrictedFallback`, default `true` — such a route was public). `S_SELF` on a
+route is decided alike by all three guards (`grantsSelf()`: the route `id` equals the user's).
+
 See `.claude/rules/role-system.md` for complete documentation.
 
 ### Versioning

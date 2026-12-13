@@ -3,14 +3,17 @@ import { InjectConnection } from '../../../common/persistence/mongo/mongoose-com
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Connection } from 'mongoose';
+import type { Request } from 'express';
 
 import { looksLikeSystemRole } from '../../../common/enums/role.enum.js';
 import { isLocalEnv, resolveAppUrlFromConfig } from '../../../common/helpers/cookies.helper.js';
+import { rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper.js';
 import { MCP_VERIFIED_USER } from '../../../common/helpers/execution-context-request.helper.js';
 import { toVerifiedAiUser } from '../helpers/ai-verified-user.helper.js';
 import type { DataStore } from '../../../common/persistence/data-store.interface.js';
 import { getModelStore } from '../../../common/persistence/persistence-runtime.registry.js';
 import { ConfigService } from '../../../common/services/config.service.js';
+import { getTenantContextResolver } from '../../../common/services/core-tenant-context.registry.js';
 import { getApiTokenContext, hasApiTokenCredential } from '../../api-token/core-api-token.helpers.js';
 import { getBetterAuthSqlStore } from '../../better-auth/core-better-auth-sql.registry.js';
 import { getBetterAuthTokenService } from '../../better-auth/core-better-auth.registry.js';
@@ -24,8 +27,11 @@ import {
   consentNoticeLinkHref,
   type IMcpOAuthConsentNotice,
   type IMcpOAuthConsentNoticeView,
+  type IMcpOAuthConsentTenantChoice,
   IMcpOAuthConsentView,
   MCP_OAUTH_CONSENT_DECISION_FIELD,
+  MCP_OAUTH_CONSENT_NO_TENANT,
+  MCP_OAUTH_CONSENT_TENANT_FIELD,
   MCP_OAUTH_CONSENT_TOKEN_FIELD,
   mcpOAuthConsentHeaders,
   mcpOAuthConsentLocale,
@@ -117,6 +123,11 @@ export interface AiMcpAccessTokenPayload {
   cid: string;
   exp: number;
   sub: string;
+  /**
+   * The tenant the grant is bound to (`ai.mcp.tenantBinding`, 12.17.0): a tenant id, `''` for "no tenant" (global
+   * roles only). Absent on a token that is not bound — it keeps the tenant header.
+   */
+  tid?: string;
   type: 'mcp_access';
 }
 
@@ -272,6 +283,89 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
   }
 
   /**
+   * Whether a new OAuth grant is bound to a tenant (`ai.mcp.tenantBinding`, 12.17.0): on with `multiTenancy` unless
+   * switched off with `false`.
+   */
+  tenantBindingEnabled(): boolean {
+    const multiTenancy = ConfigService.configFastButReadOnly?.multiTenancy;
+    if (!multiTenancy || multiTenancy.enabled === false) {
+      return false;
+    }
+    const mcp = ConfigService.get<{ tenantBinding?: unknown }>('ai.mcp');
+    return !(typeof mcp === 'object' && mcp?.tenantBinding === false);
+  }
+
+  /**
+   * Whether a grant for `resource` is bound to a tenant (12.17.0): only one for `/ai/mcp` — or naming no resource, which
+   * means `/ai/mcp` —, because `/ai/mcp` is where the binding is enforced on every request. A project's own
+   * `@nestjs/mcp` endpoint (`createMcpTokenVerifier()`) decides the tenant by the header, as before; binding its grants
+   * would show a tenant on the consent page that the endpoint does not hold the token to.
+   */
+  protected bindsTenantFor(resource: string | undefined): boolean {
+    if (!resource) {
+      return true;
+    }
+    const mcp = this.mcpResource();
+    return !!mcp && normalizeMcpResource(resource) === mcp;
+  }
+
+  /**
+   * What the consent page offers to bind the connection to (12.17.0): the user's own ACTIVE memberships in active
+   * tenants, and — for a user with a global role — "no tenant" (`id: ''`). Never another tenant: a choice list naming a
+   * tenant the user cannot enter would disclose it.
+   *
+   * The default names a tenant by its id. Override it to show a name, and keep the ids to the ones returned by
+   * `super.consentTenantChoices()` — the choice is checked against this list when the form comes back, so a tenant
+   * added here becomes bindable.
+   */
+  protected async consentTenantChoices(
+    user: { id: string; roles?: string[] },
+    _req?: Request,
+  ): Promise<IMcpOAuthConsentTenantChoice[]> {
+    const ids = (await getTenantContextResolver()?.listActiveTenantIds?.(user)) ?? [];
+    const choices: IMcpOAuthConsentTenantChoice[] = [...new Set(ids)].map((id) => ({ id, name: id }));
+    const globalRoles = (user.roles ?? []).filter((role) => typeof role === 'string' && !looksLikeSystemRole(role));
+    if (globalRoles.length) {
+      choices.push({ id: '', name: '' });
+    }
+    return choices;
+  }
+
+  /**
+   * The tenant an UNBOUND grant is bound to when it is refreshed (12.17.0): the user's only active membership, for a
+   * user without a global role — exactly the case in which the consent page binds without asking. A connection made
+   * before 12.17.0 therefore reaches its tenant from its next refresh on, without connecting again. Any other user keeps
+   * an unbound grant (the tenant header decides) and chooses by connecting again. `undefined` keeps the grant unbound;
+   * an override returning `undefined` switches this off while keeping the binding at the consent.
+   */
+  protected async tenantForUnboundGrant(userId: string): Promise<string | undefined> {
+    if (!this.tenantBindingEnabled()) {
+      return undefined;
+    }
+    const user = await this.loadUser(userId);
+    if (!user || user.roles.some((role) => typeof role === 'string' && !looksLikeSystemRole(role))) {
+      return undefined;
+    }
+    const ids = [...new Set((await getTenantContextResolver()?.listActiveTenantIds?.(user)) ?? [])].filter(
+      (id) => typeof id === 'string' && id.length > 0,
+    );
+    return ids.length === 1 ? ids[0] : undefined;
+  }
+
+  /**
+   * Whether the tenant a grant is bound to can still be entered by its user: an active membership in an active tenant
+   * (`''`, "no tenant", always). Asked when a refresh token is exchanged, so a client whose user lost the tenant is told
+   * to connect again (`invalid_grant`) instead of refreshing into 403s.
+   */
+  protected async boundTenantReachable(user: { id: string; roles?: string[] }, tenant: string): Promise<boolean> {
+    if (!tenant) {
+      return true;
+    }
+    const resolved = await getTenantContextResolver()?.resolveMembership?.(user, tenant);
+    return resolved?.tenantId === tenant;
+  }
+
+  /**
    * Whether `user` may use MCP at all. The framework asks on every request to `/ai/mcp` — whichever credential
    * authenticated it: the user's session token or JWT as bearer, or an MCP OAuth access token —, on the consent route
    * before the consent form, and when an authorization code or a refresh token is exchanged. A refusal answers
@@ -338,12 +432,13 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
   /**
    * Sign an access token for a user + client with a TTL (seconds).
    */
-  signAccessToken(userId: string, clientId: string, ttlSeconds = 3600, resource?: string): string {
+  signAccessToken(userId: string, clientId: string, ttlSeconds = 3600, resource?: string, tenant?: string): string {
     const payload: AiMcpAccessTokenPayload = {
       ...(resource ? { aud: resource } : {}),
       cid: clientId,
       exp: Math.floor(Date.now() / 1000) + ttlSeconds,
       sub: userId,
+      ...(typeof tenant === 'string' ? { tid: tenant } : {}),
       type: 'mcp_access',
     };
     const payloadStr = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -573,7 +668,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
    */
   async saveAuthorizationCode(
     code: string,
-    data: { clientId: string; codeChallenge: string; resource?: string; userId: string },
+    data: { clientId: string; codeChallenge: string; resource?: string; tenant?: string; userId: string },
   ): Promise<void> {
     assertCodeIssuanceAllowed();
     // The resource /authorize resolved (RFC 8707) — also for an overridden authorizeConsent() that does not pass it
@@ -584,6 +679,8 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       codeChallenge: data.codeChallenge,
       createdAt: new Date(),
       ...(resource ? { resource } : {}),
+      // Only a grant for /ai/mcp carries a tenant: no other endpoint enforces the binding (bindsTenantFor())
+      ...(typeof data.tenant === 'string' && this.bindsTenantFor(resource) ? { boundTenant: data.tenant } : {}),
       userId: data.userId,
     };
     const sql = this.sqlStore(AI_MCP_OAUTH_CODE_MODEL);
@@ -600,7 +697,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
    */
   async getAuthorizationCode(
     code: string,
-  ): Promise<{ clientId: string; codeChallenge: string; resource?: string; userId: string } | null> {
+  ): Promise<{ clientId: string; codeChallenge: string; resource?: string; tenant?: string; userId: string } | null> {
     const sql = this.sqlStore(AI_MCP_OAUTH_CODE_MODEL);
     const doc = sql ? await sql.findOne({ code }) : await this.db().collection(this.codesCollection).findOne({ code });
     return this.liveCode(doc);
@@ -616,7 +713,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
   async consumeAuthorizationCode(
     code: string,
     clientId?: string,
-  ): Promise<{ clientId: string; codeChallenge: string; resource?: string; userId: string } | null> {
+  ): Promise<{ clientId: string; codeChallenge: string; resource?: string; tenant?: string; userId: string } | null> {
     const filter = clientId === undefined ? { code } : { clientId, code };
     const sql = this.sqlStore(AI_MCP_OAUTH_CODE_MODEL);
     // Deleted whatever its age: an expired code is refused AND gone, so it can never be presented again
@@ -632,7 +729,9 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
    * MongoDB's TTL index removes an expired code only eventually (its monitor runs about once a minute, later under
    * load), and a SQL table has no TTL at all — the sweeper only keeps the table small.
    */
-  protected liveCode(doc: any): { clientId: string; codeChallenge: string; resource?: string; userId: string } | null {
+  protected liveCode(
+    doc: any,
+  ): { clientId: string; codeChallenge: string; resource?: string; tenant?: string; userId: string } | null {
     if (!doc) {
       return null;
     }
@@ -644,6 +743,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       clientId: doc.clientId,
       codeChallenge: doc.codeChallenge,
       ...(doc.resource ? { resource: doc.resource } : {}),
+      ...(typeof doc.boundTenant === 'string' ? { tenant: doc.boundTenant } : {}),
       userId: doc.userId,
     };
   }
@@ -651,9 +751,16 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
   /**
    * Issue a refresh token for a user + client.
    */
-  async issueRefreshToken(userId: string, clientId: string, resource?: string): Promise<string> {
+  async issueRefreshToken(userId: string, clientId: string, resource?: string, tenant?: string): Promise<string> {
     const token = this.generateId();
-    const record = { clientId, createdAt: new Date(), ...(resource ? { resource } : {}), token, userId };
+    const record = {
+      ...(typeof tenant === 'string' ? { boundTenant: tenant } : {}),
+      clientId,
+      createdAt: new Date(),
+      ...(resource ? { resource } : {}),
+      token,
+      userId,
+    };
     const sql = this.sqlStore(AI_MCP_OAUTH_REFRESH_TOKEN_MODEL);
     if (sql) {
       await sql.insert(record);
@@ -677,7 +784,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     token: string,
     clientId: string,
     requestedResource?: string,
-  ): Promise<{ clientId: string; newToken: string; resource?: string; userId: string } | null> {
+  ): Promise<{ clientId: string; newToken: string; resource?: string; tenant?: string; userId: string } | null> {
     if (!token || !clientId) {
       return null;
     }
@@ -696,6 +803,12 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       const { InvalidTargetError } = await this.loadOAuthErrors();
       throw new InvalidTargetError('This refresh token was not issued for the requested resource');
     }
+    // An unbound grant (from before 12.17.0, or issued while the binding was off) gets the tenant the consent page would
+    // bind without asking. Decided BEFORE the rotation: a lookup that fails must not consume the presented token.
+    const adopted =
+      typeof current.boundTenant === 'string' || !this.bindsTenantFor(resource)
+        ? undefined
+        : await this.tenantForUnboundGrant(current.userId);
     const doc = sql
       ? await sql.deleteOne({ clientId, token })
       : await this.db().collection(this.refreshCollection).findOneAndDelete({ clientId, token });
@@ -703,8 +816,16 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     if (!value) {
       return null;
     }
-    const newToken = await this.issueRefreshToken(value.userId, value.clientId, resource);
-    return { clientId: value.clientId, newToken, ...(resource ? { resource } : {}), userId: value.userId };
+    // The tenant binding travels with the grant (12.17.0); an unbound one takes what tenantForUnboundGrant() decided
+    const tenant = typeof value.boundTenant === 'string' ? value.boundTenant : adopted;
+    const newToken = await this.issueRefreshToken(value.userId, value.clientId, resource, tenant);
+    return {
+      clientId: value.clientId,
+      newToken,
+      ...(resource ? { resource } : {}),
+      ...(tenant !== undefined ? { tenant } : {}),
+      userId: value.userId,
+    };
   }
 
   /**
@@ -748,7 +869,10 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
         return null;
       }
       return { id: userId, roles: Array.isArray(doc.roles) ? doc.roles : [] };
-    } catch {
+    } catch (error) {
+      // An unreachable database is not "no such user": read as one, `/ai/mcp` answered 401 and a refresh under
+      // `ai.mcp.roles` was refused for good (12.17.0)
+      rethrowDatabaseOutage(error);
       return null;
     }
   }
@@ -830,9 +954,9 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
         // A code from before 12.10.0 carries no resource: it is bound to /ai/mcp from here on
         const resource = normalizeMcpResource(stored.resource) ?? requested ?? this.mcpResource();
         return {
-          access_token: this.signAccessToken(stored.userId, stored.clientId, accessTtlSeconds, resource),
+          access_token: this.signAccessToken(stored.userId, stored.clientId, accessTtlSeconds, resource, stored.tenant),
           expires_in: accessTtlSeconds,
-          refresh_token: await this.issueRefreshToken(stored.userId, stored.clientId, resource),
+          refresh_token: await this.issueRefreshToken(stored.userId, stored.clientId, resource, stored.tenant),
           token_type: 'Bearer',
         };
       },
@@ -864,8 +988,24 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
           const { InvalidGrantError } = await this.loadOAuthErrors();
           throw new InvalidGrantError('This account may not use MCP');
         }
+        // A grant bound to a tenant its user can no longer enter (membership removed, tenant deactivated) ends here:
+        // invalid_grant makes the client ask the user to connect again and choose anew (12.17.0)
+        if (rotated.tenant) {
+          const user = (await this.loadUser(rotated.userId)) ?? { id: rotated.userId, roles: [] };
+          if (!(await this.boundTenantReachable(user, rotated.tenant))) {
+            await this.revokeRefreshToken(rotated.newToken);
+            const { InvalidGrantError } = await this.loadOAuthErrors();
+            throw new InvalidGrantError('The tenant this connection is bound to is no longer available');
+          }
+        }
         return {
-          access_token: this.signAccessToken(rotated.userId, rotated.clientId, accessTtlSeconds, rotated.resource),
+          access_token: this.signAccessToken(
+            rotated.userId,
+            rotated.clientId,
+            accessTtlSeconds,
+            rotated.resource,
+            rotated.tenant,
+          ),
           expires_in: accessTtlSeconds,
           refresh_token: rotated.newToken,
           token_type: 'Bearer',
@@ -925,6 +1065,11 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       return this.sendConsentNotice(res, this.consentRefusal(req));
     }
     const decision = req?.method === 'POST' ? req.body?.[MCP_OAUTH_CONSENT_DECISION_FIELD] : undefined;
+    // What the connection can be bound to (12.17.0); undefined while the binding is off
+    const tenantChoices =
+      user && this.tenantBindingEnabled() && this.bindsTenantFor(authorizeRequest.getStore()?.resource)
+        ? await this.consentTenantChoices(user, req)
+        : undefined;
 
     let notice: IMcpOAuthConsentView['notice'];
     if (user && (decision === 'approve' || decision === 'deny')) {
@@ -941,11 +1086,18 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
         const { AccessDeniedError } = await this.loadOAuthErrors();
         throw new AccessDeniedError('The user denied access');
       }
-      if (verdict === 'valid') {
+      const tenant =
+        verdict === 'valid' && tenantChoices
+          ? this.chosenConsentTenant(tenantChoices, req.body?.[MCP_OAUTH_CONSENT_TENANT_FIELD])
+          : undefined;
+      if (verdict === 'valid' && tenantChoices && tenant === undefined) {
+        notice = 'tenant';
+      } else if (verdict === 'valid') {
         const code = this.generateId();
         await this.saveAuthorizationCode(code, {
           clientId: binding.clientId,
           codeChallenge: binding.codeChallenge,
+          ...(tenant !== undefined ? { tenant } : {}),
           userId: binding.userId,
         });
         const target = new URL(binding.redirectUri);
@@ -958,7 +1110,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       }
       if (verdict === 'expired') {
         notice = 'expired';
-      } else {
+      } else if (verdict !== 'valid') {
         this.logger.warn(
           `MCP OAuth consent for client ${binding.clientId} carried an invalid token (forged, tampered, or from ` +
             'another session); neither approved nor denied, the form is shown again.',
@@ -967,9 +1119,31 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     }
 
     const view = this.buildConsentView(req, client, params, user, notice);
+    if (tenantChoices?.length) {
+      view.tenants = tenantChoices;
+    }
     res.status(200);
     setConsentPageHeaders(res, view.nonce);
     res.send(this.renderConsentPage(view));
+  }
+
+  /**
+   * The tenant the consent form came back with, as a choice from `choices` — `undefined` when none was made. No choice
+   * to make binds without asking: the only tenant, or `''` (no tenant) for a user with neither a membership nor a
+   * global role. The form value of "no tenant" is {@link MCP_OAUTH_CONSENT_NO_TENANT}.
+   */
+  protected chosenConsentTenant(choices: IMcpOAuthConsentTenantChoice[], raw: unknown): string | undefined {
+    if (!choices.length) {
+      return '';
+    }
+    if (choices.length === 1) {
+      return choices[0].id;
+    }
+    if (typeof raw !== 'string') {
+      return undefined;
+    }
+    const id = raw === MCP_OAUTH_CONSENT_NO_TENANT ? '' : raw;
+    return choices.some((choice) => choice.id === id) ? id : undefined;
   }
 
   /** Renders the consent page. Override to restyle it; keep every dynamic value escaped. */

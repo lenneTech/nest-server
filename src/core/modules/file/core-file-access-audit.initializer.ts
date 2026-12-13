@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 
+import { resolveRouteRoles } from '../../common/helpers/route-roles.helper.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { CoreFileController } from './core-file.controller.js';
 import { CoreFileResolver } from './core-file.resolver.js';
@@ -108,15 +109,13 @@ export class CoreFileAccessAuditInitializer implements OnApplicationBootstrap {
   /**
    * The union the guards will compute for a member.
    *
-   * Mirrors `mergeRolesMetadata([handlerRoles, classRoles])`: both halves count, so a class-level
-   * `@Roles()` on the subclass is seen too. `Reflect.getMetadata` walks the prototype chain for the
+   * The roles the role guards check (`resolveRouteRoles()`, security.routeRoles): both halves count, so a
+   * class-level `@Roles()` on the subclass is seen too. `Reflect.getMetadata` walks the prototype chain for the
    * class, which is what makes an undecorated subclass inherit the core `@Roles(ADMIN)` — the same
    * resolution Nest's `Reflector` performs.
    */
   protected effectiveRoles(fn: unknown, target: Function): string[] {
-    const handlerRoles: string[] = Reflect.getMetadata('roles', fn as object) ?? [];
-    const classRoles: string[] = Reflect.getMetadata('roles', target) ?? [];
-    return [...handlerRoles, ...classRoles];
+    return resolveRouteRoles(fn, target).roles;
   }
 
   /** Whether the registered `CoreFileService` overrides `checkRights()` — the project wrote a rule. */

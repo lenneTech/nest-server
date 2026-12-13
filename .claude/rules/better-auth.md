@@ -313,13 +313,15 @@ providers: [
 
 Both guards implement identical security logic:
 - Same `@Roles()` decorator processing
-- Same role checks (S_USER, S_EVERYONE, S_VERIFIED, S_SELF, S_CREATOR, S_NO_ONE)
+- Same role checks (S_USER, S_EVERYONE, S_VERIFIED, S_SELF, S_CREATOR, S_NO_ONE) — `S_SELF` through the shared
+  `grantsSelf()` since 12.17.0 (before, `RolesGuard` never granted it), checked before the delegation to `CoreTenantGuard`
 - Same token verification (via BetterAuthTokenService)
 - Same error responses (401 Unauthorized, 403 Forbidden)
 
 ### When Working on Guards
 
-1. **Changes to role logic** → Update BOTH guards
+1. **Changes to role logic** → Update BOTH guards. How handler and class `@Roles()` combine is `resolveRouteRoles()`
+   (`common/helpers/route-roles.helper.ts`, 12.17.0) for both — and for `CoreTenantGuard`; never merge metadata in a guard
 2. **New system roles** → Add to BOTH guards
 3. **Token verification changes** → Update `BetterAuthTokenService` (shared by both)
 4. **Testing** → Test both Legacy Mode and IAM-Only Mode
@@ -725,7 +727,7 @@ answers 503 (`.claude/rules/configurable-features.md` → Database Unavailable F
 
 | Rule | Why |
 |---|---|
-| A new catch block that turns a failed lookup into "no user", "invalid", `null` or `false` calls `rethrowDatabaseOutage(error)` first | one catch without it brings the 401 back for every request that passes through it (mutations `auth-middleware-swallows-outage`, `legacy-guard-outage-as-invalid-token`) |
+| A new catch block that turns a failed lookup into "no user", "invalid", `null` or `false` calls `rethrowDatabaseOutage(error)` first | one catch without it brings the 401 back for every request that passes through it (mutations `auth-middleware-swallows-outage`, `legacy-guard-outage-as-invalid-token`). A route that authenticates its caller itself counts: `/ai/mcp` was left out until 12.17.0, and an MCP client answers 401 by asking the user to connect again (mutations `mcp-session-token-outage-as-no-session`, `mcp-oauth-load-user-outage-as-missing`) |
 | A response of Better-Auth's handler goes through `sendBetterAuthResponse()` | Better-Auth catches the error in its own route and answers 500; only its logger sees it (`noteBetterAuthDatabaseOutage()` in `logThroughNest()`), and `sendBetterAuthResponse()` turns that 500 into the outage (mutation `better-auth-route-outage-as-500`). A project that replaces `options.logger` loses this and gets Better-Auth's 500 |
 | Sign-out stays a success during an outage: `POST <basePath>/sign-out` is the one route on which the Better-Auth middleware and `RolesGuard.tryIdentifyOptionalUser()` do not rethrow (`isIamSignOutRequest()`) | it clears the cookies; the session ends at its expiry. Only the server can clear the httpOnly session cookie: a 503 kept the browser signed in, and the next person at a shared device was its owner once the database was back (mutations `sign-out-outage-keeps-cookie-middleware`, `sign-out-outage-keeps-cookie-guard`). The path may carry a global prefix or URI version before the base path (`/api/iam/sign-out`, mutation `sign-out-outage-ignores-global-prefix`), and only an outage reads it, trimmed without a regex: it comes from an unauthenticated request (mutation `better-auth-sign-out-check-quadratic-trim`) |
 | The SQL session lookup (`liveSession()`) rethrows like the MongoDB one | without it a session token sent as bearer answered 401 on PostgreSQL, MySQL and MariaDB (mutation `sql-session-lookup-swallows-outage`) |

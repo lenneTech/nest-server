@@ -432,6 +432,39 @@ the supported way to customize a core tool.
 `context.serviceOptions`. Returning raw `.lean()`/aggregate data bypasses
 `@Restricted` field filtering and may leak data into the LLM context.
 
+### Roles from the route (`rolesOfRoute()`, 12.17.0)
+
+A tool usually performs an action that also has a REST route. Declare its rights there, once, and let the tool read
+them — two declarations drift apart, and a tool that allows more than its route is a hole the route's tests never see:
+
+```typescript
+export class GetOfferTool extends AiTool {
+  readonly name = 'get_offer';
+  readonly roles = rolesOfRoute(OfferController, 'findOne'); // the route's @Roles(), as strictly as the guards decide
+}
+```
+
+The real roles of handler and controller count together; a system role of the controller (`S_USER`, `S_VERIFIED`,
+`S_EVERYONE`) counts only while the handler declares no roles of its own. That is how `CoreTenantGuard` decides under
+multi-tenancy — `@Roles(S_USER)` on the class and `@Roles('manager')` on the method need `manager` there. Without
+multi-tenancy the role guards also let the class's system role through, so the tool can be stricter than its route,
+never more open. `S_NO_ONE` on either locks the tool.
+
+`rolesOfRoute()` throws when the method does not exist or carries no `@Roles()` (on the handler or the controller):
+a route without roles is open, and a tool must not inherit that by accident. A rule in the handler body (owner or
+creator, a tenant role checked in the service) is no role — keep it in the service or the tool's `authorize()`.
+
+To make sure every action is reachable through the assistant or explicitly left out, a project test can list the
+routes no tool covers:
+
+```typescript
+expect(
+  listRoutesWithoutAiTool(app, app.get(AiToolRegistry).all(), {
+    except: [[AuthController, 'signIn'], 'HealthController.*'],
+  }),
+).toEqual([]);
+```
+
 ## Extending / overriding
 
 Every collaborator can be replaced with a project subclass via
@@ -763,6 +796,8 @@ them:
   it), and the tenant the header names — only when the user is an ACTIVE member of it, through the
   guard's own check (`CoreTenantGuard.resolveMembershipContext()`). Before, every tenant-scoped tool
   answered "Tenant context required" to an OAuth client, even for a member.
+  A connection made through the consent page is **bound to a tenant** (12.17.0, `ai.mcp.tenantBinding`, see
+  "Tenant binding" below), so a remote connector that cannot send a header works in its tenant.
 - **Service-level rules** apply on every entry point when the service enforces them itself —
   `assertTenantRole()` (see the tenant module README) — instead of relying on a controller's
   `@Roles()`, which a tool calling the service never passes through.
@@ -804,7 +839,9 @@ the server log; the response carries only a stable `#LTNS_0901` code.
 - Auth: the request must carry a valid Bearer token/session (resolved by the
   framework's existing auth) — the MCP session is bound to that user, and
   `tools/list` / `tools/call` are filtered to and executed with their permissions.
-- Unauthenticated requests get `401` with a `WWW-Authenticate` header.
+- Unauthenticated requests get `401` with a `WWW-Authenticate` header. A request whose credential could not be
+  checked because the database was unreachable gets `503` (`#LTNS_0903`, since 12.17.0), never `401`: a client
+  answers 401 by asking the user to connect again.
 - A session id the server does not know — which every restart produces, because the
   transport map is process memory — gets **`404`**, and so does another user's id. 404
   is the status the MCP spec has a client react to by sending a fresh `initialize`, so
@@ -1103,6 +1140,83 @@ status: an MCP client discards its stored tokens only on `invalid_grant`, so on 
 token, retried, and never asked the user to sign in again. A refusal in your own `authorizeConsent()`
 needs the same: take the class from `this.loadOAuthErrors()` (e.g. `AccessDeniedError` when the user
 declines), never a plain `Error`.
+
+### Result types and MCP Apps (`ai.mcp.resultTypes`, 12.17.0)
+
+A `tools/call` answer carries the JSON text of the sanitized result — always, and by default nothing else. Each
+further kind is opt-in:
+
+| Value                 | What it adds                                                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `'image'`             | images the tool attached with `withMcpContent()` (`image/*`, base64)                                              |
+| `'resource'`          | resources the tool attached: embedded (`text` / base64 `blob`) or as a link (`resource_link`)                     |
+| `'structuredContent'` | the sanitized result as `structuredContent` (an object result only)                                               |
+| `'ui'`                | MCP Apps: a tool's `ui` is announced on `tools/list` (`_meta.ui.resourceUri`) and served through `resources/read` |
+
+```typescript
+// config.env.ts
+ai: { mcp: { resultTypes: ['image', 'ui'] } },  // or NSC__AI__MCP__RESULT_TYPES=image,ui
+
+// a tool
+export class RevenueChartTool extends AiTool {
+  readonly name = 'revenue_chart';
+  readonly roles = rolesOfRoute(ReportController, 'revenue');
+  readonly ui = { html: () => REVENUE_APP_HTML, uri: 'ui://revenue-chart/app.html' };
+
+  async execute(args, context) {
+    const report = await this.reportService.revenue(args, context.serviceOptions);
+    return withMcpContent(report, [{ data: chartPng.toString('base64'), mimeType: 'image/png', type: 'image' }]);
+  }
+}
+```
+
+The JSON text and `structuredContent` pass `sanitizeToolResultForModel()` (no secret field, `securityCheck()`); the
+attachments do NOT — they are bytes or text the tool chose to send, so attach only what the user may see. An
+attachment of a kind not allowed, or not well-formed, is left out. An App is served only to a user who may use its
+tool (another URI answers like one that does not exist), and its HTML comes from the server: keep it self-contained,
+it gets no external sources. The chat loop is unaffected: it sees the result without attachments.
+
+### Tenant binding (`ai.mcp.tenantBinding`, 12.17.0)
+
+Remote connectors — claude.ai, Claude Desktop — cannot send a tenant header. Under multi-tenancy every
+tenant-scoped tool therefore answered "Tenant context required" there. With `multiTenancy` the consent page now binds
+the connection to a tenant (on unless `ai.mcp.tenantBinding: false`):
+
+| Step          | What happens                                                                                                                                                                                                                                                                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consent       | The page offers the user's own ACTIVE memberships in active tenants — nothing else, a list naming another tenant would disclose it. Exactly one: bound without asking (shown). A user with a global role may also choose "no tenant" and then reaches the tools of the global roles only. The choice is checked against the offered list when the form comes back |
+| Tokens        | The authorization code, the access token (claim `tid`, `''` for "no tenant") and the refresh token carry the tenant; a rotation keeps it                                                                                                                                                                                                                          |
+| Every request | The membership and the tenant's status are checked again (`CoreTenantGuard.resolveMembershipContext()`): a removed member or a deactivated tenant loses access with the next request, 403. A tenant header naming another tenant: 403                                                                                                                             |
+| Refresh       | A refresh whose tenant the user can no longer enter fails with `invalid_grant` — the client asks the user to connect again and choose anew                                                                                                                                                                                                                        |
+
+A token issued before 12.17.0 (or with the binding off) is not bound and keeps the tenant header, exactly as a
+Better-Auth JWT does. Its next refresh binds it where the consent page would bind without asking — the only active
+membership of a user without a global role (`tenantForUnboundGrant()`; override it to return `undefined` to switch only
+this off) —, so most existing connections reach their tenant without connecting again. A user with several memberships
+or a global role keeps the unbound grant and chooses by connecting again. A Better-Auth session token or JWT used as
+bearer (Claude Code) is not affected: the header decides, as for every other route — switching tenants per request
+stays possible there. A bound OAuth token confines an administrator under `adminBypass` as well; one who switches
+tenants with the header uses a session token or JWT as bearer, or sets `ai.mcp.tenantBinding: false`.
+
+Only a grant for `/ai/mcp` is bound. A project's own `@nestjs/mcp` endpoint (`createMcpTokenVerifier()`) decides the
+tenant by the header, as before, so the consent page asks for no tenant when a client requests a token for it, and a
+refresh binds none.
+
+A `renderConsentPage()` that builds its own HTML instead of calling `renderMcpOAuthConsentPage(view, …)` must render
+`view.tenants` as a required choice (form field `lt_mcp_tenant`, value `~none` for "no tenant") and `view.notice`;
+otherwise a user with several choices cannot approve.
+
+The page names a tenant by its id. To show names, override `consentTenantChoices()` in the subclass registered via
+`CoreModule.forRoot(env, { ai: { mcpOAuthService } })` and keep the ids `super.consentTenantChoices()` returns — the
+choice is checked against that list, so an id added there becomes bindable:
+
+```typescript
+protected override async consentTenantChoices(user, req) {
+  const choices = await super.consentTenantChoices(user, req);
+  const names = await this.tenantNames(choices.map((choice) => choice.id).filter(Boolean));
+  return choices.map((choice) => ({ ...choice, name: names.get(choice.id) ?? choice.name }));
+}
+```
 
 ### Your own `@nestjs/mcp` endpoint (12.10.0)
 

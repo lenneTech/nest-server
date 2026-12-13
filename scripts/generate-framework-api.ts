@@ -241,6 +241,9 @@ function main() {
     'IRedisConfig',
     'IS3Config',
     'ITusConfig',
+    // 12.17.0: how class and handler @Roles() combine for every guard (security.routeRoles) and the
+    // @Restricted() fallback on routes — the rule every new controller and AI tool depends on.
+    'IRouteRolesConfig',
     'ICoreModuleOverrides',
   ];
 
@@ -406,6 +409,8 @@ ${exceptions.join('\n')}
 | \`src/core/common/services/crud.service.ts\` | CrudService base class |
 | \`src/core/common/services/config.service.ts\` | ConfigService (global) |
 | \`src/core/common/decorators/\` | @Restricted, @Roles, @CurrentUser, @UnifiedField |
+| \`src/core/common/helpers/route-roles.helper.ts\` | resolveRouteRoles() — how class and handler @Roles() combine for every guard (security.routeRoles) |
+| \`src/core/common/helpers/route-self.helper.ts\` | grantsSelf() / routeTargetId() — S_SELF on a route, one rule for all three guards |
 | \`src/core/common/exceptions/\` | accessDeniedException — the 401/403 policy |
 | \`src/core/common/interceptors/\` | CheckResponse, CheckSecurity, ResponseModel |
 | \`src/core/common/helpers/process-diagnostics.helper.ts\` | installProcessDiagnostics() / handleFatalBootstrapError — opt-in, wire into your own main.ts |

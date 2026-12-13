@@ -13,6 +13,13 @@ import type { AiToolPolicyDecision } from './core-ai-tool-policy.service.js';
 import { CoreAiToolPolicyService } from './core-ai-tool-policy.service.js';
 import { CoreAiUserSettingService } from './core-ai-user-setting.service.js';
 import { sanitizeToolResultForModel } from '../tools/ai-tool-result.helper.js';
+import {
+  type AiMcpExtraContent,
+  allowedMcpResultTypes,
+  isAllowedMcpContent,
+  MCP_APP_MIME_TYPE,
+  mcpExtraContentOf,
+} from '../helpers/ai-mcp-result.helper.js';
 
 /**
  * MCP tool descriptor (name + description + JSON-schema input + behaviour hints).
@@ -26,6 +33,8 @@ export interface McpToolDescriptor {
    * security boundary — the server enforces `authorize()` and its confirmation gate itself.
    */
   annotations?: { destructiveHint: boolean; readOnlyHint: boolean };
+  /** MCP App of the tool (`IAiTool.ui`, with `ai.mcp.resultTypes` containing `'ui'`, 12.17.0) */
+  _meta?: Record<string, unknown>;
   description: string;
   inputSchema: Record<string, any>;
   name: string;
@@ -35,8 +44,18 @@ export interface McpToolDescriptor {
  * MCP tool-call result in the SDK content shape.
  */
 export interface McpCallResult {
-  content: { text: string; type: 'text' }[];
+  /** The JSON text of the sanitized result first, then what `ai.mcp.resultTypes` lets through (12.17.0) */
+  content: [{ text: string; type: 'text' }, ...AiMcpExtraContent[]];
   isError?: boolean;
+  /** The sanitized result as an object, with `ai.mcp.resultTypes` containing `'structuredContent'` (12.17.0) */
+  structuredContent?: Record<string, unknown>;
+}
+
+/** A resource the MCP server lists: the MCP App of a tool (12.17.0) */
+export interface McpResourceDescriptor {
+  mimeType: string;
+  name: string;
+  uri: string;
 }
 
 /**
@@ -97,7 +116,12 @@ export class CoreAiMcpService {
    * List the MCP tool descriptors the user is allowed to use.
    */
   mcpListTools(user: AiToolUser | null | undefined): McpToolDescriptor[] {
+    const apps = allowedMcpResultTypes().has('ui');
     return this.toolRegistry.forUser(user).map((tool) => ({
+      // Both keys, as the MCP Apps extension writes them: `ui.resourceUri` and the older `ui/resourceUri`
+      ...(apps && tool.ui?.uri?.startsWith('ui://')
+        ? { _meta: { ui: { resourceUri: tool.ui.uri }, 'ui/resourceUri': tool.ui.uri } }
+        : {}),
       ...(tool.destructive || tool.mutating
         ? { annotations: { destructiveHint: tool.destructive === true, readOnlyHint: false } }
         : {}),
@@ -105,6 +129,37 @@ export class CoreAiMcpService {
       inputSchema: tool.parameters,
       name: tool.name,
     }));
+  }
+
+  /**
+   * The MCP Apps of the tools this user may use (12.17.0) — empty unless `ai.mcp.resultTypes` contains `'ui'`.
+   */
+  mcpListResources(user: AiToolUser | null | undefined): McpResourceDescriptor[] {
+    if (!allowedMcpResultTypes().has('ui')) {
+      return [];
+    }
+    return this.toolRegistry
+      .forUser(user)
+      .filter((tool) => tool.ui?.uri?.startsWith('ui://'))
+      .map((tool) => ({ mimeType: MCP_APP_MIME_TYPE, name: tool.name, uri: tool.ui!.uri }));
+  }
+
+  /**
+   * The HTML of an MCP App, for a user who may use its tool (12.17.0); `undefined` for any other URI — an App of a tool
+   * the user may not use is answered like one that does not exist.
+   */
+  async mcpReadResource(
+    user: AiToolUser | null | undefined,
+    uri: string,
+  ): Promise<{ contents: { mimeType: string; text: string; uri: string }[] } | undefined> {
+    if (!allowedMcpResultTypes().has('ui') || typeof uri !== 'string' || !uri.startsWith('ui://')) {
+      return undefined;
+    }
+    const tool = this.toolRegistry.forUser(user).find((candidate) => candidate.ui?.uri === uri);
+    if (!tool?.ui) {
+      return undefined;
+    }
+    return { contents: [{ mimeType: MCP_APP_MIME_TYPE, text: String(await tool.ui.html()), uri }] };
   }
 
   /**
@@ -150,11 +205,31 @@ export class CoreAiMcpService {
     try {
       const result = await tool.execute(callArgs, tool.authorize ? { ...context, authorization } : context);
       // The same filtering the chat loop applies: securityCheck() and no secret field reaches the client (12.10.0)
-      return { content: [{ text: JSON.stringify(sanitizeToolResultForModel(result, user)), type: 'text' }] };
+      return this.mcpResult(result, sanitizeToolResultForModel(result, user));
     } catch (err) {
       this.logger.warn(`MCP tool "${name}" failed: ${(err as Error).message}`);
       return this.errorResult((err as Error).message);
     }
+  }
+
+  /**
+   * The MCP answer of a tool call (12.17.0): the JSON text of the sanitized result, then — each only while
+   * `ai.mcp.resultTypes` allows it — the images and resources the tool attached (`withMcpContent()`) and the sanitized
+   * result as `structuredContent`. Anything not allowed, or not well-formed, is left out.
+   */
+  protected mcpResult(result: unknown, sanitized: unknown): McpCallResult {
+    const allowed = allowedMcpResultTypes();
+    const content: McpCallResult['content'] = [{ text: JSON.stringify(sanitized), type: 'text' }];
+    for (const item of mcpExtraContentOf(result)) {
+      if (isAllowedMcpContent(item, allowed)) {
+        content.push(item);
+      }
+    }
+    const structured =
+      allowed.has('structuredContent') && sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized)
+        ? { structuredContent: sanitized as Record<string, unknown> }
+        : {};
+    return { content, ...structured };
   }
 
   /**
@@ -169,10 +244,28 @@ export class CoreAiMcpService {
   async createServer(user: AiToolUser | (() => AiToolUser)): Promise<any> {
     const currentUser = (): AiToolUser => (typeof user === 'function' ? user() : user);
     const { Server } = await import('@modelcontextprotocol/sdk/server/index.js');
-    const { CallToolRequestSchema, ListToolsRequestSchema } = await import('@modelcontextprotocol/sdk/types.js');
+    const { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } =
+      await import('@modelcontextprotocol/sdk/types.js');
+    // MCP Apps need the resources capability (12.17.0); without them the server answers as before
+    const apps = allowedMcpResultTypes().has('ui');
 
     // Loosely typed to decouple from the SDK's strict request/result types.
-    const server: any = new Server({ name: 'lt-nest-server-ai', version: '1.0.0' }, { capabilities: { tools: {} } });
+    const server: any = new Server(
+      { name: 'lt-nest-server-ai', version: '1.0.0' },
+      { capabilities: apps ? { resources: {}, tools: {} } : { tools: {} } },
+    );
+    if (apps) {
+      server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+        resources: this.mcpListResources(currentUser()),
+      }));
+      server.setRequestHandler(ReadResourceRequestSchema, async (request: { params?: { uri?: string } }) => {
+        const read = await this.mcpReadResource(currentUser(), request.params?.uri);
+        if (!read) {
+          throw new Error(`Unknown resource: ${String(request.params?.uri ?? '')}`);
+        }
+        return read;
+      });
+    }
 
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this.mcpListTools(currentUser()) }));
     server.setRequestHandler(CallToolRequestSchema, async (request: any, extra: any) =>
