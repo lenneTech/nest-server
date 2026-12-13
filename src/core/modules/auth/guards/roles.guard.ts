@@ -12,6 +12,8 @@ import { GqlExecutionContext } from '@nestjs/graphql';
 
 import { classifyDatabaseOutage, rethrowDatabaseOutage } from '../../../common/helpers/database-outage.helper';
 import { resolveGuardRequest } from '../../../common/helpers/execution-context-request.helper';
+import { resolveRouteRoles } from '../../../common/helpers/route-roles.helper';
+import { grantsSelf } from '../../../common/helpers/route-self.helper';
 import { firstValueFrom, isObservable } from 'rxjs';
 
 import { RoleEnum } from '../../../common/enums/role.enum';
@@ -22,7 +24,7 @@ import { BetterAuthenticatedUser } from '../../better-auth/better-auth.types';
 import { isIamSignOutRequest } from '../../better-auth/core-better-auth-outage.helper';
 import { CoreBetterAuthService } from '../../better-auth/core-better-auth.service';
 import { ErrorCode } from '../../error-code';
-import { delegatesRolesToTenantGuard, isSystemRole, mergeRolesMetadata } from '../../tenant/core-tenant.helpers';
+import { delegatesRolesToTenantGuard, isSystemRole } from '../../tenant/core-tenant.helpers';
 import { AuthGuardStrategy } from '../auth-guard-strategy.enum';
 import { ExpiredTokenException } from '../exceptions/expired-token.exception';
 import { InvalidTokenException } from '../exceptions/invalid-token.exception';
@@ -78,8 +80,11 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
    * Ensure Reflector is available.
    * Due to mixin inheritance from AuthGuard, NestJS DI may not inject Reflector correctly.
    * This fallback resolves Reflector from moduleRef if not injected.
+   *
+   * The guard reads route roles through `resolveRouteRoles()` since 11.48.0; this stays for subclasses that read
+   * metadata of their own.
    */
-  private ensureReflector(): Reflector {
+  protected ensureReflector(): Reflector {
     if (this.reflector) {
       return this.reflector;
     }
@@ -136,12 +141,9 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
    * This order ensures IAM-only setups work without requiring JWT strategy registration.
    */
   override async canActivate(context: ExecutionContext): Promise<boolean> {
-    // Get roles FIRST to check if authentication is even needed
-    const reflectorRoles = this.ensureReflector().getAll<string[][]>('roles', [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    const roles = mergeRolesMetadata(reflectorRoles);
+    // Get roles FIRST to check if authentication is even needed — handler and class merged, and @Restricted() standing
+    // in for a missing @Roles() (security.routeRoles, 11.48.0)
+    const { roles } = resolveRouteRoles(context.getHandler(), context.getClass());
 
     // Check if locked - always deny. 403, never 401: the endpoint is locked permanently, so
     // authenticating can never grant access and a 401 ("authenticate and retry") would be a lie.
@@ -321,12 +323,8 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
    * Handle request
    */
   override handleRequest(err: Error | null, user: any, info: any, context: ExecutionContext) {
-    // Get roles
-    const reflectorRoles = this.ensureReflector().getAll<string[][]>('roles', [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    const roles = mergeRolesMetadata(reflectorRoles);
+    // Get roles (security.routeRoles, as in canActivate)
+    const { roles } = resolveRouteRoles(context.getHandler(), context.getClass());
 
     // Check if locked — 403, never 401 (see canActivate: authenticating can never unlock it)
     if (roles && roles.includes(RoleEnum.S_NO_ONE)) {
@@ -342,6 +340,12 @@ export class RolesGuard extends AuthGuard(AuthGuardStrategy.JWT) {
     if (!user?.hasRole?.(roles)) {
       // Check special user roles (user is logged in or access is free for any)
       if ((user && roles.includes(RoleEnum.S_USER)) || roles.includes(RoleEnum.S_EVERYONE)) {
+        return user;
+      }
+
+      // S_SELF: the route addresses the caller's own record — the rule BetterAuthRolesGuard and CoreTenantGuard apply
+      // too (grantsSelf, 11.48.0). Before, this guard never decided it and refused the caller their own record.
+      if (user && grantsSelf(context, user, roles)) {
         return user;
       }
 

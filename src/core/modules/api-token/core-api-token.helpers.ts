@@ -5,15 +5,11 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { isForbiddenMembershipRole, RoleEnum } from '../../common/enums/role.enum';
 import { isProductionLikeEnv } from '../../common/helpers/cookies.helper';
 import type { IApiTokens, IMultiTenancy } from '../../common/interfaces/server-options.interface';
+import { resolveRouteRoles } from '../../common/helpers/route-roles.helper';
 import { ConfigService } from '../../common/services/config.service';
 import { ErrorCode } from '../error-code/error-codes';
 import { DEFAULT_ROLE_HIERARCHY } from '../tenant/core-tenant.enums';
-import {
-  checkRoleAccess,
-  isSystemRole,
-  mergeRolesMetadata,
-  tenantSatisfiableRoles,
-} from '../tenant/core-tenant.helpers';
+import { checkRoleAccess, isSystemRole, tenantSatisfiableRoles } from '../tenant/core-tenant.helpers';
 import { API_TOKEN_SCOPES_KEY, ApiTokenKind } from './core-api-token.constants';
 
 // =====================================================================================================================
@@ -590,17 +586,12 @@ export function assertTenantApiTokenRouteAccess(options: {
 }): void {
   const { context, controllerClass, handler, request } = options;
 
-  const handlerRoles = handler ? (Reflect.getMetadata('roles', handler) as string[] | undefined) : undefined;
-  const classRoles = controllerClass
-    ? (Reflect.getMetadata('roles', controllerClass) as string[] | undefined)
-    : undefined;
-  const roles = mergeRolesMetadata([handlerRoles, classRoles]);
+  // Read as every guard reads it, @Restricted() standing in for a missing @Roles() (security.routeRoles, 11.48.0);
+  // the method-level system roles decide over class-level ones, as in CoreTenantGuard
+  const { roles, systemCheckRoles } = resolveRouteRoles(handler, controllerClass);
   if (roles.includes(RoleEnum.S_NO_ONE)) {
     throw denied();
   }
-
-  // Same precedence as CoreTenantGuard: method-level system roles decide over class-level ones.
-  const systemCheckRoles = handlerRoles?.length ? handlerRoles : roles;
   const memberRole = getApiTokenTenantMemberRole();
   const openedBySystemRole = [RoleEnum.S_EVERYONE, RoleEnum.S_USER, RoleEnum.S_VERIFIED].some((role) =>
     systemCheckRoles.includes(role),

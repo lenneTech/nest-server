@@ -12,6 +12,7 @@ import { createHmac } from 'node:crypto';
 import { Controller, ForbiddenException, Get, UnauthorizedException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { Restricted } from '../../src/core/common/decorators/restricted.decorator';
 import { Roles } from '../../src/core/common/decorators/roles.decorator';
 import { RoleEnum } from '../../src/core/common/enums/role.enum';
 import { redactSensitiveText } from '../../src/core/common/helpers/logging.helper';
@@ -382,6 +383,16 @@ describe('API tokens — route access decision', () => {
     @Get('self-or-member/:id')
     @Roles(RoleEnum.S_SELF, 'member')
     selfOrMember() {}
+
+    @ApiTokenScopes('read')
+    @Get('restricted-self-or-admin/:id')
+    @Restricted(RoleEnum.S_SELF, RoleEnum.ADMIN)
+    restrictedSelfOrAdmin() {}
+
+    @ApiTokenScopes('read')
+    @Get('restricted-user')
+    @Restricted(RoleEnum.S_USER)
+    restrictedUser() {}
   }
 
   @ApiTokenScopes('read')
@@ -485,6 +496,24 @@ describe('API tokens — route access decision', () => {
       expect(withTarget('selfOrMember', tenantPrincipal())).toBe(ApiTokenKind.TENANT);
       // … and a USER token is not refused here: its user IS a self, which the ordinary guard compares.
       expect(withTarget('self', userWithToken())).toBe(ApiTokenKind.USER);
+    });
+
+    /**
+     * @regression   11.48.0 — every guard returns right after enforceApiTokenRoute() for a tenant token, so
+     *   assertTenantApiTokenRouteAccess() is the only place a tenant token meets the `@Restricted()` fallback. Reading
+     *   `@Roles()` alone it saw no roles on a released `@Restricted(S_SELF, ADMIN)` route and let any tenant token
+     *   through — the "delete any user" case of this release, with a machine credential.
+     * @seen-failing Let assertTenantApiTokenRouteAccess() read handler and class `@Roles()` itself instead of asking
+     *   resolveRouteRoles() in src/core/modules/api-token/core-api-token.helpers.ts — registered as mutation
+     *   `api-token-bypasses-route-roles` in tests/regression-mutations.json.
+     */
+    it('reads @Restricted() as the roles of a released route without @Roles()', () => {
+      const request: any = { headers: {}, params: { id: '65f0000000000000000000ff' }, user: tenantPrincipal() };
+      expect(() =>
+        enforceApiTokenRoute({ controllerClass: Probe, handler: Probe.prototype.restrictedSelfOrAdmin, request }),
+      ).toThrow(ForbiddenException);
+      // Paired control: a released @Restricted(S_USER)-only route opens, so a reader that always refuses fails too
+      expect(decide(Probe, 'restrictedUser', tenantPrincipal()).kind).toBe(ApiTokenKind.TENANT);
     });
   });
 

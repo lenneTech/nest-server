@@ -55,6 +55,7 @@ import { ConfigService } from './core/common/services/config.service';
 import { CoreBodyParserInitializer } from './core/common/services/core-body-parser.initializer';
 import { CoreCronJobsInitializer } from './core/common/services/core-cron-jobs.initializer';
 import { CoreRedisService } from './core/common/services/core-redis.service';
+import { CoreRouteRolesAuditInitializer } from './core/common/services/core-route-roles-audit.initializer';
 import { CoreS3Service } from './core/common/services/core-s3.service';
 import { CoreTrustProxyInitializer } from './core/common/services/core-trust-proxy.initializer';
 import { EmailService } from './core/common/services/email.service';
@@ -346,6 +347,9 @@ export class CoreModule implements NestModule {
       // can tell those apart — see the initializer.
       CoreFileAccessAuditInitializer,
       CoreRedisService,
+      // Reports routes whose @Restricted() stands in for a missing @Roles() (security.routeRoles.restrictedFallback).
+      // Only reports — see the initializer.
+      CoreRouteRolesAuditInitializer,
       CoreS3Service,
       CoreTrustProxyInitializer,
       EmailService,

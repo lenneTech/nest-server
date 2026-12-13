@@ -370,6 +370,32 @@ roles: [RoleEnum.ADMIN]    // Real role
 
 The `S_` prefix indicates a **system check**, not an actual role. These are evaluated dynamically at runtime based on context (current user, request, object being accessed).
 
+## How the guards read the roles of a route (11.48.0)
+
+Both role guards, `CoreTenantGuard`, the API-token check and the Swagger document read `@Roles()` on a handler and on
+its controller / resolver through ONE function, `resolveRouteRoles()` (`common/helpers/route-roles.helper.ts`): handler
+and class merged for the role guards, the handler's own system roles first for `CoreTenantGuard` and the API-token check
+— the rules they applied before. Never read `'roles'` metadata yourself in a new guard or helper.
+
+**`@Restricted()` on a route is not a role check — unless no `@Roles()` exists.** The guards read `@Roles()` only;
+`@Restricted()` is a field-level decorator. A route whose handler and class carry `@Restricted()` but no `@Roles()` was
+therefore PUBLIC — in a consumer project an anonymous `DELETE /user/:id` with `@Restricted(S_SELF, ADMIN)` alone deleted
+any user. `security.routeRoles.restrictedFallback` (default `true`) reads it as `@Roles()` there, never where `@Roles()`
+exists (it can only narrow); a `@Restricted()` that names conditions only locks the route. The boot names every such
+route (`CoreRouteRolesAuditInitializer`, log context `RouteRoles`). Declare `@Roles()` anyway.
+
+**`S_SELF` on a route — one rule for all three guards.** `grantsSelf()` (`common/helpers/route-self.helper.ts`) grants
+`S_SELF` when the route addresses the caller's own record: the route parameter `id` (`/users/:id`) or a GraphQL `id`
+argument — never the body or the query string — equal to the user's id (a string, or an ObjectId through
+`toHexString()`; a plain object is no id). The role guards check it BEFORE they hand a route with a real role to
+`CoreTenantGuard`, and the tenant guard grants it like `S_USER` (a tenant header must still name a tenant of the
+caller's). Before, only `BetterAuthRolesGuard` decided it: the legacy `RolesGuard` never granted it, and under
+multi-tenancy `@Roles(S_SELF, ADMIN)` refused a member their own record. A tenant API token is nobody's self
+(unchanged). Pinned by `tests/unit/route-roles.spec.ts` and `tests/unit/route-self.spec.ts` (mutations
+`route-roles-restricted-fallback-ignored`, `iam-roles-guard-bypasses-route-roles`, `roles-guard-bypasses-route-roles`,
+`tenant-guard-ignores-self`, `roles-guard-ignores-self`, `self-check-stringifies-object-id`, `tenant-guard-bypasses-route-roles`, `api-token-bypasses-route-roles`,
+`tenant-guard-self-drops-context`, `route-roles-malformed-metadata-opens`, `route-roles-restricted-merges-class`).
+
 ## Role Decorators
 
 - `@Roles(RoleEnum.ADMIN)` - Method-level authorization
@@ -395,7 +421,7 @@ const HR = createHierarchyRoles({ viewer: 1, editor: 2, admin: 3, owner: 4 });
 @Roles('auditor')           // exact match only, no level compensation
 ```
 
-**System role OR semantics in CoreTenantGuard:** System roles (`S_EVERYONE`, `S_USER`, `S_VERIFIED`) are checked as OR alternatives **before** real roles. Method-level system roles take precedence over class-level ones (e.g., class `S_EVERYONE` + method `S_USER` → `S_USER` applies). When a system role grants access and `X-Tenant-Id` header is present, membership is still validated to set tenant context — a non-member gets 403 with `S_USER`/`S_VERIFIED` (admin bypass applies).
+**System role OR semantics in CoreTenantGuard:** System roles (`S_EVERYONE`, `S_USER`, `S_VERIFIED`, and since 11.48.0 a matching `S_SELF`) are checked as OR alternatives **before** real roles. Method-level system roles take precedence over class-level ones (e.g., class `S_EVERYONE` + method `S_USER` → `S_USER` applies). When a system role grants access and `X-Tenant-Id` header is present, membership is still validated to set tenant context — a non-member gets 403 with `S_USER`/`S_VERIFIED` (admin bypass applies).
 
 **Tenant context rule for real roles:** When `X-Tenant-Id` header is present, only `membership.role` is checked. `user.roles` is ignored (except ADMIN bypass). Without header, `user.roles` is checked.
 

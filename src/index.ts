@@ -39,6 +39,8 @@ export * from './core/common/helpers/context.helper';
 export * from './core/common/helpers/cookies.helper';
 export * from './core/common/helpers/database-outage.helper';
 export * from './core/common/helpers/graceful-shutdown.helper';
+export * from './core/common/helpers/route-roles.helper';
+export * from './core/common/helpers/route-self.helper';
 export * from './core/common/helpers/db.helper';
 export * from './core/common/helpers/decorator.helper';
 export * from './core/common/helpers/execution-context-request.helper';

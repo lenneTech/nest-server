@@ -2234,6 +2234,20 @@ export interface IHttpExceptionLogOptions {
 }
 
 /**
+ * How the guards read the roles of a route (`security.routeRoles`, 11.48.0).
+ */
+export interface IRouteRolesConfig {
+  /**
+   * `@Restricted()` on a route handler or its class counts as `@Roles()` while neither of them declares
+   * `@Roles()`. The guards read `@Roles()` only, so such a route was public before 11.48.0 — `@Restricted()` is a
+   * field-level decorator. Every route this applies to is reported at boot. `false` restores the old behaviour.
+   *
+   * @default true
+   */
+  restrictedFallback?: boolean;
+}
+
+/**
  * Options for the server
  */
 export interface IServerOptions {
@@ -3490,6 +3504,13 @@ export interface IServerOptions {
      * @since 11.18.0
      */
     translateResponseInterceptor?: boolean;
+
+    /**
+     * How the guards read the roles of a route — `@Restricted()` standing in for a missing `@Roles()` (11.48.0).
+     *
+     * @since 11.48.0
+     */
+    routeRoles?: IRouteRolesConfig;
 
     /**
      * Global list of field names that should always be removed from responses.

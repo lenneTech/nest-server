@@ -16,6 +16,8 @@ import { Model } from 'mongoose';
 
 import { RoleEnum } from '../../common/enums/role.enum';
 import { resolveGuardRequest } from '../../common/helpers/execution-context-request.helper';
+import { resolveRouteRoles } from '../../common/helpers/route-roles.helper';
+import { grantsSelf } from '../../common/helpers/route-self.helper';
 import {
   revalidateAllWsConnections,
   revalidateWsConnectionsForTenant,
@@ -41,7 +43,6 @@ import {
   getMinRequiredLevel,
   getRoleHierarchy,
   isSystemRole,
-  mergeRolesMetadata,
   resolveGlobalAndTenantRoles,
   tenantSatisfiableRoles,
 } from './core-tenant.helpers';
@@ -86,7 +87,8 @@ interface TenantCacheInvalidation {
  *
  * Role check semantics:
  * - System roles are OR alternatives, checked in order before real roles:
- *   S_EVERYONE → immediate pass; S_USER → pass if authenticated; S_VERIFIED → pass if verified
+ *   S_EVERYONE → immediate pass; S_USER → pass if authenticated; S_VERIFIED → pass if verified;
+ *   S_SELF → pass if the route addresses the caller's own record (`grantsSelf`, as in the role guards)
  * - When a system role grants access and X-Tenant-Id header is present, membership is still
  *   validated to set tenant context (tenantId + tenantRole) on the request.
  * - Hierarchy roles (in roleHierarchy config): level comparison — higher includes lower
@@ -431,10 +433,10 @@ export class CoreTenantGuard implements CanActivate, OnApplicationBootstrap, OnM
     //   - Header present + authenticated user that IS a member → optionally enrich with tenant
     //     context (sets request.tenantId/tenantRole) so downstream consumers can use it.
     //     Access is NOT blocked if user is not a member — S_EVERYONE means public access.
-    const rolesMetadata = this.reflector.getAll<string[][]>('roles', [context.getHandler(), context.getClass()]);
-    const roles = mergeRolesMetadata(rolesMetadata);
-    const methodRoles: string[] = rolesMetadata[0] ?? [];
-    const systemCheckRoles = methodRoles.length > 0 ? methodRoles : roles;
+    // Handler and class read by the same helper as the role guards, with @Restricted() standing in for a missing
+    // @Roles() (security.routeRoles, 11.48.0): the system roles from `systemCheckRoles` (the method's own as soon as it
+    // declares any), the rest from `roles`
+    const { roles, systemCheckRoles } = resolveRouteRoles(context.getHandler(), context.getClass());
 
     // Defense-in-depth: S_NO_ONE is normally caught by RolesGuard/BetterAuthRolesGuard upstream,
     // but guard it here too in case CoreTenantGuard runs standalone (e.g., custom guard chains).
@@ -512,10 +514,30 @@ export class CoreTenantGuard implements CanActivate, OnApplicationBootstrap, OnM
       return true;
     }
 
+    // S_SELF check — the route addresses the caller's own record (`grantsSelf`, the rule both role guards apply,
+    // 11.48.0). Before, this guard skipped S_SELF, so under multi-tenancy `@Roles(S_SELF, ADMIN)` refused a member
+    // their own record: the role guards hand any route with a real role to this guard. Read from `roles`, as the role
+    // guards read it — S_SELF opens nothing beyond this one record. Once it grants it is an alternative like S_USER: a
+    // tenant header still has to name a tenant of the caller's.
+    if (user && grantsSelf(context, user, roles)) {
+      if (headerTenantId && !hasSkipDecorator) {
+        return this.handleSystemRoleWithTenantHeader(user, headerTenantId, request, isAdmin);
+      }
+      // No header: the context the no-header path below gives every other route — an admin sees all data, a member
+      // the data of their tenants. Returning without it left tenant-scoped reads in the handler to the safety net (403).
+      if (!hasSkipDecorator) {
+        if (isAdmin) {
+          request.isAdminBypass = true;
+        } else {
+          await this.resolveUserTenantIds(request);
+        }
+      }
+      return true;
+    }
+
     // Extract checkable (non-system) roles from the merged set.
-    // System roles that grant access (S_EVERYONE, S_USER, S_VERIFIED) have been
-    // early-returned above. Remaining system roles (S_SELF, S_CREATOR) are object-level
-    // and handled by interceptors.
+    // System roles that grant access (S_EVERYONE, S_USER, S_VERIFIED, a matching S_SELF) have been
+    // early-returned above. S_CREATOR is object-level and decided by the service and interceptors.
     const checkableRoles = roles.filter((r: string) => !isSystemRole(r));
 
     const minRequiredLevel = checkableRoles.length > 0 ? getMinRequiredLevel(checkableRoles) : undefined;
@@ -969,7 +991,7 @@ export class CoreTenantGuard implements CanActivate, OnApplicationBootstrap, OnM
 
   /**
    * Validate tenant membership for a request that was granted access via a system role
-   * (S_USER or S_VERIFIED). When a tenant header is present, the user must be an active member
+   * (S_USER, S_VERIFIED or a matching S_SELF). When a tenant header is present, the user must be an active member
    * of that tenant — unless the user is an admin with adminBypass enabled.
    *
    * On success, sets request.tenantId and request.tenantRole for downstream consumers.
