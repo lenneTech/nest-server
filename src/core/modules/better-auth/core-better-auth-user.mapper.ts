@@ -550,16 +550,16 @@ export class CoreBetterAuthUserMapper {
       // Update user with Better-Auth fields if not already present
       if (!legacyUser.iamId) {
         const now = new Date();
-        // Generate a nanoid-style string id for the 'id' field (for API responses)
-        const stringId = this.generateId();
 
+        // The Better-Auth user id of this row IS its `_id` (Better-Auth's MongoDB adapter maps `id` to `_id`), and every
+        // session and account references it. Until 11.48.0 a random string went into `iamId` and a stored `id` here, so
+        // getSessionByToken() answered an id that matched no membership or record (11.48.1)
         await usersCollection.updateOne(
           { _id: legacyUser._id },
           {
             $set: {
               emailVerified: legacyUser.verified === true,
-              iamId: stringId,
-              id: stringId,
+              iamId: userIdHex,
               name: [legacyUser.firstName, legacyUser.lastName].filter(Boolean).join(' ') || undefined,
               updatedAt: now,
             },

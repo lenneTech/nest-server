@@ -159,15 +159,12 @@ describe('Session tokens never reach a body (e2e)', () => {
     expect(await findSession(keep.token), 'the caller keeps its own session').not.toBeNull();
   });
 
-  /**
-   * @regression   11.43.9 (DEV-4133) — a user the legacy migration linked (created via `POST /users` or the legacy
-   *   sign-up, first IAM sign-in later) carries a stored `id` of its own next to `_id`, and the session lookup prefers
-   *   it, while every session references `_id`. The middleware searched the caller's sessions under that stored `id`,
-   *   found none, and revoke-session by id ended nothing — answering success all the same.
-   * @seen-failing Read only `betterAuthSession.user.id` in resolveRevokeSessionId() in
-   *   src/core/modules/better-auth/core-better-auth-api.middleware.ts — registered as mutation
-   *   `migrated-user-revoke-by-id-ends-nothing` in tests/regression-mutations.json.
-   */
+  // A user the legacy migration linked before 11.48.1 (created via `POST /users` or the legacy sign-up, first IAM
+  // sign-in later) still carries the random `id` that migration stored next to `_id`, while every session references
+  // `_id`. Until 11.43.9 (DEV-4133) the middleware searched the caller's sessions under that stored `id` and
+  // revoke-session by id ended nothing. The middleware rule is pinned by mutation `revoke-session-id-by-stored-user-id`
+  // (tests/unit/better-auth-session-token-presentation.spec.ts); since 11.48.1 the session lookup answers `_id` as well
+  // (tests/unit/better-auth-migrated-user-id.spec.ts). This case checks the assembled path on such a document.
   it('revoke-session with a sessionId ends the session of a user the legacy migration linked', async () => {
     // A user as `POST /users` leaves it: a legacy password, no IAM account yet. The first IAM sign-in migrates it.
     const { insertedId } = await mongo
@@ -180,10 +177,12 @@ describe('Session tokens never reach a body (e2e)', () => {
         verified: true,
       });
     const keep = await signIn(emailMigrated);
+    // The document as a migration before 11.48.1 left it: a random `id` next to `_id`
+    await mongo
+      .db()
+      .collection('users')
+      .updateOne({ _id: insertedId }, { $set: { id: 'k4S5bht4vQ2LHJTKE4s8a' } });
     const end = await signIn(emailMigrated);
-    const stored = await mongo.db().collection('users').findOne({ _id: insertedId });
-    expect(stored?.id, 'precondition: the migration wrote an id of its own next to _id').toBeTruthy();
-    expect(String(stored?.id), 'precondition: that id is not _id').not.toBe(String(insertedId));
     const ended = await findSession(end.token);
     expect(ended?.id, 'the session exists before').toBeTruthy();
 
