@@ -25,8 +25,8 @@ export interface IMcpOAuthConsentView {
   client: { id: string; name?: string };
   /** CSRF token of the consent form (consent view only) */
   csrfToken?: string;
-  /** Why the consent form is shown again */
-  notice?: 'expired';
+  /** Why the consent form is shown again: the page was open too long, or no tenant was chosen */
+  notice?: 'expired' | 'tenant';
   locale: McpOAuthConsentLocale;
   /** The app's login page, for passkey / social login; `returnsHere` when it sends the user back by itself */
   loginUrl?: { href: string; returnsHere: boolean };
@@ -35,8 +35,19 @@ export interface IMcpOAuthConsentView {
   /** The OAuth parameters the consent form re-submits to `/authorize` */
   oauthParams: Record<string, string>;
   redirect: { host: string; loopback: boolean };
+  /**
+   * The tenants the connection can be bound to (`ai.mcp.tenantBinding`, 12.17.0): one is shown, several are a choice.
+   * Absent when the binding is off or nothing is to choose.
+   */
+  tenants?: IMcpOAuthConsentTenantChoice[];
   /** The signed-in user; absent → sign-in view */
   user?: { email?: string; name?: string };
+}
+
+/** A tenant the consent page offers; `id: ''` is "no tenant" (global roles only) */
+export interface IMcpOAuthConsentTenantChoice {
+  id: string;
+  name: string;
 }
 
 export type McpOAuthConsentLocale = 'de' | 'en';
@@ -45,6 +56,10 @@ export type McpOAuthConsentLocale = 'de' | 'en';
 export const MCP_OAUTH_CONSENT_DECISION_FIELD = 'lt_mcp_consent';
 /** Form field carrying the CSRF token. */
 export const MCP_OAUTH_CONSENT_TOKEN_FIELD = 'lt_mcp_csrf';
+/** Form field carrying the tenant the connection is bound to (12.17.0). */
+export const MCP_OAUTH_CONSENT_TENANT_FIELD = 'lt_mcp_tenant';
+/** The form value of "no tenant": the empty value is the unchosen placeholder of the selection. */
+export const MCP_OAUTH_CONSENT_NO_TENANT = '~none';
 
 const TEXTS = {
   de: {
@@ -71,6 +86,9 @@ const TEXTS = {
     signInFailed: 'Anmeldung fehlgeschlagen. Bitte prüfe E-Mail und Passwort.',
     signInIntro: 'Melde dich bei {app} an, um {client} den Zugriff zu erlauben.',
     target: 'Die Freigabe geht an:',
+    tenant: 'Mandant',
+    tenantNone: 'Ohne Mandant (nur globale Rechte)',
+    tenantRequired: 'Bitte wähle den Mandanten, auf den die Verbindung zugreifen darf.',
     title: 'Zugriff erlauben',
     unnamedClient: 'Eine unbenannte Anwendung',
     warning: 'Erlaube den Zugriff nur, wenn du die Verbindung gerade selbst gestartet hast.',
@@ -99,6 +117,9 @@ const TEXTS = {
     signInFailed: 'Sign-in failed. Please check your email and password.',
     signInIntro: 'Sign in to {app} to allow {client} access.',
     target: 'Access is granted to:',
+    tenant: 'Tenant',
+    tenantNone: 'No tenant (global permissions only)',
+    tenantRequired: 'Please choose the tenant this connection may access.',
     title: 'Allow access',
     unnamedClient: 'An unnamed application',
     warning: 'Only allow access if you just started this connection yourself.',
@@ -352,6 +373,7 @@ function consentView(view: IMcpOAuthConsentView, t: Texts, fill: (text: string) 
   return `<h1>${escapeHtml(t.title)}</h1>
 ${account}
 ${view.notice === 'expired' ? `<p class="notice" role="alert">${escapeHtml(t.expired)}</p>` : ''}
+${view.notice === 'tenant' ? `<p class="notice" role="alert">${escapeHtml(t.tenantRequired)}</p>` : ''}
 <p>${fill(t.intro)}</p>
 <p class="target">${escapeHtml(t.target)} <strong>${target}</strong></p>
 <p class="warning">${escapeHtml(t.warning)}</p>
@@ -359,9 +381,31 @@ ${view.notice === 'expired' ? `<p class="notice" role="alert">${escapeHtml(t.exp
 <form method="post" action="authorize" class="actions">
 ${hidden}
 <input type="hidden" name="${MCP_OAUTH_CONSENT_TOKEN_FIELD}" value="${escapeHtml(view.csrfToken ?? '')}">
+${tenantField(view.tenants, t)}
 <button type="submit" name="${MCP_OAUTH_CONSENT_DECISION_FIELD}" value="deny" class="secondary">${escapeHtml(t.deny)}</button>
 <button type="submit" name="${MCP_OAUTH_CONSENT_DECISION_FIELD}" value="approve" class="primary" id="lt-mcp-allow" disabled>${escapeHtml(t.allow)}</button>
 </form>`;
+}
+
+/**
+ * The tenant of the connection (12.17.0): the only one as text, several as a required choice. Every name and id is
+ * escaped; the server checks the choice against the list it offered, so the field decides nothing on its own.
+ */
+function tenantField(tenants: IMcpOAuthConsentTenantChoice[] | undefined, t: Texts): string {
+  if (!tenants?.length) {
+    return '';
+  }
+  const label = (choice: IMcpOAuthConsentTenantChoice) => (choice.id ? choice.name || choice.id : t.tenantNone);
+  const value = (choice: IMcpOAuthConsentTenantChoice) => choice.id || MCP_OAUTH_CONSENT_NO_TENANT;
+  if (tenants.length === 1) {
+    return `<p class="tenant">${escapeHtml(t.tenant)}: <strong>${escapeHtml(label(tenants[0]))}</strong></p>
+<input type="hidden" name="${MCP_OAUTH_CONSENT_TENANT_FIELD}" value="${escapeHtml(value(tenants[0]))}">`;
+  }
+  const options = tenants
+    .map((choice) => `<option value="${escapeHtml(value(choice))}">${escapeHtml(label(choice))}</option>`)
+    .join('');
+  return `<p class="tenant"><label for="lt-mcp-tenant">${escapeHtml(t.tenant)}</label>
+<select id="lt-mcp-tenant" name="${MCP_OAUTH_CONSENT_TENANT_FIELD}" required><option value="" disabled selected hidden></option>${options}</select></p>`;
 }
 
 /** The script of the view: the consent guard, or the sign-in script; nothing when there is no sign-in. */

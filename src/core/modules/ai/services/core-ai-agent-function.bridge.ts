@@ -4,7 +4,7 @@ import { ModuleRef } from '@nestjs/core';
 import { RoleEnum } from '../../../common/enums/role.enum.js';
 import { ConfigService } from '../../../common/services/config.service.js';
 import { RequestContext } from '../../../common/services/request-context.service.js';
-import { mergeRolesMetadata } from '../../tenant/core-tenant.helpers.js';
+import { resolveRouteRoles } from '../../../common/helpers/route-roles.helper.js';
 import { AI_AGENT_FUNCTION_METADATA } from '../core-ai.constants.js';
 import type { IAiAgentFunctionOptions } from '../decorators/ai-agent-function.decorator.js';
 import type { AiToolContext, IAiTool } from '../interfaces/ai-tool.interface.js';
@@ -136,10 +136,8 @@ export class CoreAiAgentFunctionBridge implements OnApplicationBootstrap {
       return undefined;
     }
     const extras: IAiAgentFunctionOptions = Reflect.getMetadata(AI_AGENT_FUNCTION_METADATA, method) ?? {};
-    const methodRoles = mergeRolesMetadata([
-      Reflect.getMetadata('roles', method) as string[] | undefined,
-      Reflect.getMetadata('roles', entry.host) as string[] | undefined,
-    ]).filter(Boolean);
+    // The route's roles as strictly as the guards decide them (security.routeRoles, 12.17.0)
+    const methodRoles = resolveRouteRoles(method, entry.host).strictRoles.filter(Boolean);
     const roles = extras.roles?.length ? [...extras.roles] : methodRoles.length ? methodRoles : [RoleEnum.S_USER];
     const parameters = await entry.inputSchema.jsonSchema;
     const authorize = extras.authorize;

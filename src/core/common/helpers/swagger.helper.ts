@@ -26,7 +26,7 @@ import { CoreSystemSetupController } from '../../modules/system-setup/core-syste
 import { resolveSystemSetupHttpInit } from '../../modules/system-setup/system-setup-http-init.helper.js';
 import { SKIP_TENANT_CHECK_KEY } from '../../modules/tenant/core-tenant.decorators.js';
 import { API_METHODS_KEY } from '../decorators/api-methods.decorator.js';
-import { mergeRolesMetadata } from '../../modules/tenant/core-tenant.helpers.js';
+import { resolveRouteRoles } from './route-roles.helper.js';
 import { RoleEnum } from '../enums/role.enum.js';
 import { ConfigService } from '../services/config.service.js';
 import { isCookiesEnabled } from './cookies.helper.js';
@@ -784,12 +784,10 @@ export function buildApiTokenSwaggerDocument(
  * Which roles, scopes and tenant handling apply to a handler — read the way the guards read them.
  */
 function describeAccess(reference: IHandlerReference, multiTenancy: boolean): IOperationAccess {
-  const handlerRoles = Reflect.getMetadata('roles', reference.handler) as string[] | undefined;
-  const classRoles = Reflect.getMetadata('roles', reference.controller) as string[] | undefined;
-  const roles = mergeRolesMetadata([handlerRoles, classRoles]);
-  // The tenant guard lets method-level system roles override class-level ones (a class @Roles(S_EVERYONE)
-  // must not make a method @Roles(S_USER) public); the role guard merges both. Public is what passes both.
-  const systemRoles = handlerRoles?.length ? handlerRoles : roles;
+  // The guards' own rule (security.routeRoles, 12.17.0). Unset, the tenant guard lets method-level system roles
+  // override class-level ones (a class @Roles(S_EVERYONE) must not make a method @Roles(S_USER) public) while the
+  // role guard merges both. Public is what passes both.
+  const { roles, systemCheckRoles: systemRoles } = resolveRouteRoles(reference.handler, reference.controller);
   const isPublic =
     !roles.some(Boolean) ||
     (roles.includes(RoleEnum.S_EVERYONE) && (!multiTenancy || systemRoles.includes(RoleEnum.S_EVERYONE)));

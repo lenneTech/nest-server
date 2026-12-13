@@ -74,34 +74,36 @@ describe('file role metadata', () => {
   });
 
   describe('configuration', () => {
+    // ADMIN is written next to the configured roles (12.17.0): under security.routeRoles.combine 'override' the
+    // handler roles replace the class-level @Roles(ADMIN), and the knobs must never lock the platform admins out
     it('applies each knob to exactly its own members', () => {
       applyFileRoles({ deleteRoles: ['d'], downloadRoles: ['a'], uploadRoles: ['u'] });
 
-      expect(rolesOf(CoreFileController.prototype.getFileById)).toEqual(['a']);
-      expect(rolesOf(CoreFileController.prototype.getFile)).toEqual(['a']);
-      expect(rolesOf(CoreFileResolver.prototype.getFileInfo)).toEqual(['a']);
-      expect(rolesOf(CoreFileResolver.prototype.uploadFile)).toEqual(['u']);
-      expect(rolesOf(CoreFileResolver.prototype.uploadFiles)).toEqual(['u']);
-      expect(rolesOf(CoreFileResolver.prototype.deleteFile)).toEqual(['d']);
+      expect(rolesOf(CoreFileController.prototype.getFileById)).toEqual(['a', RoleEnum.ADMIN]);
+      expect(rolesOf(CoreFileController.prototype.getFile)).toEqual(['a', RoleEnum.ADMIN]);
+      expect(rolesOf(CoreFileResolver.prototype.getFileInfo)).toEqual(['a', RoleEnum.ADMIN]);
+      expect(rolesOf(CoreFileResolver.prototype.uploadFile)).toEqual(['u', RoleEnum.ADMIN]);
+      expect(rolesOf(CoreFileResolver.prototype.uploadFiles)).toEqual(['u', RoleEnum.ADMIN]);
+      expect(rolesOf(CoreFileResolver.prototype.deleteFile)).toEqual(['d', RoleEnum.ADMIN]);
     });
 
     it('accepts project-specific role names, not just RoleEnum members', () => {
       // @Roles() is (...roles: string[]), so a project may gate on its own roles.
       applyFileRoles({ downloadRoles: ['company-admin', 'editor'] });
-      expect(rolesOf(CoreFileController.prototype.getFileById)).toEqual(['company-admin', 'editor']);
+      expect(rolesOf(CoreFileController.prototype.getFileById)).toEqual(['company-admin', 'editor', RoleEnum.ADMIN]);
     });
 
     it('leaves unconfigured knobs at their default', () => {
       applyFileRoles({ downloadRoles: [RoleEnum.S_USER] });
 
-      expect(rolesOf(CoreFileController.prototype.getFileById)).toEqual([RoleEnum.S_USER]);
+      expect(rolesOf(CoreFileController.prototype.getFileById)).toEqual([RoleEnum.S_USER, RoleEnum.ADMIN]);
       expect(rolesOf(CoreFileResolver.prototype.uploadFile)).toEqual(FILE_ROLE_DEFAULTS.uploadRoles);
       expect(rolesOf(CoreFileResolver.prototype.deleteFile)).toEqual(FILE_ROLE_DEFAULTS.deleteRoles);
     });
 
     it('can widen downloads to S_EVERYONE when a project asks for it explicitly', () => {
       applyFileRoles({ downloadRoles: [RoleEnum.S_EVERYONE] });
-      expect(rolesOf(CoreFileController.prototype.getFileById)).toEqual([RoleEnum.S_EVERYONE]);
+      expect(rolesOf(CoreFileController.prototype.getFileById)).toEqual([RoleEnum.S_EVERYONE, RoleEnum.ADMIN]);
       // …without dragging the destructive members along.
       expect(rolesOf(CoreFileResolver.prototype.deleteFile)).toEqual([RoleEnum.ADMIN]);
     });

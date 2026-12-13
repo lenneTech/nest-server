@@ -40,6 +40,8 @@ export * from './core/common/helpers/context.helper.js';
 export * from './core/common/helpers/cookies.helper.js';
 export * from './core/common/helpers/database-outage.helper.js';
 export * from './core/common/helpers/graceful-shutdown.helper.js';
+export * from './core/common/helpers/route-roles.helper.js';
+export * from './core/common/helpers/route-self.helper.js';
 export * from './core/common/helpers/shutdown-state.helper.js';
 export * from './core/common/helpers/db.helper.js';
 export * from './core/common/helpers/decorator.helper.js';

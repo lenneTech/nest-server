@@ -67,6 +67,7 @@ import { CoreBodyParserInitializer } from './core/common/services/core-body-pars
 import { CoreCronJobsInitializer } from './core/common/services/core-cron-jobs.initializer.js';
 import { CoreRedisService } from './core/common/services/core-redis.service.js';
 import { CoreS3Service } from './core/common/services/core-s3.service.js';
+import { CoreRouteRolesAuditInitializer } from './core/common/services/core-route-roles-audit.initializer.js';
 import { CoreTrustProxyInitializer } from './core/common/services/core-trust-proxy.initializer.js';
 import { EmailService } from './core/common/services/email.service.js';
 import { MailjetService } from './core/common/services/mailjet.service.js';
@@ -389,6 +390,9 @@ export class CoreModule implements NestModule {
       // can tell those apart — see the initializer.
       CoreFileAccessAuditInitializer,
       CoreRedisService,
+      // Reports routes whose roles are decided differently than they read (security.routeRoles): a handler narrower
+      // than its class, @Restricted() standing in for a missing @Roles(). Only reports — see the initializer.
+      CoreRouteRolesAuditInitializer,
       CoreS3Service,
       CoreTrustProxyInitializer,
       EmailService,

@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-12 (v12.16.2)
+> Auto-generated from source code as of 2026-12-12 (v12.17.0)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -227,6 +227,11 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
   - `termination?`: `boolean` (default: `true`) — Termination extension configuration.
   - `uploadDir?`: `string` (default: `'uploads/tus'`) — Directory for temporary upload chunks.
 
+### IRouteRolesConfig
+
+  - `combine?`: `"extend" | "override"` (default: `undefined (as before 12.17.0)`) — How `@Roles()` on a handler combines with `@Roles()` on its class:
+  - `restrictedFallback?`: `boolean` (default: `true`) — `@Restricted()` on a route handler or its class counts as `@Roles()` while neither of them declares
+
 ### ICoreModuleOverrides
 
   - `apiToken?`: `{ model?: Type<any>; service?: Type<any>; }` — Override API token collaborators with project-specific subclasses (`apiTokens` config).
@@ -446,6 +451,8 @@ in consuming projects keep working.
 | `src/core/common/services/crud.service.ts` | CrudService base class |
 | `src/core/common/services/config.service.ts` | ConfigService (global) |
 | `src/core/common/decorators/` | @Restricted, @Roles, @CurrentUser, @UnifiedField |
+| `src/core/common/helpers/route-roles.helper.ts` | resolveRouteRoles() — how class and handler @Roles() combine for every guard (security.routeRoles) |
+| `src/core/common/helpers/route-self.helper.ts` | grantsSelf() / routeTargetId() — S_SELF on a route, one rule for all three guards |
 | `src/core/common/exceptions/` | accessDeniedException — the 401/403 policy |
 | `src/core/common/interceptors/` | CheckResponse, CheckSecurity, ResponseModel |
 | `src/core/common/helpers/process-diagnostics.helper.ts` | installProcessDiagnostics() / handleFatalBootstrapError — opt-in, wire into your own main.ts |

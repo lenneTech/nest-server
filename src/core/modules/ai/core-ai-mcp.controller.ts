@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { hostname } from 'node:os';
 
 import { Roles } from '../../common/decorators/roles.decorator.js';
+import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 import { RoleEnum } from '../../common/enums/role.enum.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { CoreRedisService } from '../../common/services/core-redis.service.js';
@@ -57,6 +58,19 @@ import { toVerifiedAiUser } from './helpers/ai-verified-user.helper.js';
  * ids would learn both that a session id is valid and the internal hostname/PID holding it,
  * where the same probe against the local map deliberately answers 404.
  */
+/** The tenant the request's MCP OAuth access token is bound to (`ai.mcp.tenantBinding`, 12.17.0) */
+const MCP_TOKEN_TENANT = Symbol('mcpTokenTenant');
+/** Set when the request may not enter the tenant its connection is bound to, or names another one */
+const MCP_TENANT_REFUSED = Symbol('mcpTenantRefused');
+
+/** The request as the tenant binding annotates it: the token's tenant, a refusal, the tenant it resolved */
+type McpTenantRequest = Request & {
+  [MCP_TENANT_REFUSED]?: boolean;
+  [MCP_TOKEN_TENANT]?: string;
+  tenantId?: string;
+  tenantRole?: string;
+};
+
 /**
  * One MCP session: its transport, its owner, and the owner AS OF THE LATEST REQUEST. `user` is
  * refreshed on every request so the server — which reads it through a getter — always acts with the
@@ -133,6 +147,10 @@ export class CoreAiMcpController implements OnModuleDestroy {
     }
     if (!(await this.oauthService.checkMcpAccess(user, req))) {
       this.forbidden(res);
+      return;
+    }
+    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {
+      this.tenantRefused(res);
       return;
     }
 
@@ -272,7 +290,10 @@ export class CoreAiMcpController implements OnModuleDestroy {
         if (user?.id) {
           return user;
         }
-      } catch {
+      } catch (error) {
+        // An unreachable database is not "no session": the request answers 503 like every other authentication path,
+        // never 401, which makes an MCP client ask the user to connect again (12.17.0)
+        rethrowDatabaseOutage(error);
         // fall through to OAuth
       }
     }
@@ -282,6 +303,10 @@ export class CoreAiMcpController implements OnModuleDestroy {
       const payload = this.oauthService.verifyAccessToken(bearer);
       // RFC 8707: only a token issued for /ai/mcp — or one from before 12.10.0, which carries no audience
       if (payload?.sub && this.oauthService.acceptsAudienceAtMcp(payload)) {
+        // The tenant the grant is bound to, applied by scopeLateResolvedUser() (12.17.0)
+        if (typeof payload.tid === 'string') {
+          (req as McpTenantRequest)[MCP_TOKEN_TENANT] = payload.tid;
+        }
         // Shaped like a user the authentication middleware sets, so the role guards on an agent function and a model's
         // securityCheck() work with it (12.10.0, see toVerifiedAiUser())
         const user = await this.oauthService.loadUser(payload.sub);
@@ -334,14 +359,38 @@ export class CoreAiMcpController implements OnModuleDestroy {
       return;
     }
     const headerName = (config.headerName ?? 'x-tenant-id').toLowerCase();
-    const header = req.headers?.[headerName];
-    const resolved = await getTenantContextResolver()?.resolveMembership?.(
-      user,
-      typeof header === 'string' ? header : undefined,
-    );
+    const raw = req.headers?.[headerName];
+    const header = typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+    const resolver = getTenantContextResolver();
+
+    // A connection bound to a tenant at the consent (12.17.0): that tenant and no other, checked on every request — a
+    // removed membership or a deactivated tenant ends the access with the next request. '' is "no tenant": the tools
+    // of the global roles only.
+    const scoped = req as McpTenantRequest;
+    const bound = scoped[MCP_TOKEN_TENANT];
+    if (bound !== undefined) {
+      if (header !== undefined && header !== bound) {
+        scoped[MCP_TENANT_REFUSED] = true;
+        return;
+      }
+      if (!bound) {
+        return;
+      }
+      const resolved = await resolver?.resolveMembership?.(user, bound);
+      if (resolved?.tenantId !== bound) {
+        scoped[MCP_TENANT_REFUSED] = true;
+        return;
+      }
+      scoped.tenantId = resolved.tenantId;
+      scoped.tenantRole = resolved.tenantRole;
+      return;
+    }
+
+    // Not bound (a token from before 12.17.0, or the binding off): the header alone, exactly as for a Better-Auth JWT
+    const resolved = header ? await resolver?.resolveMembership?.(user, header) : undefined;
     if (resolved?.tenantId) {
-      (req as any).tenantId = resolved.tenantId;
-      (req as any).tenantRole = resolved.tenantRole;
+      scoped.tenantId = resolved.tenantId;
+      scoped.tenantRole = resolved.tenantRole;
     }
   }
 
@@ -412,6 +461,10 @@ export class CoreAiMcpController implements OnModuleDestroy {
     }
     if (!(await this.oauthService.checkMcpAccess(user, req))) {
       this.forbidden(res);
+      return;
+    }
+    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {
+      this.tenantRefused(res);
       return;
     }
     // Without sessions there is no stream to open and nothing to end (MCP spec: 405 for GET then).
@@ -603,6 +656,14 @@ export class CoreAiMcpController implements OnModuleDestroy {
       .status(401)
       .set({ 'WWW-Authenticate': oauth ? `Bearer resource_metadata="${oauth.resourceMetadataUrl}"` : 'Bearer' })
       .json({ error: 'Unauthorized: a valid Bearer token is required' });
+  }
+
+  /**
+   * 403 for a connection bound to a tenant its user can no longer enter (membership removed, tenant deactivated), or a
+   * request whose tenant header names another tenant (12.17.0). Connecting again lets the user choose anew.
+   */
+  private tenantRefused(res: Response): void {
+    res.status(403).json({ error: 'Forbidden: this connection is bound to a tenant this request cannot use' });
   }
 
   /**

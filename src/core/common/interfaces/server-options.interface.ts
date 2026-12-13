@@ -2444,6 +2444,20 @@ export interface IAi {
          */
         roles?: string | string[];
         /**
+         * What a `tools/call` answer may carry beyond the JSON text of the sanitized result (12.17.0). The JSON text
+         * is always sent; each further kind is opt-in:
+         * - `'image'` / `'resource'`: images and resources (embedded or as links) a tool attached with
+         *   `withMcpContent()`; anything of another kind, or not well-formed, is left out
+         * - `'structuredContent'`: the sanitized result as `structuredContent` (an object result only)
+         * - `'ui'`: MCP Apps — a tool's `ui` (self-contained HTML from the server) is announced on `tools/list`
+         *   (`_meta.ui.resourceUri`) and served through `resources/read` to users who may use the tool
+         *
+         * A list or a comma-separated string (`NSC__AI__MCP__RESULT_TYPES=image,ui`); unknown entries are ignored and
+         * named once in a warning.
+         * @default [] (JSON text only, as before 12.17.0)
+         */
+        resultTypes?: string | ('image' | 'resource' | 'structuredContent' | 'ui')[];
+        /**
          * Serve `/ai/mcp` without sessions: every POST builds its own server and transport for the
          * authenticated user and ends with the response, no `mcp-session-id` is issued, and GET /
          * DELETE answer 405. Any replica can answer any request, so no sticky sessions are needed
@@ -2454,6 +2468,30 @@ export interface IAi {
          * @default false
          */
         stateless?: boolean;
+        /**
+         * Bind an OAuth connection to the tenant the user chooses at the consent (12.17.0). Remote connectors
+         * (claude.ai, Claude Desktop) cannot send a tenant header, so without a binding every tenant-scoped tool
+         * answered "Tenant context required" there.
+         *
+         * - The consent page offers the user's own ACTIVE memberships in active tenants, nothing else; with exactly
+         *   one it binds that one without asking. A user with a global role may also choose "no tenant" and then
+         *   reaches the tools of the global roles only.
+         * - The access and refresh tokens carry the choice. On every request the membership and the tenant's status
+         *   are checked again (a removed member or a deactivated tenant loses access with the next request, 403), and
+         *   a tenant header naming another tenant is refused (403). A refresh whose tenant is no longer reachable
+         *   fails with `invalid_grant`, so the client asks the user to connect again.
+         * - A token without a binding (issued before 12.17.0, or with the binding off) keeps the tenant header, exactly
+         *   as a Better-Auth JWT does. Its next refresh binds it where the consent page would bind without asking (the
+         *   only membership of a user without a global role); every other user binds it by connecting again.
+         * - A bound token confines an administrator under `adminBypass` too: switching tenants with the header needs
+         *   `false` here, or a Better-Auth session token / JWT as bearer.
+         *
+         * Only with `multiTenancy`, and only for grants for `/ai/mcp`: a project's own `@nestjs/mcp` endpoint
+         * (`createMcpTokenVerifier()`) keeps deciding the tenant by the header. `false` switches it off (tokens unbound,
+         * no choice on the consent page, the header alone decides as before 12.17.0).
+         * @default true (with `multiTenancy`)
+         */
+        tenantBinding?: boolean;
       };
 
   /** Rate limiting for prompts. */
@@ -2560,6 +2598,42 @@ export interface IHttpExceptionLogOptions {
    * @default 'stack'
    */
   serverError?: HttpExceptionLogSetting;
+}
+
+/**
+ * Who may call a route, as `@Roles()` on the handler and on its controller / resolver decide it — one rule for REST,
+ * GraphQL, AI agent functions, MCP tools taken from a route (`rolesOfRoute()`), the API-token check and the Swagger
+ * document (`resolveRouteRoles()`, 12.17.0). Configured as `security.routeRoles`.
+ *
+ * @since 12.17.0
+ */
+export interface IRouteRolesConfig {
+  /**
+   * How `@Roles()` on a handler combines with `@Roles()` on its class:
+   * - `'extend'`: the handler adds to the class, both apply as alternatives (OR) — `@Roles(ADMIN)` on the class
+   *   and `@Roles(S_USER)` on a handler admit every signed-in user. A handler cannot narrow a system role of its
+   *   class (class `S_USER`, handler `ADMIN`): such a handler is decided by its own roles and reported at boot.
+   * - `'override'`: a handler with `@Roles()` replaces the class's roles; the class's roles apply to handlers
+   *   without their own.
+   *
+   * `@Roles(..., { combine })` on a handler, or on a class for its handlers, overrides this value.
+   *
+   * Unset: as before 12.17.0 — the role guards combine like `'extend'` but let a system role of the class open
+   * a narrower handler, while `CoreTenantGuard` (multi-tenancy) and the API-token check let the handler's system
+   * roles decide. Such a handler is reported at boot.
+   *
+   * @default undefined (as before 12.17.0)
+   */
+  combine?: 'extend' | 'override';
+
+  /**
+   * `@Restricted()` on a route handler or its class counts as `@Roles()` while neither of them declares
+   * `@Roles()`. The guards read `@Roles()` only, so such a route was public before 12.17.0 — `@Restricted()` is a
+   * field-level decorator. Every route this applies to is reported at boot. `false` restores the old behaviour.
+   *
+   * @default true
+   */
+  restrictedFallback?: boolean;
 }
 
 /**
@@ -3935,6 +4009,15 @@ export interface IServerOptions {
      * @since 11.18.0
      */
     translateResponseInterceptor?: boolean;
+
+    /**
+     * Who may call a route, as `@Roles()` on the handler and on its controller / resolver decide it — the same rule
+     * for REST, GraphQL, AI agent functions, MCP tools taken from a route (`rolesOfRoute()`), the API-token check and
+     * the Swagger document (12.17.0).
+     *
+     * @since 12.17.0
+     */
+    routeRoles?: IRouteRolesConfig;
 
     /**
      * Global list of field names that should always be removed from responses.

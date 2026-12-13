@@ -144,8 +144,23 @@ export interface IAiTool {
   readonly roles: (RoleEnum | string)[];
 
   /**
+   * An MCP App for the tool's result (12.17.0): the host (Claude Desktop, claude.ai) renders this HTML next to the
+   * call. Served only to users who may use the tool, and only while `ai.mcp.resultTypes` contains `'ui'`. The HTML
+   * comes from the server — keep it self-contained, it gets no external sources.
+   */
+  readonly ui?: IAiToolUi;
+
+  /**
    * Execute the tool. MUST enforce real authorization by routing through a
    * service with `context.serviceOptions`.
    */
   execute(args: Record<string, any>, context: AiToolContext): Promise<AiToolResult | unknown>;
+}
+
+/** The MCP App of a tool (`IAiTool.ui`, 12.17.0) */
+export interface IAiToolUi {
+  /** The HTML document, self-contained */
+  html(): Promise<string> | string;
+  /** `ui://…`, unique per tool */
+  uri: string;
 }

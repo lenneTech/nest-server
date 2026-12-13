@@ -209,9 +209,9 @@ is weaker still: it resolves the **first** match for a name a caller may be able
 
 Three properties worth knowing:
 
-- **ADMIN always keeps access.** Handler and class roles are UNIONed (`mergeRolesMetadata`), and both
-  classes carry a class-level `@Roles(ADMIN)`. So `downloadRoles: ['editor']` grants editors _in
-  addition to_ admins. These knobs cannot exclude admins.
+- **ADMIN always keeps access.** ADMIN is written next to the configured roles on each handler (12.17.0), and
+  both classes carry a class-level `@Roles(ADMIN)`. So `downloadRoles: ['editor']` grants editors _in
+  addition to_ admins, whatever `security.routeRoles.combine` says. These knobs cannot exclude admins.
 - **`[]` is rejected, not honoured.** An all-empty role set reads to the guards as "no roles
   required" and would OPEN the route. An empty array logs a warning and falls back to the default.
 - **Roles are checked against `user.roles`, never `membership.role`.** Both classes carry

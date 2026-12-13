@@ -260,4 +260,90 @@ describe('MCP OAuth — tenant context for an OAuth access token (e2e)', () => {
     });
     expect(personal).toMatchObject({ id: created.id, scope: 'user' });
   });
+
+  /**
+   * @regression   12.17.0 — a connection bound to a tenant at the consent must stay in that tenant: on every request the
+   *   membership and the tenant are checked again, and a header naming another tenant is refused. Without the check a
+   *   removed member kept the tenant for the token's lifetime.
+   * @seen-failing Skip the membership check of a bound token in scopeLateResolvedUser()
+   *   (src/core/modules/ai/core-ai-mcp.controller.ts) — registered as mutation `mcp-bound-tenant-unchecked` in
+   *   tests/regression-mutations.json.
+   */
+  describe('a connection bound to a tenant at the consent (12.17.0)', () => {
+    const tenantC = `mcp-tenant-c-${suffix}`;
+    const boundToken = (user: ApiTokenTestUser, tenant: string) =>
+      oauth.signAccessToken(user.id, 'e2e-mcp-client', 3600, undefined, tenant);
+    const initialize = (token: string, headers: Record<string, string>, statusCode: number) =>
+      helper.mcp(
+        {
+          id: 1,
+          jsonrpc: '2.0',
+          method: 'initialize',
+          params: { capabilities: {}, clientInfo: { name: 'e2e', version: '1' }, protocolVersion: '2025-06-18' },
+        },
+        { headers, statusCode, token },
+      );
+
+    it('works in its tenant without any header — what a remote connector needs', async () => {
+      const result = await listNotes(boundToken(member, tenantA));
+      expect(result.isError, result.content?.[0]?.text).toBeFalsy();
+      expect(result.json).toMatchObject({ notes: ['a-1', 'a-2'], tenantId: tenantA, tenantRole: 'member' });
+      // A header naming the same tenant is fine
+      const same = await listNotes(boundToken(member, tenantA), asTenant(tenantA));
+      expect(same.json).toMatchObject({ tenantId: tenantA });
+    });
+
+    it('refuses a header naming another tenant, and a tenant the user is not a member of', async () => {
+      await initialize(boundToken(member, tenantA), asTenant(tenantB), 403);
+      await initialize(boundToken(outsider, tenantA), {}, 403);
+    });
+
+    it('ends the access with the next request once the membership is gone', async () => {
+      await app.get(CoreTenantService).addMember(tenantC, member.id, 'member');
+      const token = boundToken(member, tenantC);
+      const before = await listNotes(token);
+      expect(before.json).toMatchObject({ tenantId: tenantC });
+
+      await app.get(CoreTenantService).removeMember(tenantC, member.id);
+      await initialize(token, {}, 403);
+    });
+
+    it('keeps the binding through the code and refresh token stores, on every database', async () => {
+      const code = `bound-code-${Date.now()}`;
+      await oauth.saveAuthorizationCode(code, {
+        clientId: 'e2e-mcp-client',
+        codeChallenge: 'challenge',
+        tenant: tenantA,
+        userId: member.id,
+      });
+      expect(await oauth.consumeAuthorizationCode(code, 'e2e-mcp-client')).toMatchObject({ tenant: tenantA });
+
+      for (const tenant of [tenantA, '']) {
+        const refresh = await oauth.issueRefreshToken(member.id, 'e2e-mcp-client', undefined, tenant);
+        const rotated = await oauth.rotateRefreshToken(refresh, 'e2e-mcp-client');
+        expect(rotated, tenant).toMatchObject({ tenant });
+      }
+      // An unbound grant takes the tenant the consent page would bind without asking: the only active membership of a
+      // user without a global role (`member`: tenantA, the tenantC membership above has ended) ...
+      const adopted = await oauth.rotateRefreshToken(
+        await oauth.issueRefreshToken(member.id, 'e2e-mcp-client'),
+        'e2e-mcp-client',
+      );
+      expect(adopted?.tenant).toBe(tenantA);
+      // ... and stays unbound where the consent page would have nothing to bind (`outsider`: no membership)
+      const unbound = await oauth.rotateRefreshToken(
+        await oauth.issueRefreshToken(outsider.id, 'e2e-mcp-client'),
+        'e2e-mcp-client',
+      );
+      expect(unbound?.tenant).toBeUndefined();
+    });
+
+    it('bound to "no tenant": no tenant context, and no header may add one', async () => {
+      const token = boundToken(member, '');
+      const result = await listNotes(token);
+      expect(result.isError).toBe(true);
+      expect(result.content?.[0]?.text).toContain('Tenant context required');
+      await initialize(token, asTenant(tenantA), 403);
+    });
+  });
 });

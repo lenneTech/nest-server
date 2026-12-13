@@ -86,6 +86,11 @@ When copying:
 - For each tool: declare `name` / `description` / `parameters` (JSON-Schema) /
   `roles`; flag mutating ones with `mutating: true` and irreversible ones with
   `destructive: true`.
+- **A tool that performs the action of a REST route takes the route's roles**
+  (12.17.0): `readonly roles = rolesOfRoute(OfferController, 'findOne')` — declared
+  once on the route, read as strictly as the guards decide them, so the tool can never
+  allow more than its route. It throws for a route without roles. A project test can
+  list the routes no tool covers: `listRoutesWithoutAiTool(app, registry.all(), { except })`.
 - Implement `execute(args, context)` by **always** routing through a `CrudService`
   with `context.serviceOptions` — NOT directly through `Model.find()` etc.
   CrudService preserves the caller's `@Restricted` / `@Roles` / `securityCheck()`
@@ -220,6 +225,12 @@ The response body carries the stable `#LTNS_0901` code, never the raw error.
 > and offer users the switch in your UI (`GET /ai/settings` says whether it is enforced).
 > See the module README, "Authorization and confirmation over MCP".
 
+> **Result types and MCP Apps (12.17.0, opt-in).** A `tools/call` answer carries the JSON text of the
+> sanitized result only. `ai.mcp.resultTypes` (`'image'`, `'resource'`, `'structuredContent'`, `'ui'`)
+> lets more through: attachments a tool adds with `withMcpContent()` (not sanitized — attach only what
+> the user may see) and MCP Apps via `IAiTool.ui`. Unknown entries are ignored with a warning. See the
+> module README, "Result types and MCP Apps".
+
 ### MCP OAuth 2.1 (only when `ai.mcp.oauth` is enabled)
 
 **No `main.ts` step.** `CoreModule` mounts the OAuth endpoints itself during `app.init()`
@@ -242,6 +253,15 @@ redirect URI and PKCE challenge. It needs Better-Auth active (the boot warns oth
 **Optional — `ai.mcp.oauthLoginUrl`:** the link for passkey / social login, default `<appUrl>/auth/login`.
 Put `{returnTo}` into it only if that login page can send the user back to the API's `/authorize` URL
 (the nuxt-base-starter login accepts same-origin targets only, so leave it out there).
+
+**Multi-tenant projects — tenant binding (12.17.0, on with `multiTenancy`):** the consent page binds a
+connection for `/ai/mcp` to a tenant the user chooses among their own active memberships (the only one without
+asking; "no tenant" for users with a global role). Such a token works in that tenant without a header and refuses a
+header naming another one (403). Existing tokens stay valid; a single-membership grant is bound at its next refresh.
+`ai.mcp.tenantBinding: false` keeps the header-only behaviour. To show tenant names, override
+`consentTenantChoices()`. An own `renderConsentPage()` that builds its own HTML must render `view.tenants` as a
+required choice (field `lt_mcp_tenant`, `~none` for "no tenant"). Your own `@nestjs/mcp` endpoint
+(`createMcpTokenVerifier()`) is not bound — the header decides there. See the README, "Tenant binding".
 
 **Optional — your own consent UI:** a subclass of `CoreAiMcpOAuthService` overriding
 `renderConsentPage(view)` (restyle — `renderMcpOAuthConsentPage(view, { texts, styles })` changes wording and
@@ -305,6 +325,8 @@ Only when the project wants one of the integrations (README → "NestJS AI and t
 - [ ] With zero connections, `aiPrompt` returns a denied "unavailable" response (no crash)
 - [ ] Your tools appear in `AiToolRegistry.all()` and are role-filtered correctly
 - [ ] Tools route through `CrudService` (no raw `.lean()`/aggregate results sent to the LLM)
+- [ ] Tools that perform a REST route's action take its roles via `rolesOfRoute()` (no second roles declaration)
+- [ ] Multi-tenant with MCP OAuth: the consent page offers the tenant choice (a custom `renderConsentPage()` renders `view.tenants`)
 
 ## Common Mistakes
 
@@ -314,6 +336,8 @@ Only when the project wants one of the integrations (README → "NestJS AI and t
 | No encryption secret in prod                               | **App refuses to boot** (throws); dev/local only warns                                 | Set `NSC__AI__ENCRYPTION_SECRET` (32+ chars)                                     |
 | Encryption secret changed after keys stored                | Boot logs "key(s) could not be decrypted"; those prompts fail                          | Re-enter the API key for the listed connections                                  |
 | Tool returns `.lean()`/aggregate data                      | `@Restricted` fields leak into the LLM context                                         | Route through `CrudService` with `context.serviceOptions`                        |
+| Tool declares its own `roles` next to a REST route         | Tool allows more than the route (the two drift)                                        | `readonly roles = rolesOfRoute(Controller, 'method')`                            |
+| Own `renderConsentPage()` without the tenant choice        | Multi-tenant users with several tenants cannot approve; the tenant notice repeats      | Render `view.tenants` (field `lt_mcp_tenant`), or `ai.mcp.tenantBinding: false`  |
 | Tool not registered                                        | Tool never offered to the LLM                                                          | Declare it as a provider in a module (extends `AiTool`)                          |
 | Overridden resolver method missing decorators              | Method absent from GraphQL schema                                                      | Re-declare `@Mutation`/`@Query`/`@Roles` in the override                         |
 | Storing a real API key in `config.env.ts`                  | Secret committed to the repo                                                           | Use `apiKeyEnv` or the runtime connection CRUD                                   |

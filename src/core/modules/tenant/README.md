@@ -160,7 +160,7 @@ async auditLog(@CurrentTenant() tenantId: string) { ... }
 
 ### System Roles as OR Alternatives
 
-When `@Roles()` includes system roles (`S_EVERYONE`, `S_USER`, `S_VERIFIED`), `CoreTenantGuard` checks them **before** real roles in priority order. If a system role is satisfied, access is granted immediately — real roles in the same decorator are OR alternatives, not additional requirements.
+When `@Roles()` includes system roles (`S_EVERYONE`, `S_USER`, `S_VERIFIED`, and since 12.17.0 `S_SELF`), `CoreTenantGuard` checks them **before** real roles in priority order. If a system role is satisfied, access is granted immediately — real roles in the same decorator are OR alternatives, not additional requirements.
 
 ```typescript
 @Roles(RoleEnum.ADMIN)    // Class: admin can always access all methods
@@ -174,17 +174,22 @@ class UserController {
 }
 ```
 
-**Method-level system roles take precedence** for the system role check. Class `@Roles(S_EVERYONE)` does not make a method `@Roles(S_USER)` endpoint public — the method's `S_USER` applies.
+**Method-level system roles take precedence** for the system role check. Class `@Roles(S_EVERYONE)` does not make a method `@Roles(S_USER)` endpoint public — the method's `S_USER` applies. Since 12.17.0 one rule decides this for every guard (`security.routeRoles.combine`: unset = this behaviour, `'extend'` = the same everywhere, `'override'` = a method's roles replace the class's); a method narrower than its class is reported at boot.
 
-| System Role | No Header             | Header Present                                     |
-| ----------- | --------------------- | -------------------------------------------------- |
-| S_EVERYONE  | Pass (public)         | Pass + optional tenant context enrichment          |
-| S_USER      | Pass if authenticated | Pass if authenticated member; admin bypass applies |
-| S_VERIFIED  | Pass if verified      | Pass if verified member; admin bypass applies      |
+| System Role | No Header                                | Header Present                                                 |
+| ----------- | ---------------------------------------- | -------------------------------------------------------------- |
+| S_EVERYONE  | Pass (public)                            | Pass + optional tenant context enrichment                      |
+| S_USER      | Pass if authenticated                    | Pass if authenticated member; admin bypass applies             |
+| S_VERIFIED  | Pass if verified                         | Pass if verified member; admin bypass applies                  |
+| S_SELF      | Pass if the route's `id` is the caller's | Pass if it is and the caller is a member; admin bypass applies |
+
+`S_SELF` (12.17.0): the route parameter `id`, a GraphQL `id` argument or an agent / MCP call's `id` argument equals the
+caller's id — `grantsSelf()`, the rule both role guards apply. Before, `@Roles(S_SELF, ADMIN)` refused a member their
+own record under multi-tenancy.
 
 ### Tenant Context Rule
 
-**When a tenant header is present:** For real role checks, only `membership.role` is checked. `user.roles` is ignored (except ADMIN bypass). For system role checks (`S_USER`, `S_VERIFIED`), membership is validated to set tenant context (`tenantId`, `tenantRole`), but access depends on membership existence, not role level.
+**When a tenant header is present:** For real role checks, only `membership.role` is checked. `user.roles` is ignored (except ADMIN bypass). For system role checks (`S_USER`, `S_VERIFIED`, a matching `S_SELF`), membership is validated to set tenant context (`tenantId`, `tenantRole`), but access depends on membership existence, not role level.
 
 **When no tenant header:** `user.roles` is checked instead. Hierarchy roles use level comparison, normal roles use exact match.
 

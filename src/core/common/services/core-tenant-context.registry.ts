@@ -59,6 +59,12 @@ export interface TenantContextResolver {
     user: any,
     input: { cookieHeader?: string; headerTenantId?: string },
   ): Promise<{ refused?: boolean; tenantId?: string }>;
+  /**
+   * The tenants the user is an ACTIVE member of, in ACTIVE tenants — what the MCP consent page offers to bind a
+   * connection to (12.17.0). Never another user's or an inactive tenant: a choice list naming a tenant the user cannot
+   * enter would disclose it.
+   */
+  listActiveTenantIds?(user: { id: string; roles?: string[] }): Promise<string[]>;
 }
 
 let resolver: TenantContextResolver | undefined;

@@ -29,6 +29,9 @@ export const AiMcpOAuthCodeSchema = createSchema(
     codeChallenge: { type: String },
     // The TTL: MongoDB gets its index from the service, a SQL table its sweep (`CorePersistenceLifecycle`)
     createdAt: { expires: AI_MCP_OAUTH_CODE_TTL_SECONDS, type: Date },
+    // The tenant the user chose at the consent (`ai.mcp.tenantBinding`): a tenant id, '' for no tenant, absent when
+    // the grant is not bound. Not `tenantId`: that name makes the tenant plugin scope the collection itself
+    boundTenant: { type: String },
     // RFC 8707 resource the code is bound to (12.10.0); absent on a code from before
     resource: { type: String },
     userId: { type: String },
@@ -41,6 +44,8 @@ export const AiMcpOAuthRefreshTokenSchema = createSchema(
   {
     clientId: { type: String },
     createdAt: { type: Date },
+    // The tenant the grant is bound to, as on the code (`ai.mcp.tenantBinding`)
+    boundTenant: { type: String },
     // RFC 8707 resource the grant is bound to (12.10.0); absent on a token from before — then /ai/mcp only
     resource: { type: String },
     token: { index: { unique: true }, type: String },

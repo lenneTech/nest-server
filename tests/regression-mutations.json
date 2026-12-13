@@ -579,8 +579,8 @@
       "id": "file-access-audit-ignores-handler-roles",
       "defect": "11.35.x \u2014 the \u00a716 boot warning read CONFIGURATION only. `applyFileRoles()` writes onto the BASE-class member, but decorator metadata lives on the function object, so a subclass that RE-DECLARES a download handler keeps its own @Roles() and that is the function Nest registers. A subclassed getFileById() with @Roles(S_EVERYONE) therefore served anonymous downloads while resolveRoles('downloadRoles', \u2026) still answered [ADMIN] and nothing fired \u2014 silence in exactly the deployment the warning exists for. Two independent consumer projects shipped it. This mutation re-introduces the blind spot at its narrowest point: the audit stops reading the handler's own metadata and sees only the inherited class-level roles.",
       "file": "src/core/modules/file/core-file-access-audit.initializer.ts",
-      "find": "const handlerRoles: string[] = Reflect.getMetadata('roles', fn as object) ?? [];",
-      "replace": "const handlerRoles: string[] = [];",
+      "find": "    return resolveRouteRoles(fn, target).roles;\n",
+      "replace": "    return resolveRouteRoles(undefined, target).roles;\n",
       "specs": [
         "tests/unit/file-access-effective-roles.spec.ts"
       ],
@@ -7440,8 +7440,8 @@
       "id": "mcp-access-checked-at-initialize-only",
       "defect": "Found in the 12.8.6 review: an MCP access check that runs only for the `initialize` opening a session would let a user whose role was withdrawn keep calling tools on the session opened before, and let every refused user through in stateless mode.",
       "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
-      "find": "    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n\n    if (this.statelessEnabled()) {\n      await this.handleStatelessPost(req, res, user);\n",
-      "replace": "    if (this.isInitializeRequest(req.body) && !(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n\n    if (this.statelessEnabled()) {\n      await this.handleStatelessPost(req, res, user);\n",
+      "find": "    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {\n      this.tenantRefused(res);\n      return;\n    }\n\n    if (this.statelessEnabled()) {\n      await this.handleStatelessPost(req, res, user);\n",
+      "replace": "    if (this.isInitializeRequest(req.body) && !(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {\n      this.tenantRefused(res);\n      return;\n    }\n\n    if (this.statelessEnabled()) {\n      await this.handleStatelessPost(req, res, user);\n",
       "specs": [
         "tests/unit/ai-mcp-access.spec.ts"
       ],
@@ -8267,8 +8267,8 @@
       "id": "mcp-refresh-resource-not-bound",
       "defect": "12.10.0 (RFC 8707) \u2014 a rotated refresh token must keep the resource of its grant; dropped, the next refresh issued a token for `/ai/mcp` from a grant the user gave to another endpoint.",
       "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
-      "find": "    const newToken = await this.issueRefreshToken(value.userId, value.clientId, resource);\n",
-      "replace": "    const newToken = await this.issueRefreshToken(value.userId, value.clientId);\n",
+      "find": "    const newToken = await this.issueRefreshToken(value.userId, value.clientId, resource, tenant);\n",
+      "replace": "    const newToken = await this.issueRefreshToken(value.userId, value.clientId, undefined, tenant);\n",
       "specs": [
         "tests/unit/ai-mcp-oauth-audience.spec.ts"
       ],
@@ -8311,7 +8311,7 @@
       "id": "agent-call-requestless-class-everyone-opens-roles-guard",
       "defect": "12.10.0 (review) \u2014 RolesGuard's request-less agent branch tested the MERGED class and method roles for S_EVERYONE: a class open to everybody opened its method that asks for S_USER to a request-less agent / MCP call, while the method decides elsewhere.",
       "file": "src/core/modules/auth/guards/roles.guard.ts",
-      "find": "      const effective = reflectorRoles?.[0]?.some((value) => !!value) ? reflectorRoles[0] : roles;\n",
+      "find": "      const effective = systemCheckRoles;\n",
       "replace": "      const effective = roles;\n",
       "specs": [
         "tests/unit/agent-call-context.spec.ts"
@@ -8322,8 +8322,8 @@
       "id": "agent-call-requestless-class-everyone-opens-tenant-guard",
       "defect": "12.10.0 (review) \u2014 with multiTenancy, CoreTenantGuard's request-less agent branch tested the merged roles: a class-level S_EVERYONE opened a method that asks for S_USER or a tenant role to a request-less call, which then ran without a tenant scope; the HTTP path lets the method's own roles decide (`systemCheckRoles`).",
       "file": "src/core/modules/tenant/core-tenant.guard.ts",
-      "find": "        const effective = rolesMetadata?.[0]?.some((role) => !!role) ? rolesMetadata[0] : roles;\n",
-      "replace": "        const effective = roles;\n",
+      "find": "        const effective = resolveRouteRoles(context.getHandler(), context.getClass()).systemCheckRoles;\n",
+      "replace": "        const effective = resolveRouteRoles(context.getHandler(), context.getClass()).roles;\n",
       "specs": [
         "tests/unit/agent-call-context.spec.ts"
       ],
@@ -9599,6 +9599,270 @@
       "replace": "  return String(path ?? '').toLowerCase().replace(/\\/+$/, '') === '/authorize';\n",
       "specs": [
         "tests/unit/ai-mcp-oauth-error-redirect.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-consent-tenant-not-from-choices",
+      "defect": "12.17.0 — the consent bound a connection to whatever tenant id came back in the form, not to one of the memberships the page offered.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    return choices.some((choice) => choice.id === id) ? id : undefined;\n",
+      "replace": "    return id;\n",
+      "specs": [
+        "tests/unit/ai-mcp-tenant-binding.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-ignores-bound-tenant",
+      "defect": "12.17.0 — a refresh token bound to a tenant its user can no longer enter kept issuing access tokens, so the client refreshed into 403s instead of asking the user to connect again.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "          if (!(await this.boundTenantReachable(user, rotated.tenant))) {\n",
+      "replace": "          if (false && !(await this.boundTenantReachable(user, rotated.tenant))) {\n",
+      "specs": [
+        "tests/unit/ai-mcp-tenant-binding.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-bound-tenant-unchecked",
+      "defect": "12.17.0 — a connection bound to a tenant at the consent must be checked against an active membership on every request; unchecked, a removed member or an outsider holding such a token was not refused.",
+      "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
+      "find": "      if (resolved?.tenantId !== bound) {\n",
+      "replace": "      if (false && resolved?.tenantId !== bound) {\n",
+      "specs": [
+        "tests/ai-mcp-oauth-tenant.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-tool-route-roles-drop-class",
+      "defect": "12.17.0 — rolesOfRoute() must merge the handler and the controller roles like the role guards; the handler alone dropped a controller-level @Roles() and gave the tool more than its route.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "  let classRoles = declaredRoles(controller);\n",
+      "replace": "  let classRoles = declaredRoles(undefined);\n",
+      "specs": [
+        "tests/unit/ai-tool-route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-result-types-not-enforced",
+      "defect": "12.17.0 — a tool's MCP attachments must pass ai.mcp.resultTypes; unchecked, a server configured for JSON only sends whatever a tool attached.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-result.helper.ts",
+      "find": "      allowed.has('image') &&\n",
+      "replace": "      true &&\n",
+      "specs": [
+        "tests/unit/ai-mcp-result-types.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-app-served-to-anyone",
+      "defect": "12.17.0 — an MCP App must be served only to a user who may use its tool; served from all tools, a user read the App of an admin tool.",
+      "file": "src/core/modules/ai/services/core-ai-mcp.service.ts",
+      "find": "    const tool = this.toolRegistry.forUser(user).find((candidate) => candidate.ui?.uri === uri);\n",
+      "replace": "    const tool = this.toolRegistry.all().find((candidate) => candidate.ui?.uri === uri);\n",
+      "specs": [
+        "tests/unit/ai-mcp-result-types.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-session-token-outage-as-no-session",
+      "defect": "12.17.0 — the session-token lookup of `/ai/mcp` caught every error, so a database outage read as \"no session\": the request answered 401 instead of 503, and the MCP client asked the user to connect again.",
+      "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
+      "find": "        rethrowDatabaseOutage(error);\n        // fall through to OAuth\n",
+      "replace": "        // fall through to OAuth\n",
+      "specs": [
+        "tests/unit/ai-mcp-database-outage.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-oauth-load-user-outage-as-missing",
+      "defect": "12.17.0 — CoreAiMcpOAuthService.loadUser() answered null for every error: during a database outage an OAuth token got 401 on `/ai/mcp`, and a refresh under `ai.mcp.roles` checked a user without roles and was refused.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "      rethrowDatabaseOutage(error);\n      return null;\n    }\n",
+      "replace": "      return null;\n    }\n",
+      "specs": [
+        "tests/unit/ai-mcp-database-outage.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-binds-tenant-with-choice",
+      "defect": "12.17.0 — a refresh binds an unbound grant to the user's tenant only where the consent page would bind without asking; taking the first of several memberships would confine a connection to a tenant nobody chose.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    return ids.length === 1 ? ids[0] : undefined;\n",
+      "replace": "    return ids[0];\n",
+      "specs": [
+        "tests/unit/ai-mcp-tenant-binding.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-tool-route-keeps-class-system-role",
+      "defect": "12.17.0 (release review) — rolesOfRoute() kept a controller-level system role next to a method's own roles. Under multi-tenancy CoreTenantGuard checks only the method's system roles, so `@Roles(S_USER)` on the class and `@Roles('manager')` on the method needs `manager`, while the tool, holding `s_user`, was open to every signed-in member.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "  const strictRoles = merged.filter((role) => !isOpeningRole(role) || systemCheckRoles.includes(role));\n",
+      "replace": "  const strictRoles = merged.filter((role) => !isOpeningRole(role) || merged.includes(role));\n",
+      "specs": [
+        "tests/unit/ai-tool-route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-project-resource-grant-bound",
+      "defect": "12.17.0 (release review) — the consent page bound every grant to a tenant, also one for a project's own `@nestjs/mcp` endpoint, whose verifier does not read the binding: the page promised one tenant and the token reached every tenant of the user there by header.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    const mcp = this.mcpResource();\n    return !!mcp && normalizeMcpResource(resource) === mcp;\n",
+      "replace": "    return true;\n",
+      "specs": [
+        "tests/unit/ai-mcp-tenant-binding.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "route-roles-restricted-fallback-ignored",
+      "defect": "12.17.0 — @Restricted() on a route without @Roles() was read by no guard, so such a route was public: in a consumer project an anonymous DELETE /user/:id carrying @Restricted(S_SELF, ADMIN) alone deleted any user.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "  if (!handlerRoles?.length && !classRoles?.length && restrictedFallbackEnabled()) {\n",
+      "replace": "  if (false && restrictedFallbackEnabled()) {\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "route-roles-extend-opens-contradiction",
+      "defect": "12.17.0 — under security.routeRoles.combine 'extend' a handler narrower than an opening system role of its class (class S_USER, handler ADMIN) is decided by the handler; merged, every signed-in user would pass a route that asks for ADMIN.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "    const roles = contradiction\n",
+      "replace": "    const roles = false\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "route-roles-decorator-option-ignored",
+      "defect": "12.17.0 — @Roles(..., { combine }) on a handler or class must override security.routeRoles.combine; ignored, a handler declared with combine 'override' is opened by the class's S_USER again.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "  const combine = combineOption(handler) ?? combineOption(controller) ?? configuredCombine();\n",
+      "replace": "  const combine = configuredCombine();\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "iam-roles-guard-bypasses-route-roles",
+      "defect": "12.17.0 — BetterAuthRolesGuard must decide by resolveRouteRoles(); merging handler and class itself, it ignores security.routeRoles and @Restricted() on a route.",
+      "file": "src/core/modules/better-auth/better-auth-roles.guard.ts",
+      "find": "    const { roles, systemCheckRoles } = resolveRouteRoles(context.getHandler(), context.getClass());\n",
+      "replace": "    const roles: string[] = [\n      ...((Reflect.getMetadata('roles', context.getHandler()) as string[] | undefined) ?? []),\n      ...((Reflect.getMetadata('roles', context.getClass()) as string[] | undefined) ?? []),\n    ];\n    const systemCheckRoles = roles;\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "roles-guard-bypasses-route-roles",
+      "defect": "12.17.0 — RolesGuard must decide by resolveRouteRoles(); merging handler and class itself, it ignores security.routeRoles and @Restricted() on a route.",
+      "file": "src/core/modules/auth/guards/roles.guard.ts",
+      "find": "    const { roles, systemCheckRoles } = resolveRouteRoles(context.getHandler(), context.getClass());\n",
+      "replace": "    const roles: string[] = [\n      ...((Reflect.getMetadata('roles', context.getHandler()) as string[] | undefined) ?? []),\n      ...((Reflect.getMetadata('roles', context.getClass()) as string[] | undefined) ?? []),\n    ];\n    const systemCheckRoles = roles;\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-guard-ignores-self",
+      "defect": "12.17.0 — CoreTenantGuard skipped S_SELF, and under multi-tenancy the role guards hand every route with a real role to it: @Roles(S_SELF, ADMIN) refused a member their own record.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "    if (user && grantsSelf(context, user, roles)) {\n      if (headerTenantId && !hasSkipDecorator) {",
+      "replace": "    if (false && user && grantsSelf(context, user, roles)) {\n      if (headerTenantId && !hasSkipDecorator) {",
+      "specs": [
+        "tests/unit/route-self.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "roles-guard-ignores-self",
+      "defect": "12.17.0 — the legacy RolesGuard never granted S_SELF on a route, so a hybrid project refused a user their own record where an IAM-only project granted it.",
+      "file": "src/core/modules/auth/guards/roles.guard.ts",
+      "find": "      if (user && grantsSelf(context, user, roles)) {\n        return user;\n      }",
+      "replace": "      if (false && user && grantsSelf(context, user, roles)) {\n        return user;\n      }",
+      "specs": [
+        "tests/unit/route-self.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "self-check-stringifies-object-id",
+      "defect": "12.17.0 — a user id compared through String() turns a plain object into '[object Object]', which a caller can put into a route parameter and so satisfy S_SELF.",
+      "file": "src/core/common/helpers/route-self.helper.ts",
+      "find": "  const userId = idString((user as { id?: unknown } | null | undefined)?.id);",
+      "replace": "  const userId = (user as { id?: unknown } | null | undefined)?.id == null ? undefined : String((user as any).id);",
+      "specs": [
+        "tests/unit/route-self.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-guard-bypasses-route-roles",
+      "defect": "12.17.0 — CoreTenantGuard must read the roles through resolveRouteRoles(): under multi-tenancy the role guards hand a route with a real role to it, so reading @Roles() alone it saw no roles on a @Restricted()-only route and let any member through.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "    const { roles, systemCheckRoles } = resolveRouteRoles(context.getHandler(), context.getClass());\n",
+      "replace": "    const roles: string[] = [\n      ...((Reflect.getMetadata('roles', context.getHandler()) as string[] | undefined) ?? []),\n      ...((Reflect.getMetadata('roles', context.getClass()) as string[] | undefined) ?? []),\n    ];\n    const systemCheckRoles = roles;\n",
+      "specs": [
+        "tests/unit/route-self.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "api-token-bypasses-route-roles",
+      "defect": "12.17.0 — a tenant token is decided by assertTenantApiTokenRouteAccess() alone (every guard returns right after it); reading @Roles() itself instead of resolveRouteRoles(), it saw no roles on a released @Restricted()-only route and let any tenant token through.",
+      "file": "src/core/modules/api-token/core-api-token.helpers.ts",
+      "find": "  const { roles, systemCheckRoles } = resolveRouteRoles(handler, controllerClass);\n",
+      "replace": "  const roles: string[] = [\n    ...(((handler ? Reflect.getMetadata('roles', handler) : undefined) as string[] | undefined) ?? []),\n    ...(((controllerClass ? Reflect.getMetadata('roles', controllerClass) : undefined) as string[] | undefined) ?? []),\n  ];\n  const systemCheckRoles = roles;\n",
+      "specs": [
+        "tests/unit/api-token.helpers.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-guard-self-drops-context",
+      "defect": "12.17.0 (pre-release) — CoreTenantGuard's S_SELF branch returned before the no-header path, so an admin lost the admin bypass on their own record and a member got no tenant ids; tenant-scoped reads in the handler were refused by the safety net.",
+      "file": "src/core/modules/tenant/core-tenant.guard.ts",
+      "find": "      if (!hasSkipDecorator) {\n        if (isAdmin) {\n          request.isAdminBypass = true;\n        } else {\n          await this.resolveUserTenantIds(request);\n        }\n      }\n      return true;\n    }\n",
+      "replace": "      return true;\n    }\n",
+      "specs": [
+        "tests/unit/route-self.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "route-roles-malformed-metadata-opens",
+      "defect": "12.17.0 (pre-release) — role metadata that is no list of strings (an indexed NSC__ variable gives [{ '0': 'admin' }]) read as no roles, so the route became public where it was closed before; the Hub answered anonymous callers.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "  if (!Array.isArray(roles) || roles.some((role) => typeof role !== 'string')) {\n    return [RoleEnum.S_NO_ONE];\n  }\n",
+      "replace": "  if (!Array.isArray(roles)) {\n    return undefined;\n  }\n  if (roles.some((role) => typeof role !== 'string')) {\n    return roles.filter((role): role is string => typeof role === 'string');\n  }\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "route-roles-restricted-merges-class",
+      "defect": "12.17.0 (pre-release) — the @Restricted() fallback OR-ed the handler's and the class's roles, so a class-level S_USER opened a handler restricted to ADMIN while the boot log called it guarded.",
+      "file": "src/core/common/helpers/route-roles.helper.ts",
+      "find": "      classRoles = fromHandler ? undefined : fromClass;\n",
+      "replace": "      classRoles = fromClass;\n",
+      "specs": [
+        "tests/unit/route-roles.spec.ts"
       ],
       "driverSpecific": false
     }
