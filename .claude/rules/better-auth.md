@@ -313,7 +313,8 @@ providers: [
 
 Both guards implement identical security logic:
 - Same `@Roles()` decorator processing
-- Same role checks (S_USER, S_EVERYONE, S_VERIFIED, S_SELF, S_CREATOR, S_NO_ONE)
+- Same role checks (S_USER, S_EVERYONE, S_VERIFIED, S_SELF, S_CREATOR, S_NO_ONE) — `S_SELF` through the shared
+  `grantsSelf()` since 11.48.0 (before, `RolesGuard` never granted it), checked before the delegation to `CoreTenantGuard`
 - Same token verification (via BetterAuthTokenService)
 - Same error responses (401 Unauthorized, 403 Forbidden)
 

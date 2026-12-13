@@ -10,12 +10,14 @@ import { GqlExecutionContext } from '@nestjs/graphql';
 
 import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { resolveGuardRequest } from '../../common/helpers/execution-context-request.helper';
+import { resolveRouteRoles } from '../../common/helpers/route-roles.helper';
+import { grantsSelf } from '../../common/helpers/route-self.helper';
 
 import { RoleEnum } from '../../common/enums/role.enum';
 import { ApiTokenKind } from '../api-token/core-api-token.constants';
 import { enforceApiTokenRoute } from '../api-token/core-api-token.helpers';
 import { ErrorCode } from '../error-code';
-import { delegatesRolesToTenantGuard, isSystemRole, mergeRolesMetadata } from '../tenant/core-tenant.helpers';
+import { delegatesRolesToTenantGuard, isSystemRole } from '../tenant/core-tenant.helpers';
 import { BetterAuthTokenService } from './better-auth-token.service';
 import { BetterAuthenticatedUser } from './better-auth.types';
 import { getBetterAuthTokenService } from './core-better-auth.registry';
@@ -86,13 +88,9 @@ export class BetterAuthRolesGuard implements CanActivate {
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    // Get roles from decorator metadata using Reflect.getMetadata directly
-    // This avoids the need for NestJS Reflector which causes DI issues in dynamic modules
-    const handlerRoles = Reflect.getMetadata('roles', context.getHandler()) as string[] | undefined;
-    const classRoles = Reflect.getMetadata('roles', context.getClass()) as string[] | undefined;
-
-    // Combine handler and class roles (handler takes precedence, like Reflector.getAll)
-    const roles = mergeRolesMetadata([handlerRoles, classRoles]);
+    // Roles read with Reflect.getMetadata directly (NestJS Reflector causes DI issues in dynamic modules), handler and
+    // class merged — and @Restricted() standing in for a missing @Roles() (security.routeRoles, 11.48.0)
+    const { roles } = resolveRouteRoles(context.getHandler(), context.getClass());
 
     // Check if locked - always deny. 403, never 401: the endpoint is locked permanently, so
     // authenticating can never grant access and a 401 ("authenticate and retry") would be a lie.
@@ -142,20 +140,17 @@ export class BetterAuthRolesGuard implements CanActivate {
       return true;
     }
 
+    // S_SELF: the route addresses the caller's own record. Decided BEFORE the delegation below, by the one rule all
+    // three guards share (grantsSelf, 11.48.0) — CoreTenantGuard grants it the same way.
+    if (grantsSelf(context, user, roles)) {
+      return true;
+    }
+
     // When multiTenancy active: pass through ALL non-system roles to CoreTenantGuard.
     // CoreTenantGuard handles hierarchy (level) and non-hierarchy (exact) checks
     // against membership.role (tenant) or user.roles (no tenant).
     if (delegatesRolesToTenantGuard() && roles.some((r) => !isSystemRole(r))) {
       return true;
-    }
-
-    // Check S_SELF role - user is accessing their own data
-    if (roles.includes(RoleEnum.S_SELF)) {
-      // Get the target object's ID from params or args
-      const targetId = this.getTargetId(context);
-      if (targetId && user.id === targetId) {
-        return true;
-      }
     }
 
     // Check S_CREATOR role - user created the object
@@ -201,33 +196,5 @@ export class BetterAuthRolesGuard implements CanActivate {
     // context carries the authenticated user (CoreModule's onConnect records it), while `.req` does
     // not exist there and the HTTP fallback yields the resolver root.
     return resolveGuardRequest(context, (ctx) => GqlExecutionContext.create(ctx).getContext());
-  }
-
-  /**
-   * Get target ID from context for S_SELF checks
-   */
-  private getTargetId(context: ExecutionContext): null | string {
-    // Try GraphQL args
-    try {
-      const gqlContext = GqlExecutionContext.create(context);
-      const args = gqlContext.getArgs();
-      if (args?.id) {
-        return args.id;
-      }
-    } catch {
-      // GraphQL context not available
-    }
-
-    // Try HTTP params
-    try {
-      const request = context.switchToHttp().getRequest();
-      if (request?.params?.id) {
-        return request.params.id;
-      }
-    } catch {
-      // HTTP context not available
-    }
-
-    return null;
   }
 }

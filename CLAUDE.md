@@ -238,6 +238,10 @@ invalidation (tenant guard, role change, password reset, sign-out), otherwise ev
 `graphQl.subscriptionRevalidationMs` (30 s); changed rights close it with 4403 and the client
 reconnects. A custom `onConnect` must call `registerWsConnection()` to keep that.
 
+Since 11.48.0 every guard reads the roles of a route through `resolveRouteRoles()`, and `@Restricted()` on a route
+without `@Roles()` guards it (`security.routeRoles.restrictedFallback`, default `true` — such a route was public).
+`S_SELF` on a route is decided alike by all three guards (`grantsSelf()`: the route `id` equals the user's).
+
 See `.claude/rules/role-system.md` for complete documentation.
 
 ### Versioning

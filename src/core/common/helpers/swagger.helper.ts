@@ -29,10 +29,10 @@ import {
 } from '../../modules/system-setup/system-setup-http-init.helper';
 import { SKIP_TENANT_CHECK_KEY } from '../../modules/tenant/core-tenant.decorators';
 import { API_METHODS_KEY } from '../decorators/api-methods.decorator';
-import { mergeRolesMetadata } from '../../modules/tenant/core-tenant.helpers';
 import { RoleEnum } from '../enums/role.enum';
 import { ConfigService } from '../services/config.service';
 import { isCookiesEnabled } from './cookies.helper';
+import { resolveRouteRoles } from './route-roles.helper';
 import { isSwaggerEnabled } from './swagger-enabled.helper';
 
 import type { INestApplication, Type } from '@nestjs/common';
@@ -774,12 +774,10 @@ export function buildApiTokenSwaggerDocument(
  * Which roles, scopes and tenant handling apply to a handler — read the way the guards read them.
  */
 function describeAccess(reference: IHandlerReference, multiTenancy: boolean): IOperationAccess {
-  const handlerRoles = Reflect.getMetadata('roles', reference.handler) as string[] | undefined;
-  const classRoles = Reflect.getMetadata('roles', reference.controller) as string[] | undefined;
-  const roles = mergeRolesMetadata([handlerRoles, classRoles]);
-  // The tenant guard lets method-level system roles override class-level ones (a class @Roles(S_EVERYONE)
-  // must not make a method @Roles(S_USER) public); the role guard merges both. Public is what passes both.
-  const systemRoles = handlerRoles?.length ? handlerRoles : roles;
+  // Read as the guards read it, @Restricted() standing in for a missing @Roles() (security.routeRoles, 11.48.0). The
+  // tenant guard lets method-level system roles override class-level ones (a class @Roles(S_EVERYONE) must not make a
+  // method @Roles(S_USER) public); the role guard merges both. Public is what passes both.
+  const { roles, systemCheckRoles: systemRoles } = resolveRouteRoles(reference.handler, reference.controller);
   const isPublic =
     !roles.some(Boolean) ||
     (roles.includes(RoleEnum.S_EVERYONE) && (!multiTenancy || systemRoles.includes(RoleEnum.S_EVERYONE)));

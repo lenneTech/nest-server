@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-11 (v11.47.1)
+> Auto-generated from source code as of 2026-12-12 (v11.48.0)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -226,6 +226,10 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
   - `errorCode?`: `{ controller?: Type<any>; service?: Type<any>; } | undefined` — Override ErrorCode controller and/or service.
   - `hub?`: `{ actionsController?: Type<any>; actionsService?: Type<any>; controller?: Typ...` — Override Hub controllers and/or services with project-specific subclasses.
 
+### IRouteRolesConfig
+
+  - `restrictedFallback?`: `boolean | undefined` (default: `true`) — `@Restricted()` on a route handler or its class counts as `@Roles()` while neither of them declares
+
 ### IBetterAuthPasskeyConfig
 
   - `authenticatorAttachment?`: `"cross-platform" | "platform" | undefined` (default: `undefined (both allowed)`) — Authenticator attachment preference.
@@ -411,6 +415,8 @@ in consuming projects keep working.
 | `src/core/common/decorators/` | @Restricted, @Roles, @CurrentUser, @UnifiedField |
 | `src/core/common/exceptions/` | accessDeniedException — the 401/403 policy |
 | `src/core/common/interceptors/` | CheckResponse, CheckSecurity, ResponseModel |
+| `src/core/common/helpers/route-roles.helper.ts` | resolveRouteRoles() — how every guard reads the roles of a route (security.routeRoles) |
+| `src/core/common/helpers/route-self.helper.ts` | grantsSelf() / routeTargetId() — S_SELF on a route, one rule for all three guards |
 | `src/core/common/helpers/process-diagnostics.helper.ts` | installProcessDiagnostics() / handleFatalBootstrapError — opt-in, wire into your own main.ts |
 | `docs/REQUEST-LIFECYCLE.md` | Complete request lifecycle |
 | `docs/security-overrides.md` | pnpm overrides are NOT inherited — two entries your project needs |

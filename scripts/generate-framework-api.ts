@@ -243,6 +243,8 @@ function main() {
     'IS3Config',
     'ITusConfig',
     'ICoreModuleOverrides',
+    // 11.48.0: `@Restricted()` on a route without `@Roles()` guards it — the switch a project reaches for
+    'IRouteRolesConfig',
   ];
 
   const interfaceSections: string[] = [];
@@ -409,6 +411,8 @@ ${exceptions.join('\n')}
 | \`src/core/common/decorators/\` | @Restricted, @Roles, @CurrentUser, @UnifiedField |
 | \`src/core/common/exceptions/\` | accessDeniedException — the 401/403 policy |
 | \`src/core/common/interceptors/\` | CheckResponse, CheckSecurity, ResponseModel |
+| \`src/core/common/helpers/route-roles.helper.ts\` | resolveRouteRoles() — how every guard reads the roles of a route (security.routeRoles) |
+| \`src/core/common/helpers/route-self.helper.ts\` | grantsSelf() / routeTargetId() — S_SELF on a route, one rule for all three guards |
 | \`src/core/common/helpers/process-diagnostics.helper.ts\` | installProcessDiagnostics() / handleFatalBootstrapError — opt-in, wire into your own main.ts |
 | \`docs/REQUEST-LIFECYCLE.md\` | Complete request lifecycle |
 | \`docs/security-overrides.md\` | pnpm overrides are NOT inherited — two entries your project needs |

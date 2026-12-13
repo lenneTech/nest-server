@@ -573,7 +573,10 @@ overrides:
   # 2026-11-26), which covered the old target 4.13.18 on the production path through @modelcontextprotocol/sdk.
   # 2026-12-11 (11.46.15): raised 4.13.23 -> 4.13.24, key with it: the SDK's `^4.11.4` intersects the key, so the entry
   # held hono below 4.13.24 (published 2026-12-08, a type-only fix; no advisory covers 4.13.23).
-  'hono@>=4.0.0 <4.13.24': '4.13.24'
+  # 2026-12-13 (11.48.0): raised 4.13.24 -> 4.13.26, key with it: GHSA-fchq-xxfc-3c5m (low, hono < 4.13.26, a hono
+  # repository advisory of 2026-12-12, not yet in GitHub's global database) covers the old target; it concerns the AWS
+  # Lambda adapters, which the framework does not use. Without the raise the entry would pin hono below the fix.
+  'hono@>=4.0.0 <4.13.26': '4.13.26'
   # Security: body-parser DoS on malformed urlencoded input (GHSA-v422-hmwv-36x6, low, patched >=2.3.0) - transitive via @apollo/server, @as-integrations/express5 and express itself (22 paths)
   # Inert today. Remove once express / @apollo/server request >=2.3.0.
   # 2026-10-29 (11.43.4): raised 2.3.0 -> 2.4.0 for GHSA-27r3-jxmh-p828 (high, patched >=2.4.0): the old

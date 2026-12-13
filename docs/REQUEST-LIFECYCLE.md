@@ -860,7 +860,7 @@ When `X-Tenant-Id` header is present and a system role grants access, membership
 | `S_USER` | `currentUser` exists | Any authenticated user |
 | `S_VERIFIED` | `user.verified \|\| user.verifiedAt \|\| user.emailVerified` | Email-verified users |
 | `S_CREATOR` | `object.createdBy === user.id` | Creator of the resource (object-level, checked by interceptor) |
-| `S_SELF` | `object.id === user.id` | User accessing own data (object-level, checked by interceptor) |
+| `S_SELF` | `object.id === user.id` | User accessing own data. On a field: the persisted object, checked by interceptor. On a route (11.48.0): the route parameter `id` or a GraphQL `id` argument equals the user's id — `grantsSelf()`, decided alike by `RolesGuard`, `BetterAuthRolesGuard` and `CoreTenantGuard` |
 | `DefaultHR.MEMBER` (`'member'`) | Active membership in current tenant (level >= 1) | Tenant member access |
 | `DefaultHR.MANAGER` (`'manager'`) | At least manager-level role (level >= 2) | Tenant manager access |
 | `DefaultHR.OWNER` (`'owner'`) | Highest role level (level >= 3) | Tenant owner access |
