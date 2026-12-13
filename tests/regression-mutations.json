@@ -6854,17 +6854,6 @@
       "driverSpecific": false
     },
     {
-      "id": "migrated-user-revoke-by-id-ends-nothing",
-      "defect": "12.7.2 (DEV-4133) \u2014 resolveRevokeSessionId() looked the caller's sessions up under user.id, which the session lookup takes from a STORED id first; the legacy migration writes one of its own next to _id, every session references _id, so revoke-session by id ended nothing for a migrated user.",
-      "file": "src/core/modules/better-auth/core-better-auth-api.middleware.ts",
-      "find": "    const userId =\n      (typeof sessionUserId === 'string' && sessionUserId ? sessionUserId : undefined) ??\n      caller.betterAuthSession?.user?.id ??\n      caller.betterAuthUser?.id;\n",
-      "replace": "    const userId = (sessionUserId && undefined) ?? caller.betterAuthSession?.user?.id ?? caller.betterAuthUser?.id;\n",
-      "specs": [
-        "tests/session-token-exposure.e2e-spec.ts"
-      ],
-      "driverSpecific": false
-    },
-    {
       "id": "prompt-list-ignores-include-disabled",
       "defect": "12.7.0 (DEV-4126) \u2014 GET /ai/prompts filtered disabled prompts for every caller, so the management screen lost a prompt saved with \"enabled\" off; it could no longer be edited or deleted.",
       "file": "src/core/modules/ai/services/core-ai-prompt.service.ts",
@@ -9863,6 +9852,50 @@
       "replace": "      classRoles = fromClass;\n",
       "specs": [
         "tests/unit/route-roles.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "session-user-id-prefers-stored-id",
+      "defect": "12.17.1 — getSessionByToken() preferred a stored `id` over `_id`; for a user migrated from Legacy Auth that was a random string, so a consumer's lookup by the session user's id (tenant memberships at a project's MCP consent) found nothing.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "          // matches nothing (`id` alone is the SQL row's id)\n          id: user._id?.toString() || user.id,\n",
+      "replace": "          // matches nothing (`id` alone is the SQL row's id)\n          id: user.id || user._id?.toString(),\n",
+      "specs": [
+        "tests/unit/better-auth-migrated-user-id.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "migration-writes-random-user-id",
+      "defect": "12.17.1 — migrateAccountToIam() wrote a random string into `iamId` and a stored `id` of the users document, a second id next to `_id` that no session, account or membership references.",
+      "file": "src/core/modules/better-auth/core-better-auth-user.mapper.ts",
+      "find": "              iamId: userIdHex,\n",
+      "replace": "              iamId: 'k4S5bht4vQ2LHJTKE4s8a',\n              id: 'k4S5bht4vQ2LHJTKE4s8a',\n",
+      "specs": [
+        "tests/unit/better-auth-migrated-user-id.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "role-change-cache-misses-row-id",
+      "defect": "12.17.1 — CoreUserService cleared the Better-Auth user cache under the stored iamId only; for an account migrated before 12.17.1 that is a random id, while the session now names _id, so a withdrawn role kept working until the cache entry expired.",
+      "file": "src/core/modules/user/core-user.service.ts",
+      "find": "      keys.add(rowId);\n",
+      "replace": "      void rowId;\n",
+      "specs": [
+        "tests/unit/better-auth-migrated-user-id.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "map-prefers-stored-id",
+      "defect": "12.17.1 — CorePersistenceModel.map() took the id from a stored `id` before the document's own `_id`, so a user migrated before 12.17.1 mapped from a raw document carried the random id the migration stored.",
+      "file": "src/core/common/models/core-persistence.model.ts",
+      "find": "      this.id = getStringIds(Object.prototype.hasOwnProperty.call(input, '_id') ? input._id : input);\n",
+      "replace": "      this.id = getStringIds(input);\n",
+      "specs": [
+        "tests/unit/better-auth-migrated-user-id.spec.ts"
       ],
       "driverSpecific": false
     }
