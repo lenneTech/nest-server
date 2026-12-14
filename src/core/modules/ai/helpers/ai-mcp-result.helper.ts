@@ -17,6 +17,9 @@ const reportedUnknownResultTypes = new Set<string>();
 /** The MIME type of an MCP App's HTML resource (MCP Apps extension, `io.modelcontextprotocol/ui`) */
 export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 
+/** The MCP Apps extension identifier, announced in the server capabilities' `extensions` (12.17.2) */
+export const MCP_APPS_EXTENSION_ID = 'io.modelcontextprotocol/ui';
+
 /** An image a tool attaches to its MCP result */
 export interface IAiMcpImageContent {
   /** base64 */

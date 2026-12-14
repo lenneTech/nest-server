@@ -154,26 +154,28 @@ describe('createAiEgressFetch', () => {
   });
 });
 
-describe('the 0.x package gate', () => {
+describe('the NestJS AI package gate', () => {
   /**
    * @regression   12.10.0 — an untested `@nestjs/ai` release must stop with an error naming the tested range, not run
-   *   with whatever its 0.x API became.
+   *   with whatever its API became (since 12.17.2 the range covers 0.0.x and 1.x).
    * @seen-failing Make isTestedAiSdkVersion() in src/core/modules/ai/providers/ai-sdk.packages.ts accept any version —
    *   registered as mutation `ai-sdk-version-gate-open` in tests/regression-mutations.json.
    */
   it('accepts the tested range and refuses everything else with the range named', () => {
     expect(isTestedAiSdkVersion('@nestjs/ai', '0.0.2')).toBe(true);
-    expect(isTestedAiSdkVersion('@nestjs/ai', '0.0.3')).toBe(false);
+    expect(isTestedAiSdkVersion('@nestjs/ai', '1.0.0')).toBe(true);
+    expect(isTestedAiSdkVersion('@nestjs/resilience', '1.0.0')).toBe(true);
+    expect(isTestedAiSdkVersion('@nestjs/ai', '2.0.0')).toBe(false);
     expect(isTestedAiSdkVersion('@nestjs/ai', '0.0.2-beta.1')).toBe(false);
     expect(isTestedAiSdkVersion('ai', '7.0.173')).toBe(true);
     expect(isTestedAiSdkVersion('ai', '8.0.0')).toBe(false);
-    expect(() => assertAiSdkPackage('@nestjs/ai', {}, '0.1.0')).toThrow(/tested with @nestjs\/ai >=0\.0\.2 <0\.0\.3/);
+    expect(() => assertAiSdkPackage('@nestjs/ai', {}, '2.1.0')).toThrow(/tested with @nestjs\/ai >=0\.0\.2 <2\.0\.0/);
   });
 
   it('refuses a release that lacks a member the framework calls', async () => {
     const real = await import('@nestjs/ai');
-    expect(() => assertAiSdkPackage('@nestjs/ai', real, '0.0.2')).not.toThrow();
-    expect(() => assertAiSdkPackage('@nestjs/ai', { AiModels: real.AiModels }, '0.0.2')).toThrow(AiSdkPackageError);
+    expect(() => assertAiSdkPackage('@nestjs/ai', real, '1.0.0')).not.toThrow();
+    expect(() => assertAiSdkPackage('@nestjs/ai', { AiModels: real.AiModels }, '1.0.0')).toThrow(AiSdkPackageError);
   });
 });
 

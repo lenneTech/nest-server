@@ -171,6 +171,17 @@ Permissions module's scanner with globs the developer writes; every other path i
 may have other paths, so check `pnpm why minimatch --prod` and `pnpm why glob --prod` before you suppress the same
 way, and remove the entries once your consumers move to minimatch 11 / glob 14.
 
+### Dev tooling: `minimatch` 11.0.x behind `@nestjs/cli` (since 12.14.0)
+
+`@nestjs/cli` 12.0.15, the newest release, exact-pins minimatch `11.0.9`, which
+[GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (low, in GitHub's global database) covers.
+nest-server carries `'minimatch@>=11.0.0 <11.0.13': '11.0.13'` for that copy (target 11.0.10 in 12.14.0, 11.0.11 in
+12.15.4, 11.0.12 in 12.15.5, 11.0.13 since 12.17.2). Every other requester (`@ts-morph/common`, `glob`) asks `^11` and
+resolves the newest 11.0.x on its own. A project with `@nestjs/cli` as a devDependency (nest-server-starter carries the
+same entry) needs it too. If you copied it from an earlier migration guide, raise key and target together: a key below
+the newest 11.0.x matches those `^11` ranges and holds them back. Remove the entry once `@nestjs/cli` pins minimatch
+11.0.12 or newer, the first release no advisory covers.
+
 ### Only on nest-server 11.x: `ws` and `js-yaml`
 
 `@nestjs/graphql` 13 and `@nestjs/swagger` 11 exact-pin vulnerable versions of these two; their 12.x

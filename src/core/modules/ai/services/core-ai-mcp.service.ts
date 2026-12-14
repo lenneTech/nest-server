@@ -18,26 +18,32 @@ import {
   allowedMcpResultTypes,
   isAllowedMcpContent,
   MCP_APP_MIME_TYPE,
+  MCP_APPS_EXTENSION_ID,
   mcpExtraContentOf,
 } from '../helpers/ai-mcp-result.helper.js';
+import { mcpToolAnnotations, mcpToolTitle } from '../helpers/ai-mcp-tool-annotations.helper.js';
+import type { McpToolAnnotations } from '../helpers/ai-mcp-tool-annotations.helper.js';
 
 /**
  * MCP tool descriptor (name + description + JSON-schema input + behaviour hints).
  */
 export interface McpToolDescriptor {
   /**
-   * MCP tool annotations for a tool that declares what it does: `destructive` → `destructiveHint: true`,
-   * `mutating` → `destructiveHint: false`, both with `readOnlyHint: false`. Absent for a tool with neither flag:
-   * such a tool may still write (the flags used to matter for the chat only), so it is never advertised as
-   * read-only and clients keep the spec's cautious defaults. Hints for the client's own confirmation UI, never a
-   * security boundary — the server enforces `authorize()` and its confirmation gate itself.
+   * MCP tool annotations, on every tool since 12.17.2 (`mcpToolAnnotations()`): `title`, and `readOnlyHint: true` only
+   * for a tool declared `readOnly` without `mutating` / `destructive`. Any other tool says `readOnlyHint: false` — it
+   * may write (the flags used to matter for the chat only) — plus `destructiveHint: true` for `destructive`, `false`
+   * for `mutating`, and nothing for an unflagged tool, which leaves the spec's cautious default (destructive).
+   * Hints for the client's own confirmation UI, never a security boundary — the server enforces `authorize()` and its
+   * confirmation gate itself.
    */
-  annotations?: { destructiveHint: boolean; readOnlyHint: boolean };
+  annotations: McpToolAnnotations;
   /** MCP App of the tool (`IAiTool.ui`, with `ai.mcp.resultTypes` containing `'ui'`, 12.17.0) */
   _meta?: Record<string, unknown>;
   description: string;
   inputSchema: Record<string, any>;
   name: string;
+  /** The human-readable name (12.17.2), the same as `annotations.title` for clients that read only that one */
+  title: string;
 }
 
 /**
@@ -80,6 +86,11 @@ export interface McpCallToolOptions {
    * refused.
    */
   confirm?: (prompt: McpConfirmationPrompt) => Promise<boolean>;
+  /**
+   * Fires when the client cancels the call or its connection closes (12.17.2); the tool gets it as
+   * `AiToolContext.signal`. `createServer()` passes the SDK's request signal.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -122,12 +133,11 @@ export class CoreAiMcpService {
       ...(apps && tool.ui?.uri?.startsWith('ui://')
         ? { _meta: { ui: { resourceUri: tool.ui.uri }, 'ui/resourceUri': tool.ui.uri } }
         : {}),
-      ...(tool.destructive || tool.mutating
-        ? { annotations: { destructiveHint: tool.destructive === true, readOnlyHint: false } }
-        : {}),
+      annotations: mcpToolAnnotations(tool),
       description: tool.description,
       inputSchema: tool.parameters,
       name: tool.name,
+      title: mcpToolTitle(tool),
     }));
   }
 
@@ -181,6 +191,7 @@ export class CoreAiMcpService {
     const context: AiToolContext = {
       currentUser: (user ?? undefined) as AiToolContext['currentUser'],
       serviceOptions: { currentUser: (user ?? undefined) as AiToolContext['currentUser'] },
+      ...(options.signal ? { signal: options.signal } : {}),
     };
 
     const policy = await this.evaluateToolPolicy(tool, callArgs, user);
@@ -246,13 +257,16 @@ export class CoreAiMcpService {
     const { Server } = await import('@modelcontextprotocol/sdk/server/index.js');
     const { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } =
       await import('@modelcontextprotocol/sdk/types.js');
-    // MCP Apps need the resources capability (12.17.0); without them the server answers as before
+    // MCP Apps need the resources capability (12.17.0) and announce the extension (12.17.2: `extensions`, which
+    // clients read in the `initialize` result as well); without them the server answers as before
     const apps = allowedMcpResultTypes().has('ui');
 
     // Loosely typed to decouple from the SDK's strict request/result types.
     const server: any = new Server(
       { name: 'lt-nest-server-ai', version: '1.0.0' },
-      { capabilities: apps ? { resources: {}, tools: {} } : { tools: {} } },
+      {
+        capabilities: apps ? { extensions: { [MCP_APPS_EXTENSION_ID]: {} }, resources: {}, tools: {} } : { tools: {} },
+      },
     );
     if (apps) {
       server.setRequestHandler(ListResourcesRequestSchema, async () => ({
@@ -274,6 +288,7 @@ export class CoreAiMcpService {
         confirm: server.getClientCapabilities()?.elicitation?.form
           ? (prompt: McpConfirmationPrompt) => this.elicitConfirmation(server, prompt, extra?.requestId)
           : undefined,
+        ...(extra?.signal instanceof AbortSignal ? { signal: extra.signal } : {}),
       }),
     );
 

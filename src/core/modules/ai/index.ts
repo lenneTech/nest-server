@@ -21,6 +21,7 @@ export type {
 } from './helpers/ai-mcp-oauth-consent.helper.js';
 export * from './helpers/ai-tool-authorization.helper.js';
 export * from './helpers/ai-mcp-result.helper.js';
+export * from './helpers/ai-mcp-tool-annotations.helper.js';
 export * from './helpers/ai-tool-route.helper.js';
 export * from './helpers/ai-verified-user.helper.js';
 export * from './core-ai.controller.js';

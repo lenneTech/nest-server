@@ -19,6 +19,7 @@ import { ConfigService } from '../../src/core/common/services/config.service';
 import {
   allowedMcpResultTypes,
   MCP_APP_MIME_TYPE,
+  MCP_APPS_EXTENSION_ID,
   withMcpContent,
 } from '../../src/core/modules/ai/helpers/ai-mcp-result.helper';
 import { CoreAiMcpService } from '../../src/core/modules/ai/services/core-ai-mcp.service';
@@ -128,13 +129,25 @@ describe('ai.mcp.resultTypes', () => {
     expect(await mcp.mcpReadResource(admin, 'ui://admin/app.html')).toBeDefined();
   });
 
-  it('announces the resources capability only with Apps allowed', async () => {
+  /**
+   * @regression   12.17.2 — MCP Apps were served without announcing the extension: MCP clients detect them through
+   *   `extensions["io.modelcontextprotocol/ui"]` in the server capabilities (since 2026-07-28 part of the protocol,
+   *   read from the `initialize` result before it).
+   * @seen-failing Drop `extensions` from the capabilities in createServer() in
+   *   src/core/modules/ai/services/core-ai-mcp.service.ts — registered as mutation `mcp-apps-extension-not-announced`
+   *   in tests/regression-mutations.json.
+   */
+  it('announces the resources capability and the MCP Apps extension only with Apps allowed', async () => {
     useResultTypes(undefined);
     const plain = await service().createServer(user);
-    expect(plain.getCapabilities?.() ?? (plain as any)['_capabilities']).not.toHaveProperty('resources');
+    const plainCapabilities = plain.getCapabilities?.() ?? (plain as any)['_capabilities'];
+    expect(plainCapabilities).not.toHaveProperty('resources');
+    expect(plainCapabilities).not.toHaveProperty('extensions');
 
     useResultTypes(['ui']);
     const withApps = await service().createServer(user);
-    expect(withApps.getCapabilities?.() ?? (withApps as any)['_capabilities']).toHaveProperty('resources');
+    const capabilities = withApps.getCapabilities?.() ?? (withApps as any)['_capabilities'];
+    expect(capabilities).toHaveProperty('resources');
+    expect(capabilities.extensions).toEqual({ [MCP_APPS_EXTENSION_ID]: {} });
   });
 });

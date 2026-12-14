@@ -111,7 +111,7 @@ export class OpenAiCompatibleProvider implements ILlmProvider {
 
     const timeoutMs = options?.timeoutMs ?? this.defaultTimeoutMs;
     const startedAt = Date.now();
-    const answer = await this.postCompletion(url, body, timeoutMs);
+    const answer = await this.postCompletion(url, body, timeoutMs, options?.abortSignal);
     if (!this.isReasoningStarved(answer)) {
       return answer;
     }
@@ -142,7 +142,12 @@ export class OpenAiCompatibleProvider implements ILlmProvider {
     }
 
     try {
-      const retried = await this.postCompletion(url, { ...body, reasoning_effort: 'none' }, remainingMs);
+      const retried = await this.postCompletion(
+        url,
+        { ...body, reasoning_effort: 'none' },
+        remainingMs,
+        options?.abortSignal,
+      );
       // BOTH calls were billed upstream, so both must reach the caller. `CoreAiService`
       // accumulates only what `chat()` returns, that total lands in the audit record's
       // `totalTokens`, and `CoreAiBudgetService` enforces `ai.budget` from exactly that
@@ -196,9 +201,15 @@ export class OpenAiCompatibleProvider implements ILlmProvider {
    * POST one completion and map it to {@link LlmResponse}. Transport failures and
    * non-2xx responses throw, exactly as a single-shot `chat()` always did.
    */
-  protected async postCompletion(url: string, body: Record<string, any>, timeoutMs: number): Promise<LlmResponse> {
+  protected async postCompletion(
+    url: string,
+    body: Record<string, any>,
+    timeoutMs: number,
+    abortSignal?: AbortSignal,
+  ): Promise<LlmResponse> {
     let response: Response;
     try {
+      const timeout = AbortSignal.timeout(timeoutMs);
       response = await fetch(url, {
         body: JSON.stringify(body),
         headers: {
@@ -206,9 +217,14 @@ export class OpenAiCompatibleProvider implements ILlmProvider {
           'Content-Type': 'application/json',
         },
         method: 'POST',
-        signal: AbortSignal.timeout(timeoutMs),
+        // The caller's signal (12.17.2): the run's client left, so the completion is not paid for nobody
+        signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,
       });
     } catch (err) {
+      if (abortSignal?.aborted) {
+        this.logger.debug(`AI request to "${this.connection.name}" cancelled: the run was aborted`);
+        throw err;
+      }
       const message = (err as Error)?.name === 'TimeoutError' ? `timeout after ${timeoutMs}ms` : (err as Error).message;
       this.logger.warn(`AI request to "${this.connection.name}" failed: ${message}`);
       throw new ServiceUnavailableException(ErrorCode.AI_PROVIDER_ERROR);

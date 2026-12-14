@@ -17,13 +17,21 @@ export interface IAiAgentFunctionOptions {
   ) => AiToolAuthorization | boolean | Promise<AiToolAuthorization | boolean>;
   /** Always asks the user before running (`IAiTool.destructive`). */
   destructive?: boolean;
+  /** Calling it again with the same arguments has no further effect (`IAiTool.idempotent`, an MCP hint). */
+  idempotent?: boolean;
   /** Changes data (`IAiTool.mutating`): the confirmation policy applies. */
   mutating?: boolean;
+  /** Reaches systems beyond the server's own data (`IAiTool.openWorld`, an MCP hint). */
+  openWorld?: boolean;
+  /** Only reads (`IAiTool.readOnly`): MCP clients may run it without asking. */
+  readOnly?: boolean;
   /**
    * Roles that may see and call the tool. Default: the method's `@Roles()` (merged with the class's), else `S_USER`.
    * The method's `@Roles()` is ALSO enforced by the application's guards when `@nestjs/ai` runs it.
    */
   roles?: string[];
+  /** The human-readable name MCP clients show (`IAiTool.title`). Default: the name in words. */
+  title?: string;
 }
 
 /**
