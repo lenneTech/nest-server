@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "12.18.0",
+  "version": "12.19.0",
   "type": "module",
   "description": "Server framework in TypeScript on top of NestJS: GraphQL and REST APIs on MongoDB, PostgreSQL, MySQL or MariaDB, with authentication, field-level permissions, multi-tenancy, offline sync and an AI assistant.",
   "keywords": [
@@ -254,6 +254,7 @@
     "@better-auth/passkey": "1.7.29",
     "@compodoc/compodoc": "2.0.0",
     "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/ext-tasks": "0.2.3",
     "@nestjs/ai": "1.0.0",
     "@nestjs/cli": "12.0.15",
     "@nestjs/mongoose": "12.0.2",
@@ -294,7 +295,7 @@
     "pg": "8.23.1",
     "playwright-core": "1.66.0",
     "rimraf": "6.1.5",
-    "smtp-server": "3.21.11",
+    "smtp-server": "3.21.12",
     "tsx": "4.23.16",
     "tus-js-client": "4.3.1",
     "typeorm": "1.1.4",

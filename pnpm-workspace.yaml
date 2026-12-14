@@ -158,13 +158,4 @@ minimumReleaseAge: 1440
 # Exact versions exempted from the hold-back. `pnpm audit --fix` writes a security fix here so it can
 # be installed the same day. Keep it empty otherwise: every entry names one exact version and goes dead
 # the moment that version stops resolving.
-minimumReleaseAgeExclude:
-  # nodemailer 10.6.6 -> 10.6.7 (runtime dependency: EmailService, every mail of the framework and its projects).
-  # nodemailer published two advisories on 2026-12-13 covering <= 10.6.6, fixed only in 10.6.7 (released the same day):
-  # GHSA-2rr7-3r8j-j22f (high, addressparser: a trailing "@domain" after whitespace becomes the display name, so
-  # `user@evil.com @company.com` is delivered to evil.com while a domain check approves company.com) and
-  # GHSA-7j7x-qp4q-rwj3 (medium, comments around dots in the local part). Repository advisories, not yet in GitHub's
-  # global database, so `pnpm audit` does not report them. Provenance checked 2026-12-13: SLSA v1 attestation, built by
-  # nodemailer/nodemailer .github/workflows/release.yaml on a GitHub-hosted runner. Dead from 2026-12-14 17:30 UTC
-  # (10.6.7 then clears the window itself): remove it then.
-  - 'nodemailer@10.6.7'
+minimumReleaseAgeExclude: []

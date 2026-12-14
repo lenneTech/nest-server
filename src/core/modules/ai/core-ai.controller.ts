@@ -1,4 +1,19 @@
-import { Body, Controller, Delete, Get, Inject, Optional, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Optional,
+  Param,
+  Post,
+  Put,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ApiQuery } from '@nestjs/swagger';
 import type { Response } from 'express';
 
@@ -6,10 +21,24 @@ import { RESTServiceOptions } from '../../common/decorators/rest-service-options
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { RoleEnum } from '../../common/enums/role.enum.js';
 import type { ServiceOptions } from '../../common/interfaces/service-options.interface.js';
+import { MapAndValidatePipe } from '../../common/pipes/map-and-validate.pipe.js';
 import { RequestContext } from '../../common/services/request-context.service.js';
+import { ErrorCode } from '../error-code/error-codes.js';
 import { AI_MCP_ENABLED } from './core-ai.constants.js';
+import {
+  AI_UI_MESSAGE_STREAM_DONE,
+  AI_UI_MESSAGE_STREAM_RESPONSE_HEADERS,
+  type AiChatMessageMetadata,
+  aiChatConversationTitle,
+  aiChatMessageMetadata,
+  aiChatPromptFields,
+  type AiUiMessageChunk,
+  AiUiMessageStreamEncoder,
+  aiUiMessageSseFrame,
+} from './helpers/ai-ui-message-stream.helper.js';
 import { CoreAiBudgetLimitCreateInput } from './inputs/core-ai-budget-limit-create.input.js';
 import { CoreAiBudgetLimitInput } from './inputs/core-ai-budget-limit.input.js';
+import { CoreAiChatInput } from './inputs/core-ai-chat.input.js';
 import { CoreAiConnectionCreateInput } from './inputs/core-ai-connection-create.input.js';
 import { CoreAiConnectionPreferenceInput } from './inputs/core-ai-connection-preference.input.js';
 import { CoreAiConnectionInput } from './inputs/core-ai-connection.input.js';
@@ -160,6 +189,124 @@ export class CoreAiController {
       clearInterval(heartbeat);
       res.end();
     }
+  }
+
+  /**
+   * A chat turn, streamed in the AI SDK UI message stream protocol (v1): what `useChat()` from `@ai-sdk/vue` /
+   * `@ai-sdk/react` reads with `new DefaultChatTransport({ api: '<api>/ai/chat' })`, no `ai` package needed on the
+   * server.
+   *
+   * The same run as `POST /ai/stream` (role filter, tool policies, confirmation, budgets, rate limit, audit, abort when
+   * the client leaves); only the framing differs. The prompt is the text of the LAST `user` message — the rest of
+   * `messages` is client-controlled and never reaches the model or the conversation (see
+   * {@link chatPromptInput}). The `finish` chunk carries the server-side `conversationId` as message metadata; the
+   * client sends it back (transport `body`) to continue the conversation.
+   */
+  @Post('chat')
+  @Roles(RoleEnum.S_USER)
+  async chat(
+    @RESTServiceOptions() serviceOptions: ServiceOptions,
+    @Body() input: CoreAiChatInput,
+    @Res() res: Response,
+  ): Promise<void> {
+    // Validated before the first byte: a refused request is answered with its status, not inside a 200 stream
+    const promptInput = await this.chatPromptInput(input, serviceOptions);
+
+    // Same headers (plus the protocol header), heartbeat and flushing as stream() — see the reasons there
+    res.status(200);
+    for (const [name, value] of Object.entries(AI_UI_MESSAGE_STREAM_RESPONSE_HEADERS)) {
+      res.setHeader(name, value);
+    }
+    res.flushHeaders?.();
+
+    // `flush()` is what `compression` adds to the response
+    const flushable = res as Response & { flush?: () => void };
+    const send = (frame: string) => {
+      res.write(frame);
+      flushable.flush?.();
+    };
+    const write = (chunks: AiUiMessageChunk[]) => {
+      for (const chunk of chunks) {
+        send(aiUiMessageSseFrame(chunk));
+      }
+    };
+    const heartbeat = setInterval(() => {
+      send(': keep-alive\n\n');
+    }, 15_000);
+    heartbeat.unref?.();
+
+    const encoder = new AiUiMessageStreamEncoder(randomUUID());
+    write(encoder.start());
+    try {
+      for await (const event of this.aiService.promptStream(promptInput, serviceOptions)) {
+        if (event.type === 'action') {
+          write(encoder.action(event.action));
+        } else if (event.type === 'token') {
+          write(encoder.token(event.token));
+        } else if (event.type === 'final') {
+          write(encoder.finish(this.chatMessageMetadata(event.response)));
+        } else if (event.type === 'error') {
+          write(encoder.error(event.message));
+        }
+      }
+    } catch (err) {
+      // The message /ai/stream sends in its `error` event, nothing more
+      write(encoder.error((err as Error).message));
+    } finally {
+      clearInterval(heartbeat);
+      send(AI_UI_MESSAGE_STREAM_DONE);
+      res.end();
+    }
+  }
+
+  /**
+   * The prompt input of a chat turn: the text of the last `user` message as `prompt`, plus the `CoreAiPromptInput`
+   * fields the request sets next to `messages` (`AI_CHAT_PROMPT_FIELDS`, an explicit list), validated with every rule
+   * of `CoreAiPromptInput` — exactly what `POST /ai/prompt` accepts. 400 without user text.
+   *
+   * The rest of `messages` is ignored: earlier turns, assistant and system messages, tool parts and `providerMetadata`
+   * are written by the client, and a forged answer or tool output there would steer the model and be stored as the
+   * conversation's history. The history comes from the server-side conversation only.
+   *
+   * Without a `conversationId` the turn starts a conversation of the caller's ({@link createChatConversation}).
+   */
+  protected async chatPromptInput(input: CoreAiChatInput, serviceOptions: ServiceOptions): Promise<CoreAiPromptInput> {
+    const fields = aiChatPromptFields(input);
+    if (!fields) {
+      throw new BadRequestException(`${ErrorCode.REQUIRED_FIELD_MISSING} [messages]`);
+    }
+    const promptInput: CoreAiPromptInput = await new MapAndValidatePipe().transform(fields, {
+      metatype: CoreAiPromptInput,
+      type: 'body',
+    });
+    if (!promptInput.conversationId) {
+      promptInput.conversationId = await this.createChatConversation(promptInput, serviceOptions);
+    }
+    return promptInput;
+  }
+
+  /**
+   * The conversation a chat turn without `conversationId` starts, owned by the caller and titled with the prompt's
+   * first line. Override to return `undefined` for turns without a conversation (no history, nothing stored).
+   */
+  protected async createChatConversation(
+    promptInput: CoreAiPromptInput,
+    serviceOptions: ServiceOptions,
+  ): Promise<string | undefined> {
+    const conversation = await this.conversationService.create(
+      { title: aiChatConversationTitle(promptInput.prompt) },
+      { ...serviceOptions, inputType: CoreAiConversationCreateInput },
+    );
+    return conversation?.id;
+  }
+
+  /**
+   * What the `finish` chunk of a chat turn carries as message metadata: the conversation to continue, the budget
+   * summary, pending confirmations or a pending question. Override to add project data — it reaches the client as
+   * `message.metadata`.
+   */
+  protected chatMessageMetadata(response: CoreAiResponse): AiChatMessageMetadata | undefined {
+    return aiChatMessageMetadata(response);
   }
 
   // ===================================================================================================================

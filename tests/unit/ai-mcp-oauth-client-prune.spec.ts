@@ -75,6 +75,26 @@ describe('MCP OAuth: abandoned client registrations', () => {
     expect(data.aiMcpOAuthClients.map((c) => c.client_id).sort()).toEqual(['fresh', 'mid-flow', 'refreshing']);
   });
 
+  it('removes refresh tokens unused beyond the idle lifetime first, so their registrations go in the same run', async () => {
+    const { data, svc } = service();
+    data.aiMcpOAuthClients.push(
+      { client_id: 'gone-quiet', createdAt: ago(90 * DAY) },
+      { client_id: 'active', createdAt: ago(90 * DAY) },
+    );
+    data.aiMcpOAuthRefreshTokens.push(
+      { clientId: 'gone-quiet', createdAt: ago(31 * DAY), token: 'idle' },
+      { clientId: 'active', createdAt: ago(DAY), token: 'recent' },
+    );
+
+    await svc.registerClient({ client_id: 'new-1', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] } as any);
+    for (let tick = 0; tick < 10; tick++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    expect(data.aiMcpOAuthRefreshTokens.map((t) => t.token)).toEqual(['recent']);
+    expect(data.aiMcpOAuthClients.map((c) => c.client_id).sort()).toEqual(['active', 'new-1']);
+  });
+
   it('prunes at most once per hour, started by a registration that does not wait for it', async () => {
     const { data, svc } = service();
     data.aiMcpOAuthClients.push({ client_id: 'abandoned-1', createdAt: ago(2 * DAY) });

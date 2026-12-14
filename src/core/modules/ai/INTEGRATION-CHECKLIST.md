@@ -212,7 +212,9 @@ ai: {
 endpoint speaks MCP 2026-07-28 (through `@nestjs/mcp`) and 2025 on that one URL. Do not import `McpModule.forRoot()`
 yourself: the framework owns it, and your `@Tool()` methods are served by its endpoint — each needs `@Roles()` on the
 method or its class, otherwise it is left out (named at boot). Optional: `ai.mcp.serverCard`
-(public metadata at `<endpoint>/server-card`), `ai.mcp.sse: true` for 2024-11-05 HTTP+SSE clients. On a deployed
+(public metadata at `<endpoint>/server-card`), `ai.mcp.sse: true` for 2024-11-05 HTTP+SSE clients. Optional since 12.19.0: `ai.mcp.tasks` (long
+tool calls answered as MCP tasks for clients that declare the extension; configure `redis` when more than one replica
+serves `/mcp`). MCP OAuth refresh tokens end after `ai.mcp.refreshTokenIdleDays` (30) days without use. On a deployed
 stage set `ai.mcp.oauthSecret` or the AI encryption secret, or tools that need confirmation are refused for 2026
 clients.
 
