@@ -516,6 +516,29 @@ factory.registerBuilder('my-provider', (conn) => new MyProvider(conn));
   (admin-readable via `findAiInteractions` / `getAiInteraction`).
 - **Streaming**: `POST /ai/stream` returns Server-Sent Events (`action`, `token`,
   `final`, `error`). `CoreAiService.promptStream()` powers it.
+- **Chat endpoint for the AI SDK** (`POST /ai/chat`, 12.19.0): streams a turn in the AI SDK
+  UI message stream protocol (v1), so `useChat()` from `@ai-sdk/vue` / `@ai-sdk/react` works
+  against it with `new DefaultChatTransport({ api: '<api>/ai/chat', body: () => ({ conversationId }) })`.
+  The server needs no `ai` package. It runs the same turn as `POST /ai/stream` — role filter,
+  tool policies, confirmation, budgets, rate limit, audit, abort when the client leaves —
+  only the framing differs.
+  - **Prompt:** the text of the last `user` message. Earlier messages, assistant and system
+    messages, tool parts and `providerMetadata` are written by the client and never reach
+    the model or the conversation; the history comes from the server-side conversation.
+  - **Conversation:** without `conversationId` the turn starts a conversation of the
+    caller's; its id arrives in `message.metadata.conversationId` (the `finish` chunk) —
+    send it back through the transport `body` to continue. Other `CoreAiPromptInput` fields
+    (`mode`, `connectionId`, `confirm`, …) also go into `body`, validated like `/ai/prompt`.
+  - **Tools:** executed tools arrive as `dynamic-tool` parts (`toolName`, `input`, `output`
+    or `errorText`).
+  - **Metadata:** `message.metadata` also carries `budget`, and for a turn that stopped for
+    the user `requiresConfirmation` with `pendingActions` (resend with `confirm: true`) or
+    `pendingQuestion`.
+  - **Errors:** a refused request (401, 400 without user text, invalid prompt fields) is
+    answered with its status; a failure during the run arrives as an `error` chunk, which
+    `useChat` reports through `onError`.
+  - **Overrides:** `chatPromptInput()`, `createChatConversation()` (return `undefined` for
+    turns without a conversation) and `chatMessageMetadata()` on `CoreAiController`.
 - **A client that leaves ends the run** (12.17.2): a run that belongs to an HTTP request
   (`/ai/prompt`, `/ai/stream`, GraphQL over HTTP) carries a signal that fires once the
   client has gone (`clientGoneSignal()`). The agent loop asks the model nothing more and
@@ -911,6 +934,34 @@ and every call through `CoreAiMcpService.mcpCallTool()` — tool policies, `auth
 - Override the 2026 path with `CoreModule.forRoot(env, { ai: { mcpModernService } })` (extends
   `CoreAiMcpModernService`).
 
+### MCP Tasks (`ai.mcp.tasks`, 12.19.0)
+
+MCP 2026-07-28 clients may declare the Tasks extension (`io.modelcontextprotocol/tasks`, SEP-2663). With `ai.mcp.tasks`
+on, a `tools/call` that has not finished after `afterMs` is answered with a task handle (`resultType: "task"`) instead of
+holding the request open, and the client polls `tasks/get` until the task is `completed` (with exactly the result the
+call would have returned), `failed` or `cancelled` — what keeps long tools inside clients' tool timeouts (Claude:
+240 s).
+
+```typescript
+// config.env.ts — defaults: afterMs 10 s, pollIntervalMs 2 s, ttlMs 1 h; or { afterMs, pollIntervalMs, ttlMs }
+const config = { ai: { mcp: { tasks: true } } };
+```
+
+- **Only for a client that declared the extension on the request.** Every other client gets the synchronous answer, as
+  the extension requires; the 2025 path is unchanged.
+- **Every task request is checked:** `tasks/get`, `tasks/update` and `tasks/cancel` pass the endpoint's authentication,
+  `ai.mcp.roles` and tenant checks, and a task is visible only to the user AND tenant that created it. Any other task
+  id — another user's, another tenant's, an expired one — is answered `-32602 Task not found`. A client without the
+  extension gets `-32021`. Task ids carry 192 random bits.
+- **Confirmation comes first:** a tool that needs the user's yes asks before it runs (the multi-round-trip question
+  above), so a task never waits for input; `tasks/update` is acknowledged and its responses ignored.
+- **`tasks/cancel` stops the run** through the tool's `context.signal` (cooperative). A project `@Tool()` method can be
+  handed over too, but keeps the request's signal, so a cancellation does not reach it.
+- **Storage:** Redis when `redis` is configured (every replica answers `tasks/get`; a cancellation from another replica
+  is a flag the running process polls). Without Redis a task lives in the process that runs it, at most 1,000 at once;
+  a poll that reaches another replica gets `Task not found`, so more than one replica serving `/mcp` needs `redis`
+  (routing by the `Mcp-Name` header does not help: it carries the tool name on `tools/call`, the task id on `tasks/get`).
+
 ### Authorization and confirmation over MCP (12.3.0+)
 
 `tools/call` applies the same gates as the chat orchestrator, in this order:
@@ -1020,6 +1071,12 @@ that never led to a grant — older than a day, without a refresh token or a pen
 background, at most once an hour, when a new client registers (`pruneAbandonedClients()`, also callable): Dynamic
 Client Registration makes a client register anew for every fresh connection, and abandoned sign-ins left one record
 each for good.
+
+**Refresh tokens end after 30 days without use (12.19.0, `ai.mcp.refreshTokenIdleDays`).** Every refresh issues a new
+token, so the clock restarts with each use; a token nobody presented for longer is refused with `invalid_grant`, deleted,
+and the client asks its user to sign in again. Before 12.19.0 a refresh token never expired. `0` or `false` switch the
+limit off; any other value that is not a positive number of days takes the default (30) with a warning — never "no
+limit". Expired tokens are also removed in the background, together with the registrations they kept.
 
 ```typescript
 // config.env.ts — that is all: endpoints, consent page and sign-in come with it

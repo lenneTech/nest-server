@@ -2476,6 +2476,19 @@ export interface IAi {
         oauthLoginUrl?: string;
         oauthSecret?: string;
         /**
+         * How many days an MCP OAuth refresh token may lie unused before the token endpoint refuses it with
+         * `invalid_grant` and the client signs in again (12.19.0). Every refresh issues a new token, so the clock
+         * restarts with each use; a connection that keeps refreshing never notices. Before 12.19.0 a refresh token
+         * never expired, so one a client stopped using (an uninstalled connector, a lost laptop) kept working for good.
+         *
+         * `0` or `false`: no limit, the explicit opt-out. Any other value that is not a positive number of days (a
+         * negative number, `NaN`, an empty string, a word) is reported once and the default applies — never "no limit".
+         * A numeric string (`NSC__AI__MCP__REFRESH_TOKEN_IDLE_DAYS=14`) is read as a number. Expired tokens are deleted
+         * when they are presented and in the background, at most hourly, when a client registers.
+         * @default 30
+         */
+        refreshTokenIdleDays?: number | false;
+        /**
          * Which accounts may use MCP at all (12.8.6+): only a user whose own `roles` hold one of these. Checked on
          * every request to `/ai/mcp`, whichever credential authenticated it (the user's session token or JWT as
          * bearer, an MCP OAuth access token), on the consent route (a refused user gets the notice page with 403
@@ -2518,6 +2531,37 @@ export interface IAi {
          * @default false
          */
         stateless?: boolean;
+        /**
+         * The MCP Tasks extension (`io.modelcontextprotocol/tasks`, SEP-2663) on the 2026-07-28 path (12.19.0): a
+         * `tools/call` that has not finished after `afterMs` is answered with a task handle (`resultType: "task"`)
+         * instead of holding the request open, and the client polls `tasks/get` for the result — what keeps a long tool
+         * inside clients' tool timeouts (Claude: 240 s). Only for a client that declared the extension on that request;
+         * every other client gets the synchronous answer as before. The 2025 path is unchanged.
+         *
+         * Every task request (`tasks/get`, `tasks/update`, `tasks/cancel`) passes the endpoint's authentication,
+         * `ai.mcp.roles` and tenant checks, and a task is visible only to the user AND tenant that created it — any
+         * other task id is answered "Task not found". Task ids carry 192 random bits. `tasks/cancel` stops the run
+         * (cooperatively: the tool's `context.signal`). A tool that asks for confirmation asks before it runs, so a task
+         * never waits for input. Tasks are kept in Redis when it is configured, so every replica answers; without Redis
+         * in the process that runs them (at most 1,000), where a poll that reaches another replica gets "Task not
+         * found": more than one replica serving `/mcp` needs `redis` (routing by the `Mcp-Name` header does not help,
+         * it carries the tool name on `tools/call` and the task id on `tasks/get`).
+         *
+         * Absent, `false` or `{ enabled: false }`: off. `true` / `{}`: on with the defaults. A number that is not
+         * positive takes its default.
+         * @default undefined (off); when on: `afterMs` 10000, `pollIntervalMs` 2000, `ttlMs` 3600000
+         */
+        tasks?:
+          | boolean
+          | {
+              /** How long a `tools/call` may take before it is handed over as a task, in ms. @default 10000 */
+              afterMs?: number;
+              enabled?: boolean;
+              /** Polling interval suggested to the client, in ms. @default 2000 */
+              pollIntervalMs?: number;
+              /** How long a task (and its result) is kept after its creation, in ms. @default 3600000 */
+              ttlMs?: number;
+            };
         /**
          * Bind an OAuth connection to the tenant the user chooses at the consent (12.17.0). Remote connectors
          * (claude.ai, Claude Desktop) cannot send a tenant header, so without a binding every tenant-scoped tool

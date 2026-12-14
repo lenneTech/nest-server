@@ -34,6 +34,8 @@ export interface McpServerPackage {
     key: string,
   ): { action?: string; content?: Record<string, unknown>; kind: string };
   isLegacyRequest(request: Request, parsedBody?: unknown): Promise<boolean>;
+  /** The SDK's JSON-RPC error: what a request handler throws to answer with `code` (12.19.0, MCP Tasks) */
+  ProtocolError: new (code: number, message: string, data?: unknown) => Error;
 }
 
 /** Both packages, as loaded once per process. */

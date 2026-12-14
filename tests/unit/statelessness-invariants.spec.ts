@@ -486,6 +486,40 @@ const INVENTORY: StateEntry[] = [
   },
   {
     because:
+      'MCP tasks (12.19.0, ai.mcp.tasks) when Redis is not configured or failed: kept in Redis otherwise, so every '
+      + 'replica answers tasks/get. Without Redis a task lives in the process that runs it, at most 1,000 at once and '
+      + 'for its time to live; a tasks/get on another replica answers "Task not found", which the extension allows — '
+      + 'so more than one replica serving /mcp needs Redis for ai.mcp.tasks (documented).',
+    classification: 'shared',
+    file: 'modules/ai/helpers/ai-mcp-tasks.helper.ts',
+    name: 'local',
+  },
+  {
+    because:
+      'Cancellation flags of MCP tasks kept in this process (12.19.0): in Redis under a key of their own when it is '
+      + 'configured, so a tasks/cancel on another replica reaches the one running the task; bounded like the tasks.',
+    classification: 'shared',
+    file: 'modules/ai/helpers/ai-mcp-tasks.helper.ts',
+    name: 'localCancels',
+  },
+  {
+    because:
+      'The AbortController of each MCP task this process runs (12.19.0): a controller cannot leave the process. A '
+      + 'cancellation from another replica arrives as a flag in the task store, which the running process polls.',
+    classification: 'local',
+    file: 'modules/ai/services/core-ai-mcp-modern.service.ts',
+    name: 'runningTasks',
+  },
+  {
+    because:
+      'The poll of ONE running MCP task for a cancellation flag (12.19.0): cleared when the run ends, unref-ed; the '
+      + 'flag itself is shared through the task store.',
+    classification: 'local',
+    file: 'modules/ai/services/core-ai-mcp-modern.service.ts',
+    name: 'watch',
+  },
+  {
+    because:
       'The project @Tool() / @Resource() / @Prompt() methods that declare @Roles() (12.18.0), read once at bootstrap '
       + 'from the decorator metadata of the providers. Every replica reads the same classes and reaches the same set.',
     classification: 'derived',

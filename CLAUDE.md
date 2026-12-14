@@ -263,6 +263,9 @@ gates first, then `@nestjs/ai`'s pipeline. Native tools never carry `execute`. I
 **MCP 2026-07-28 (12.18.0):** the framework owns the app's `McpModule` (`path: false`); `CoreAiMcpController`
 authenticates, then routes 2026 requests to `CoreAiMcpModernService` (`@nestjs/mcp`) and 2025 ones to SDK v1. Every
 tool call on both paths goes through `CoreAiMcpService.mcpCallTool()` — never add a gate on one path only.
+**12.19.0:** `ai.mcp.tasks` (opt-in) applies the Tasks extension to every 2026 server through the SDK's public seams;
+every task request is bound to the user AND tenant that created the task. MCP OAuth refresh tokens end after
+`ai.mcp.refreshTokenIdleDays` (30) days without use.
 
 Reference tools live at `src/server/modules/ai/tools/` (find-users, get-user,
 delete-user, update-user-job-title) — these are framework test fixtures, NOT

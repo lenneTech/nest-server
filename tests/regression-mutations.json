@@ -2616,7 +2616,7 @@
       "id": "mcp-oauth-refresh-refusal-plain-error",
       "defect": "11.42.16 and earlier \u2014 exchangeRefreshToken() refused an unknown, rotated or foreign refresh token with a plain Error('invalid_grant'). The SDK's token handler answers every error that is not one of its own OAuthError classes as 500 server_error. MCP clients discard their stored tokens only on invalid_grant, so Claude Code kept the dead token, retried the refresh on every start under a cross-process lock and never marked the server as needing a new sign-in; the servers ended in CONNECT_TIMEOUT.",
       "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
-      "find": "          throw new InvalidGrantError('Refresh token is invalid, already used or issued to another client');",
+      "find": "          throw new InvalidGrantError('Refresh token is invalid, expired, already used or issued to another client');",
       "replace": "          throw new Error('invalid_grant');",
       "specs": [
         "tests/unit/ai-mcp-oauth-token-errors.spec.ts"
@@ -10270,6 +10270,149 @@
       "replace": "      this.unauthorized(res, req);\n      return undefined;\n    }\n",
       "specs": [
         "tests/unit/ai-mcp-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-idle-unchecked",
+      "defect": "12.19.0 \u2014 an MCP OAuth refresh token never expired, so a token a client stopped using kept issuing access tokens for good.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    if (this.isRefreshTokenIdle(current)) {\n",
+      "replace": "    if (false) {\n",
+      "specs": [
+        "tests/unit/ai-mcp-refresh-token-idle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-idle-invalid-unlimited",
+      "defect": "12.19.0 (Family C) \u2014 an unreadable ai.mcp.refreshTokenIdleDays (a typo, an empty variable) must fall back to the default, never switch the expiry of a credential off.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-refresh-token.helper.ts",
+      "find": "    return { ...fallback, invalid: true };\n",
+      "replace": "    return { idleMs: 0, invalid: true };\n",
+      "specs": [
+        "tests/unit/ai-mcp-refresh-token-idle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-idle-no-timestamp-valid",
+      "defect": "12.19.0 \u2014 a refresh token without a readable timestamp must count as idle; read as fresh, exactly the tokens nobody can date would stay valid for good.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    return !Number.isFinite(issued) || Date.now() - issued > idleMs;\n",
+      "replace": "    return Number.isFinite(issued) && Date.now() - issued > idleMs;\n",
+      "specs": [
+        "tests/unit/ai-mcp-refresh-token-idle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-task-owner-unchecked",
+      "defect": "12.19.0 \u2014 every MCP task request must check that the task belongs to the caller; a leaked task id would hand one user's tool result to another and let them cancel it.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    if (!record || !owner || record.owner !== owner.owner || record.tenant !== owner.tenant) {\n",
+      "replace": "    if (!record || !owner || record.tenant !== owner.tenant) {\n",
+      "specs": [
+        "tests/ai-mcp-tasks.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-task-tenant-unchecked",
+      "defect": "12.19.0 \u2014 an MCP task belongs to the tenant of the request that created it; read from another tenant of the same user, its result would cross the tenant boundary.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    if (!record || !owner || record.owner !== owner.owner || record.tenant !== owner.tenant) {\n",
+      "replace": "    if (!record || !owner || record.owner !== owner.owner) {\n",
+      "specs": [
+        "tests/ai-mcp-oauth-tenant.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-task-cancel-ignored",
+      "defect": "12.19.0 \u2014 tasks/cancel must reach the run; a tool that is never told keeps working for a client that has left.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    if (record.status === 'working' || record.status === 'input_required') {\n      await this.tasks().requestCancel(record);\n      this.runningTasks.get(taskId)?.abort(new Error('The task was cancelled'));\n    }\n",
+      "replace": "",
+      "specs": [
+        "tests/ai-mcp-tasks.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-task-tool-ignores-cancel",
+      "defect": "12.19.0 \u2014 a call that may become a task must hand the tool the task's signal; with the request's, tasks/cancel marks the task cancelled while the tool keeps running.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    const signal = mcpTaskRuns.getStore()?.signal ?? ctx?.signal;\n",
+      "replace": "    const signal = ctx?.signal;\n",
+      "specs": [
+        "tests/ai-mcp-tasks.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-task-for-undeclared-client",
+      "defect": "12.19.0 \u2014 the Tasks extension forbids a task for a client that did not declare it on the request; such a client reads resultType \"task\" as an invalid answer and loses the call.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    if (!options || !owner || !clientDeclaresMcpTasks(ctx?.mcpReq?.envelope)) {\n",
+      "replace": "    if (!options || !owner) {\n",
+      "specs": [
+        "tests/ai-mcp-tasks.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-task-methods-ignore-capability",
+      "defect": "12.19.0 \u2014 the task methods must answer a client without the extension with -32021, as the extension requires.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    if (!clientDeclaresMcpTasks(ctx?.mcpReq?.envelope)) {\n      throw new ProtocolError(-32021",
+      "replace": "    if (false) {\n      throw new ProtocolError(-32021",
+      "specs": [
+        "tests/ai-mcp-tasks.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-tasks-options-accept-zero",
+      "defect": "12.19.0 \u2014 a non-positive ai.mcp.tasks number would hand every call over at once (afterMs), delete a task as it is created (ttlMs) or invite polling in a loop (pollIntervalMs); it takes the default.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-tasks.helper.ts",
+      "find": "    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : fallback;\n",
+      "replace": "    return Number.isFinite(parsed) ? Math.round(parsed) : fallback;\n",
+      "specs": [
+        "tests/unit/ai-mcp-tasks.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-task-store-evicts-running",
+      "defect": "12.19.0 \u2014 making room in the process task store must never drop a running task, or its client polls for a result that can no longer arrive.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-tasks.helper.ts",
+      "find": "      .filter((record) => record.status !== 'working' && record.status !== 'input_required')\n",
+      "replace": "      .filter(() => true)\n",
+      "specs": [
+        "tests/unit/ai-mcp-tasks.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-chat-trusts-client-history-unit",
+      "defect": "12.19.0 (pre-release) \u2014 POST /ai/chat must take only the text of the last user message from the client. Reading every message's text parts lets a client forge earlier turns, assistant answers and system text, which then reach the model as the prompt.",
+      "file": "src/core/modules/ai/helpers/ai-ui-message-stream.helper.ts",
+      "find": "  const parts: unknown[] = Array.isArray(userMessage.parts) ? userMessage.parts : [];\n",
+      "replace": "  const parts: unknown[] = messages.flatMap((message) => (isRecord(message) && Array.isArray(message.parts) ? message.parts : []));\n",
+      "specs": [
+        "tests/unit/ai-chat-ui-message-stream.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-chat-trusts-client-history-e2e",
+      "defect": "12.19.0 (pre-release) \u2014 POST /ai/chat must take only the text of the last user message from the client. Reading every message's text parts lets a client forge earlier turns, assistant answers and system text, which then reach the model as the prompt. The e2e half: the real stack's provider receives the forged text and the stored conversation keeps it.",
+      "file": "src/core/modules/ai/helpers/ai-ui-message-stream.helper.ts",
+      "find": "  const parts: unknown[] = Array.isArray(userMessage.parts) ? userMessage.parts : [];\n",
+      "replace": "  const parts: unknown[] = messages.flatMap((message) => (isRecord(message) && Array.isArray(message.parts) ? message.parts : []));\n",
+      "specs": [
+        "tests/ai-chat.e2e-spec.ts"
       ],
       "driverSpecific": false
     }

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 import {
@@ -22,6 +23,18 @@ import { RequestContext } from '../../../common/services/request-context.service
 import { AI_MCP_MODERN_HOOKS } from '../core-ai.constants.js';
 import { loadModernMcpPackages, type ModernMcpPackages } from '../helpers/ai-mcp-modern.packages.js';
 import { allowedMcpResultTypes, MCP_APP_MIME_TYPE } from '../helpers/ai-mcp-result.helper.js';
+import {
+  clientDeclaresMcpTasks,
+  MCP_TASKS_EXTENSION_ID,
+  type McpTaskRecord,
+  type McpTaskRedis,
+  type McpTasksOptions,
+  McpTaskStore,
+  mcpTaskParamsSchema,
+  newMcpTaskId,
+  publicMcpTask,
+  resolveMcpTasksOptions,
+} from '../helpers/ai-mcp-tasks.helper.js';
 import { mcpToolAnnotations, mcpToolTitle } from '../helpers/ai-mcp-tool-annotations.helper.js';
 import type { IAiTool } from '../interfaces/ai-tool.interface.js';
 import { AiToolRegistry, type AiToolUser } from '../tools/ai-tool.registry.js';
@@ -72,6 +85,42 @@ export interface McpModernCallContext {
 }
 
 /** The confirmation a tool call carries back on the 2026-07-28 path (MRTR), after its signed state was verified. */
+/**
+ * The cancellation signal of a `tools/call` that may become an MCP task (12.19.0): set by {@link
+ * CoreAiMcpModernService.callAsTask} around the call, read by {@link CoreAiMcpModernService.callTool}. A task outlives
+ * its request, so the tool must stop on `tasks/cancel`, not when the request that started it ends.
+ */
+const mcpTaskRuns = new AsyncLocalStorage<{ signal: AbortSignal }>();
+
+/** A JSON-RPC request as SDK middleware receives it, as far as the Tasks extension reads it. */
+interface McpSdkRequestLike {
+  params?: Record<string, unknown>;
+}
+
+/** The handler an SDK middleware wraps: it serves the request and resolves with its result. */
+type McpSdkNext = (request: McpSdkRequestLike, ctx: McpSdkContextLike) => Promise<unknown>;
+
+/** The part of an SDK `McpServer` the Tasks extension is applied to (structural: the SDK is loaded lazily). */
+interface McpSdkServerLike {
+  server: {
+    registerCapabilities(capabilities: Record<string, unknown>): void;
+    setRequestHandler(
+      method: string,
+      schemas: { params: unknown },
+      handler: (params: { taskId: string }, ctx: McpSdkContextLike) => unknown,
+    ): void;
+    use(
+      method: string,
+      middleware: (request: McpSdkRequestLike, ctx: McpSdkContextLike, next: McpSdkNext) => unknown,
+    ): void;
+  };
+}
+
+/** What a request handler or middleware of the SDK receives as its context, as far as the Tasks extension reads it. */
+interface McpSdkContextLike {
+  mcpReq?: { envelope?: Record<string, unknown>; signal?: AbortSignal };
+}
+
 interface McpModernConfirmation {
   /** The user answered the question with no, or cancelled it. */
   declined?: boolean;
@@ -151,6 +200,12 @@ export class CoreAiMcpModernService implements OnApplicationBootstrap, OnModuleI
   /** Used confirmation nonces (without Redis), with the time they may be forgotten. */
   protected readonly usedNonces = new Map<string, number>();
 
+  /** The MCP tasks this process runs (12.19.0): the controller that cancels each, until it ends */
+  protected readonly runningTasks = new Map<string, AbortController>();
+
+  /** Where MCP tasks are kept (12.19.0), created on first use — see {@link tasks} */
+  protected taskStore?: McpTaskStore;
+
   protected requestStateCodec?: {
     mint(payload: McpConfirmationState): Promise<string>;
     verify(state: string, ctx: unknown): Promise<McpConfirmationState>;
@@ -192,6 +247,7 @@ export class CoreAiMcpModernService implements OnApplicationBootstrap, OnModuleI
     this.reportScopedPrimitives();
     this.reportUnguardedPrimitives();
     this.syncTools();
+    this.attachTasksToServerFactory();
   }
 
   /**
@@ -455,14 +511,277 @@ export class CoreAiMcpModernService implements OnApplicationBootstrap, OnModuleI
     const user: AiToolUser | undefined = ctx?.request?.user;
     const args = input ?? {};
     const confirmation = await this.readConfirmation(name, args, user, ctx);
+    // A call that may become a task stops on tasks/cancel, not when the request that started it ends (12.19.0)
+    const signal = mcpTaskRuns.getStore()?.signal ?? ctx?.signal;
     return this.mcpService.mcpCallTool(user, name, args, {
       ...(confirmation.confirmed ? { confirmed: true } : {}),
       ...(confirmation.declined ? { declined: true } : {}),
-      ...(ctx?.signal instanceof AbortSignal ? { signal: ctx.signal } : {}),
+      ...(signal instanceof AbortSignal ? { signal } : {}),
       requestInput: this.clientCanConfirm(ctx)
         ? (prompt: McpConfirmationPrompt) => this.confirmationQuestion(prompt, name, args, user)
         : undefined,
     });
+  }
+
+  // ===================================================================================================================
+  // MCP Tasks (12.19.0, `io.modelcontextprotocol/tasks`, SEP-2663)
+  // ===================================================================================================================
+
+  /** `ai.mcp.tasks` resolved; `undefined` while the extension is off (the default). */
+  protected tasksOptions(): McpTasksOptions | undefined {
+    return resolveMcpTasksOptions(ConfigService.get<unknown>('ai.mcp.tasks'));
+  }
+
+  /** Where tasks are kept: in Redis when it is configured and up, so every replica answers; else in this process. */
+  protected tasks(): McpTaskStore {
+    this.taskStore ??= new McpTaskStore({
+      onRedisError: (error) => this.logger.warn(`MCP task store: Redis failed, using this process: ${error.message}`),
+      redis: () =>
+        this.redisService?.enabled && this.redisService.isReady()
+          ? {
+              client: this.redisService.getClient() as unknown as McpTaskRedis,
+              key: (...parts: string[]) => this.redisService!.key('ai', 'mcp', ...parts),
+            }
+          : undefined,
+    });
+    return this.taskStore;
+  }
+
+  /**
+   * Applies the Tasks extension to every server the framework's `McpModule` builds — one per request. `@nestjs/mcp`
+   * passes no SDK extensions to the server it constructs, so the extension is applied to the instance its factory
+   * returns, through the SDK's public seams: what a `ServerExtension.setup()` does with its context (the capability,
+   * middleware on `tools/call`, the three task methods). Each server checks `ai.mcp.tasks` when it is built.
+   */
+  protected attachTasksToServerFactory(): void {
+    const factory = this.frameworkServerFactory();
+    if (!factory) {
+      this.logger.warn('The server factory of the framework McpModule was not found; ai.mcp.tasks has no effect.');
+      return;
+    }
+    const create = factory.create.bind(factory);
+    factory.create = async (serving: McpServingLike) => {
+      const server = await create(serving);
+      if (this.tasksOptions()) {
+        this.installTasks(server as McpSdkServerLike, serving);
+      }
+      return server;
+    };
+  }
+
+  /**
+   * The server factory of the framework's own `McpModule` (it is not exported by `@nestjs/mcp`): the provider with a
+   * `create()` and a registry, holding the `filter` the framework handed that module — never a project's second one.
+   */
+  protected frameworkServerFactory(): undefined | { create(serving: McpServingLike): Promise<unknown> } {
+    const moduleFilter = this.hooks.moduleFilter;
+    if (!moduleFilter || !this.modulesContainer) {
+      return undefined;
+    }
+    for (const module of this.modulesContainer.values()) {
+      for (const wrapper of module.providers.values()) {
+        const instance = wrapper.instance as
+          | undefined
+          | { create?: unknown; options?: { filter?: unknown }; registry?: unknown };
+        if (
+          instance &&
+          typeof instance.create === 'function' &&
+          instance.registry &&
+          instance.options?.filter === moduleFilter
+        ) {
+          return instance as { create(serving: McpServingLike): Promise<unknown> };
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /** Installs the extension on one server: the capability `server/discover` reports, the middleware, the methods. */
+  protected installTasks(mcp: McpSdkServerLike, serving: McpServingLike): void {
+    const sdk = mcp.server;
+    sdk.registerCapabilities({ extensions: { [MCP_TASKS_EXTENSION_ID]: {} } });
+    sdk.use('tools/call', (request, ctx, next) => this.callAsTask(request, ctx, next, serving));
+    sdk.setRequestHandler('tasks/get', { params: mcpTaskParamsSchema() }, async (params, ctx) =>
+      publicMcpTask(await this.ownTask(params.taskId, ctx, serving)),
+    );
+    // No task of this endpoint waits for input (a confirmation is asked before the task exists), so every response is
+    // for a key that is not outstanding — ignored, as the extension prescribes, after the same ownership check
+    sdk.setRequestHandler('tasks/update', { params: mcpTaskParamsSchema() }, async (params, ctx) => {
+      await this.ownTask(params.taskId, ctx, serving);
+      return {};
+    });
+    sdk.setRequestHandler('tasks/cancel', { params: mcpTaskParamsSchema() }, (params, ctx) =>
+      this.cancelTask(params.taskId, ctx, serving),
+    );
+  }
+
+  /** Who a task belongs to: the user of the request and its tenant (`''` for none); `undefined` without a user. */
+  protected taskOwner(serving: McpServingLike): undefined | { owner: string; tenant: string } {
+    const user = (serving.request as undefined | { user?: AiToolUser })?.user;
+    return user?.id ? { owner: String(user.id), tenant: RequestContext.getTenantId() ?? '' } : undefined;
+  }
+
+  /**
+   * Middleware on `tools/call`: a call that has not finished after `ai.mcp.tasks.afterMs` is handed over as a task —
+   * only to a client that declared the extension on this request, as the extension requires. The run goes on in this
+   * process, with the request's user, tenant and context; its result lands in the task store. A call that finishes
+   * sooner, a client without the extension and a full store keep the synchronous answer. A confirmation question is
+   * answered before (it comes back long before `afterMs`), so a task never waits for input.
+   */
+  protected async callAsTask(
+    request: McpSdkRequestLike,
+    ctx: McpSdkContextLike,
+    next: McpSdkNext,
+    serving: McpServingLike,
+  ): Promise<unknown> {
+    const options = this.tasksOptions();
+    const owner = this.taskOwner(serving);
+    if (!options || !owner || !clientDeclaresMcpTasks(ctx?.mcpReq?.envelope)) {
+      return next(request, ctx);
+    }
+    const controller = new AbortController();
+    const requestSignal = ctx?.mcpReq?.signal;
+    let handedOver = false;
+    // Until the hand-over the call belongs to its request: a client that disconnects ends it, as without tasks
+    const onRequestAbort = () => {
+      if (!handedOver) {
+        controller.abort(requestSignal?.reason);
+      }
+    };
+    requestSignal?.addEventListener('abort', onRequestAbort, { once: true });
+    const run = mcpTaskRuns.run({ signal: controller.signal }, () => next(request, ctx));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settled = await Promise.race([
+      run.then(
+        (result) => ({ result }),
+        (error: unknown) => ({ error }),
+      ),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), options.afterMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (settled) {
+      requestSignal?.removeEventListener('abort', onRequestAbort);
+      if ('error' in settled) {
+        throw settled.error;
+      }
+      return settled.result;
+    }
+
+    const now = Date.now();
+    const record: McpTaskRecord = {
+      createdAt: now,
+      lastUpdatedAt: now,
+      owner: owner.owner,
+      pollIntervalMs: options.pollIntervalMs,
+      status: 'working',
+      statusMessage: 'The operation is in progress.',
+      taskId: newMcpTaskId(),
+      tenant: owner.tenant,
+      tool: typeof request?.params?.name === 'string' ? request.params.name : '',
+      ttlMs: options.ttlMs,
+    };
+    // Stored before the answer, so a tasks/get for the id resolves at once (the extension's "durably created")
+    if (!(await this.tasks().create(record))) {
+      requestSignal?.removeEventListener('abort', onRequestAbort);
+      return run;
+    }
+    handedOver = true;
+    requestSignal?.removeEventListener('abort', onRequestAbort);
+    this.runningTasks.set(record.taskId, controller);
+    // A tasks/cancel that reached another replica leaves a flag in the store; this process looks for it
+    const watch = setInterval(() => {
+      // cancelRequested() catches every error itself, so this promise never rejects
+      void this.tasks()
+        .cancelRequested(record.taskId)
+        .then((asked) => {
+          if (asked) {
+            controller.abort(new Error('The task was cancelled'));
+          }
+        });
+    }, options.pollIntervalMs);
+    watch.unref?.();
+    // finishTask() catches everything itself, so this chain never rejects
+    void run
+      .then(
+        (result) => this.finishTask(record.taskId, controller, { result }),
+        (error: unknown) => this.finishTask(record.taskId, controller, { error }),
+      )
+      .finally(() => {
+        clearInterval(watch);
+        this.runningTasks.delete(record.taskId);
+      });
+    return { ...publicMcpTask(record), resultType: 'task' };
+  }
+
+  /** Records how a task ended: `cancelled` once cancelled, `failed` with the JSON-RPC error, else `completed`. */
+  protected async finishTask(
+    taskId: string,
+    controller: AbortController,
+    outcome: { error?: unknown; result?: unknown },
+  ): Promise<void> {
+    try {
+      const result = outcome.result as Record<string, unknown> | undefined;
+      if (controller.signal.aborted) {
+        await this.tasks().update(taskId, { status: 'cancelled', statusMessage: 'The operation was cancelled.' });
+      } else if ('error' in outcome) {
+        await this.tasks().update(taskId, {
+          error: this.taskError(outcome.error),
+          status: 'failed',
+          statusMessage: 'The operation failed.',
+        });
+      } else if (result?.resultType === 'input_required') {
+        // Cannot happen with the framework's tools (they ask before they run); a project tool that asks late fails
+        await this.tasks().update(taskId, {
+          error: { code: -32603, message: 'The tool asked for input after it was handed over as a task' },
+          status: 'failed',
+          statusMessage: 'The operation failed.',
+        });
+      } else {
+        await this.tasks().update(taskId, { result: result ?? {}, status: 'completed', statusMessage: undefined });
+      }
+    } catch (error) {
+      this.logger.warn(`Could not record the end of MCP task: ${(error as Error)?.message}`);
+    }
+  }
+
+  /** The JSON-RPC error of a failed task: code and message of an SDK protocol error, else -32603 — never a stack. */
+  protected taskError(error: unknown): { code: number; message: string } {
+    const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+    return typeof code === 'number' && Number.isInteger(code) && typeof message === 'string'
+      ? { code, message }
+      : { code: -32603, message: 'Internal error' };
+  }
+
+  /**
+   * The caller's task. Every task request is checked (the extension's auth binding): a client that did not declare
+   * the extension gets -32021; someone else's task — another user, or another tenant of the same user — is answered
+   * exactly like an unknown or expired one (-32602), so a task id is no oracle.
+   */
+  protected async ownTask(taskId: string, ctx: McpSdkContextLike, serving: McpServingLike): Promise<McpTaskRecord> {
+    const { ProtocolError } = this.packages!.server;
+    if (!clientDeclaresMcpTasks(ctx?.mcpReq?.envelope)) {
+      throw new ProtocolError(-32021, 'Missing required client capability', {
+        requiredCapabilities: { extensions: { [MCP_TASKS_EXTENSION_ID]: {} } },
+      });
+    }
+    const owner = this.taskOwner(serving);
+    const record = await this.tasks().get(taskId);
+    if (!record || !owner || record.owner !== owner.owner || record.tenant !== owner.tenant) {
+      throw new ProtocolError(-32602, 'Failed to retrieve task: Task not found');
+    }
+    return record;
+  }
+
+  /** `tasks/cancel`: the run of an unfinished task is told to stop (cooperative), here or on the replica running it. */
+  protected async cancelTask(taskId: string, ctx: McpSdkContextLike, serving: McpServingLike): Promise<object> {
+    const record = await this.ownTask(taskId, ctx, serving);
+    if (record.status === 'working' || record.status === 'input_required') {
+      await this.tasks().requestCancel(record);
+      this.runningTasks.get(taskId)?.abort(new Error('The task was cancelled'));
+    }
+    return {};
   }
 
   /** The HTML of an MCP App, for a user who may use its tool; refused like an unknown resource otherwise. */

@@ -102,9 +102,29 @@ class ArchiveMcpTenantNoteTool extends AiTool {
   }
 }
 
+/** A slow read: on the 2026 path it becomes an MCP task (`ai.mcp.tasks`) for a client that declared the extension */
+@Injectable()
+class SlowMcpTenantReportTool extends AiTool {
+  readonly description = 'Builds a report of the current tenant slowly.';
+  readonly name = 'slow_tenant_report';
+  readonly parameters = { properties: {}, type: 'object' };
+  readonly readOnly = true;
+  readonly roles = [RoleEnum.S_USER];
+
+  // oxlint-disable-next-line no-useless-constructor -- Nest reads the injected registry from this class's parameter types
+  constructor(registry: AiToolRegistry) {
+    super(registry);
+  }
+
+  async execute() {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return { tenantId: RequestContext.get()?.tenantId ?? null };
+  }
+}
+
 @Module({
   imports: [MongooseModule.forFeature([{ name: 'McpTenantNote', schema: McpTenantNoteSchema }])],
-  providers: [ListMcpTenantNotesTool, ArchiveMcpTenantNoteTool],
+  providers: [ListMcpTenantNotesTool, ArchiveMcpTenantNoteTool, SlowMcpTenantReportTool],
 })
 class McpTenantNotesModule {}
 
@@ -154,7 +174,11 @@ describe('MCP OAuth — tenant context for an OAuth access token (e2e)', () => {
         : {}),
       ai: {
         ...(envConfig as any).ai,
-        mcp: { oauth: true, oauthSecret: 'e2e-mcp-oauth-tenant-signing-secret-32-plus-chars' },
+        mcp: {
+          oauth: true,
+          oauthSecret: 'e2e-mcp-oauth-tenant-signing-secret-32-plus-chars',
+          tasks: { afterMs: 300, pollIntervalMs: 50 },
+        },
       },
       multiTenancy: { cacheTtlMs: 0 },
     });
@@ -478,6 +502,80 @@ describe('MCP OAuth — tenant context for an OAuth access token (e2e)', () => {
         await inA.close();
         await inD.close();
       }
+    });
+
+    /**
+     * @regression   12.19.0 — an MCP task belongs to the user AND the tenant of the request that created it: read from
+     *   another tenant of the same user, its result (computed with the first tenant's data) would cross the boundary.
+     * @seen-failing Skip the tenant comparison in ownTask() in
+     *   src/core/modules/ai/services/core-ai-mcp-modern.service.ts — registered as mutation
+     *   `mcp-task-tenant-unchecked` in tests/regression-mutations.json.
+     */
+    it('keeps an MCP task in the tenant that created it', async () => {
+      const tenantE = `mcp-tenant-e-${suffix}`;
+      await app.get(CoreTenantService).addMember(tenantE, member.id, 'member');
+      const token = oauthToken(member);
+      let id = 1;
+      const rpc = async (tenant: string, method: string, params: Record<string, unknown>, name: string) => {
+        const response = await fetch(`${baseUrl}/mcp`, {
+          body: JSON.stringify({
+            id: id++,
+            jsonrpc: '2.0',
+            method,
+            params: {
+              ...params,
+              _meta: {
+                'io.modelcontextprotocol/clientCapabilities': { extensions: { 'io.modelcontextprotocol/tasks': {} } },
+                'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+              },
+            },
+          }),
+          headers: {
+            ...asTenant(tenant),
+            accept: 'application/json, text/event-stream',
+            authorization: `Bearer ${token}`,
+            'content-type': 'application/json',
+            'mcp-method': method,
+            'mcp-name': name,
+            'mcp-protocol-version': '2026-07-28',
+          },
+          method: 'POST',
+        });
+        const text = await response.text();
+        const data = text.includes('data:')
+          ? text
+              .split('\n')
+              .filter((line) => line.startsWith('data:'))
+              .map((line) => line.slice(5).trim())
+              .pop()!
+          : text;
+        return JSON.parse(data) as { error?: { code: number }; result?: any };
+      };
+
+      const created = await rpc(
+        tenantA,
+        'tools/call',
+        { arguments: {}, name: 'slow_tenant_report' },
+        'slow_tenant_report',
+      );
+      expect(created.result?.resultType).toBe('task');
+      const taskId = created.result.taskId;
+
+      const elsewhere = await rpc(tenantE, 'tasks/get', { taskId }, taskId);
+      expect(elsewhere.error?.code).toBe(-32602);
+      expect(elsewhere.result).toBeUndefined();
+
+      // The tenant that created it reads it, with the result computed in that tenant
+      let task: any;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        task = (await rpc(tenantA, 'tasks/get', { taskId }, taskId)).result;
+        if (task?.status !== 'working') {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(task?.status).toBe('completed');
+      expect(task.result?.content?.[0]?.text).toContain(tenantA);
     });
 
     /**
