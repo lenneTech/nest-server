@@ -40,6 +40,10 @@ import {
   renderMcpOAuthConsentPage,
 } from '../helpers/ai-mcp-oauth-consent.helper.js';
 import { getMountedMcpOAuth } from '../helpers/ai-mcp-oauth.registry.js';
+import {
+  looksLikeMcpClientMetadataUrl,
+  McpClientMetadataDocumentResolver,
+} from '../helpers/ai-mcp-client-metadata.helper.js';
 import { isValidObjectId, newObjectId } from '../../../common/persistence/mongo/mongoose-compat.js';
 
 /** One of the MCP SDK's OAuth error classes: constructed with a message (and optionally an error URI) and thrown. */
@@ -305,8 +309,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     if (!resource) {
       return true;
     }
-    const mcp = this.mcpResource();
-    return !!mcp && normalizeMcpResource(resource) === mcp;
+    return this.isMcpResource(resource);
   }
 
   /**
@@ -413,6 +416,38 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
   protected oauthEnabled(): boolean {
     const mcp = ConfigService.get<{ oauth?: boolean }>('ai.mcp');
     return typeof mcp === 'object' && mcp?.oauth === true;
+  }
+
+  /**
+   * Whether a URL client id is resolved as a Client ID Metadata Document (`ai.mcp.clientMetadataDocuments`, 12.18.0):
+   * on while `ai.mcp.oauth` is, unless switched off with `false` (also the string `'false'` a JSON config may carry).
+   * Off, such a client id is an unknown client, as before 12.18.0, and the metadata does not advertise the support.
+   */
+  clientMetadataDocumentsEnabled(): boolean {
+    if (!this.oauthEnabled()) {
+      return false;
+    }
+    const flag = ConfigService.get<{ clientMetadataDocuments?: unknown }>('ai.mcp')?.clientMetadataDocuments;
+    return flag !== false && flag !== 'false';
+  }
+
+  /** Fetches, checks and caches Client ID Metadata Documents for {@link resolveClientMetadataDocument}. */
+  protected readonly clientMetadataDocuments = new McpClientMetadataDocumentResolver();
+
+  /**
+   * The client a URL client id describes through its Client ID Metadata Document (12.18.0), or `undefined` — the SDK
+   * then answers `invalid_client`. Asked for every client id that is an `http(s)://` URL while
+   * {@link clientMetadataDocumentsEnabled}; such a client is never stored, so {@link pruneAbandonedClients} never sees
+   * it.
+   *
+   * The default fetches the document through the outbound guard (internal targets refused on deployed stages), follows
+   * no redirect, gives up after 5 s or 5 KiB, accepts only a public client (`token_endpoint_auth_method: none`, no
+   * secret) whose `client_id` equals the URL and whose `redirect_uris` are https (or loopback http), and caches the
+   * answer (`Cache-Control: max-age`, held to 60 s – 24 h; a refusal for 60 s). Override it to admit only known
+   * clients, e.g. `return allowed.has(new URL(clientId).host) ? super.resolveClientMetadataDocument(clientId) : undefined`.
+   */
+  protected async resolveClientMetadataDocument(clientId: string): Promise<AiMcpOAuthClient | undefined> {
+    return this.clientMetadataDocuments.resolve(clientId);
   }
 
   /** Resolve the HMAC signing secret from config/env (no dev fallback). */
@@ -547,6 +582,28 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
   }
 
   /**
+   * Every resource of the framework's MCP endpoint (12.18.0): `ai.mcp.path`'s and the `/ai/mcp` alias's — one endpoint
+   * under two URLs, so a grant for either works at both and binds a tenant at both.
+   */
+  mcpResources(): Set<string> {
+    const mounted = getMountedMcpOAuth();
+    const resources = new Set<string>();
+    for (const url of [mounted?.resourceUrl, ...(mounted?.aliases ?? []).map((alias) => alias.resourceUrl)]) {
+      const normalized = normalizeMcpResource(url);
+      if (normalized) {
+        resources.add(normalized);
+      }
+    }
+    return resources;
+  }
+
+  /** Whether `resource` names the framework's MCP endpoint, under any of its routes (12.18.0). */
+  protected isMcpResource(resource: unknown): boolean {
+    const normalized = normalizeMcpResource(resource);
+    return !!normalized && this.mcpResources().has(normalized);
+  }
+
+  /**
    * The resource a grant is issued for (RFC 8707): the requested one when this server serves it, `/ai/mcp`'s when the
    * client names none (every client before 2025-06-18 of the MCP spec). An unknown resource is refused with
    * `invalid_target` — a token for an endpoint this server does not protect is a token for somebody else.
@@ -556,7 +613,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       return this.mcpResource();
     }
     const resource = normalizeMcpResource(requested);
-    if (resource && (resource === this.mcpResource() || this.registeredResources.has(resource))) {
+    if (resource && (this.isMcpResource(resource) || this.registeredResources.has(resource))) {
       return resource;
     }
     const { InvalidTargetError } = await this.loadOAuthErrors();
@@ -572,8 +629,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     if (!payload.aud) {
       return true;
     }
-    const mcp = this.mcpResource();
-    return !!mcp && normalizeMcpResource(payload.aud) === mcp;
+    return this.isMcpResource(payload.aud);
   }
 
   /**
@@ -586,7 +642,11 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       return false;
     }
     if (!payload.aud) {
-      return target === this.mcpResource();
+      return this.isMcpResource(target);
+    }
+    // One endpoint under two routes (12.18.0): a token for either of them works at both
+    if (this.isMcpResource(target) && this.isMcpResource(payload.aud)) {
+      return true;
     }
     return normalizeMcpResource(payload.aud) === target;
   }
@@ -1001,7 +1061,11 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
         return stored?.codeChallenge ?? '';
       },
       clientsStore: {
-        getClient: (clientId: string) => this.getClient(clientId),
+        // A URL client id names a Client ID Metadata Document (12.18.0) — fetched, never stored; any other is registered
+        getClient: async (clientId: string) =>
+          this.clientMetadataDocumentsEnabled() && looksLikeMcpClientMetadataUrl(clientId)
+            ? await this.resolveClientMetadataDocument(clientId)
+            : this.getClient(clientId),
         registerClient: (client: AiMcpOAuthClient) => this.registerClient(client),
       },
       exchangeAuthorizationCode: async (
@@ -1369,7 +1433,14 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     return {
       appHost: this.consentAppHost(),
       authBasePath: this.consentAuthBasePath(),
-      client: { id: String(client.client_id), name: client.client_name },
+      client: {
+        // A metadata document's client_name is whatever its author wrote: its domain says who is asking (12.18.0)
+        ...(looksLikeMcpClientMetadataUrl(client.client_id) && URL.canParse(client.client_id)
+          ? { host: new URL(client.client_id).host }
+          : {}),
+        id: String(client.client_id),
+        name: client.client_name,
+      },
       csrfToken: user
         ? this.signConsentToken({
             clientId: oauthParams.client_id,

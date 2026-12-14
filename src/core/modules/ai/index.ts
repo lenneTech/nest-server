@@ -22,6 +22,8 @@ export type {
 export * from './helpers/ai-tool-authorization.helper.js';
 export * from './helpers/ai-mcp-result.helper.js';
 export * from './helpers/ai-mcp-tool-annotations.helper.js';
+export * from './helpers/ai-mcp-path.helper.js';
+export * from './helpers/ai-mcp-server-card.helper.js';
 export * from './helpers/ai-tool-route.helper.js';
 export * from './helpers/ai-verified-user.helper.js';
 export * from './core-ai.controller.js';
@@ -85,6 +87,7 @@ export * from './services/core-ai-connection-resolver.service.js';
 export * from './services/core-ai-connection.service.js';
 export * from './services/core-ai-conversation.service.js';
 export * from './services/core-ai-interaction.service.js';
+export * from './services/core-ai-mcp-modern.service.js';
 export * from './services/core-ai-mcp-oauth.service.js';
 export * from './services/core-ai-mcp.service.js';
 export * from './services/core-ai-placeholder.registry.js';

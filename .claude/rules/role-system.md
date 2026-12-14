@@ -570,7 +570,7 @@ context types `'ai'` / `'mcp'` and the arguments `[input, call]`. Index 0 is wha
 `resolveGuardRequest()` answers `call.request` there — never index 0, which the HTTP fallback returned before (tool
 arguments `{ "user": { "roles": ["admin"] } }` were the caller). A REQUEST-LESS caller (`caller: { user }`, a durable
 run, stdio) is anonymous: public methods run, everything else is 401 in every guard, `CoreTenantGuard` included. The user
-of an MCP OAuth access token reaches a `@nestjs/mcp` tool only through `createMcpTokenVerifier()`
+of an MCP OAuth access token reaches a `@nestjs/mcp` tool through the framework's MCP endpoint (12.18.0: `CoreAiMcpController` authenticates and scopes the request, then hands MCP 2026-07-28 to `@nestjs/mcp`, so `call.request` is that request) or, for an endpoint a project still runs itself, through `createMcpTokenVerifier()`
 (`MCP_VERIFIED_USER`). Pinned by `tests/unit/agent-call-context.spec.ts` (mutations `agent-call-guard-reads-arguments`,
 `agent-call-context-data-reads-arguments`, `tenant-guard-requestless-agent-grants`, `mcp-verified-user-string-key`).
 **When you add a guard, resolve the request through `resolveGuardRequest()`; never `switchToHttp()` on its own.**

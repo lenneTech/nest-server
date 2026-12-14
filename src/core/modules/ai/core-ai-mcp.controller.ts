@@ -1,10 +1,14 @@
 import { Controller, Delete, Get, Logger, OnModuleDestroy, Optional, Post, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
+import { createRequire } from 'node:module';
 import { hostname } from 'node:os';
+import { join } from 'node:path';
 
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
+import { resolveServerUrls } from '../../common/helpers/cookies.helper.js';
+import { withoutTrailingSlashes } from '../../common/helpers/trailing-slash.helper.js';
 import { RoleEnum } from '../../common/enums/role.enum.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { CoreRedisService } from '../../common/services/core-redis.service.js';
@@ -14,6 +18,14 @@ import { ErrorCode } from '../error-code/error-codes.js';
 import { getMountedMcpOAuth } from './helpers/ai-mcp-oauth.registry.js';
 import { CoreAiMcpOAuthService } from './services/core-ai-mcp-oauth.service.js';
 import { CoreAiMcpService } from './services/core-ai-mcp.service.js';
+import { MCP_MODERN_PROTOCOL_VERSION } from './core-ai.constants.js';
+import { CoreAiMcpModernService } from './services/core-ai-mcp-modern.service.js';
+import {
+  buildMcpServerCard,
+  isMcpServerCardEnabled,
+  MCP_SERVER_CARD_MEDIA_TYPE,
+  mcpServerCardEtag,
+} from './helpers/ai-mcp-server-card.helper.js';
 import { AiToolUser } from './tools/ai-tool.registry.js';
 import { toVerifiedAiUser } from './helpers/ai-verified-user.helper.js';
 
@@ -77,6 +89,8 @@ type McpTenantRequest = Request & {
  * user's current rights rather than those from `initialize`.
  */
 interface McpSessionEntry {
+  /** `sse`: a session of the HTTP+SSE transport (2024-11-05, `ai.mcp.sse`, 12.18.0); otherwise Streamable HTTP */
+  kind?: 'sse';
   lastUsed: number;
   ownerId: string;
   transport: any;
@@ -130,6 +144,7 @@ export class CoreAiMcpController implements OnModuleDestroy {
     private readonly mcpService: CoreAiMcpService,
     private readonly oauthService: CoreAiMcpOAuthService,
     @Optional() protected readonly redisService?: CoreRedisService,
+    @Optional() protected readonly modernService?: CoreAiMcpModernService,
   ) {}
 
   @ApiOperation({
@@ -142,7 +157,7 @@ export class CoreAiMcpController implements OnModuleDestroy {
   async handlePost(@Req() req: Request, @Res() res: Response): Promise<void> {
     const user = await this.resolveScopedUser(req);
     if (!user?.id) {
-      this.unauthorized(res);
+      this.unauthorized(res, req);
       return;
     }
     if (!(await this.oauthService.checkMcpAccess(user, req))) {
@@ -151,6 +166,13 @@ export class CoreAiMcpController implements OnModuleDestroy {
     }
     if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {
       this.tenantRefused(res);
+      return;
+    }
+
+    // MCP 2026-07-28 (12.18.0): everything that is not 2025 traffic goes to @nestjs/mcp — with the user, the tenant
+    // and ai.mcp.roles decided above, exactly as for the 2025 path below
+    if (this.modernService && (await this.modernService.isModernRequest(req))) {
+      await this.modernService.serve(req, res);
       return;
     }
 
@@ -165,7 +187,7 @@ export class CoreAiMcpController implements OnModuleDestroy {
     // A session belongs to the user it was created for. Treat someone else's id as unknown
     // rather than as an authorization error — confirming it exists would turn the endpoint into
     // an oracle for valid session ids.
-    if (entry && entry.ownerId !== user.id) {
+    if (entry && (entry.ownerId !== user.id || entry.kind === 'sse')) {
       entry = undefined;
       res.status(404).json({ error: 'Unknown or expired MCP session' });
       return;
@@ -247,6 +269,169 @@ export class CoreAiMcpController implements OnModuleDestroy {
       // Also refreshes the TTL for an already-registered session.
       this.registerSession(entry.transport.sessionId, user.id);
     }
+  }
+
+  @ApiOperation({
+    description:
+      'MCP Server Card (SEP-2127): public metadata for discovery before connecting — name, version, the endpoint URL ' +
+      'and the protocol versions it answers. No tools, no capabilities. `ai.mcp.serverCard: false` answers 404.',
+    summary: 'MCP Server Card',
+  })
+  @Get('server-card')
+  async serverCard(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const mcp = ConfigService.get<{ serverCard?: unknown }>('ai.mcp');
+    const cardConfig = typeof mcp === 'object' ? mcp?.serverCard : undefined;
+    if (!isMcpServerCardEnabled(cardConfig)) {
+      res.status(404).json({ error: 'Not Found' });
+      return;
+    }
+    const card = buildMcpServerCard(cardConfig, {
+      endpointUrl: this.serverCardEndpointUrl(req),
+      projectVersion: projectPackageVersion(),
+      protocolVersions: await this.supportedProtocolVersions(),
+    });
+    const etag = mcpServerCardEtag(card);
+    // Public, read-only metadata: open CORS and HTTP caching, as the Server Card extension asks
+    res.set({
+      'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
+      'Access-Control-Allow-Methods': 'GET',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Expose-Headers': 'ETag',
+      'Cache-Control': 'public, max-age=3600',
+      ETag: etag,
+    });
+    if (req.headers?.['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+    res.status(200).type(MCP_SERVER_CARD_MEDIA_TYPE).send(JSON.stringify(card));
+  }
+
+  /**
+   * The endpoint URL the card names: the configured public base URL (`ai.mcp.oauthBaseUrl`, else `baseUrl`) plus the
+   * route the card was requested under — never the request's `Host` header, which the caller controls and a shared cache
+   * would keep. Without a configured base URL the card names no remote.
+   */
+  protected serverCardEndpointUrl(req: Request): string | undefined {
+    const config = ConfigService.configFastButReadOnly;
+    const explicit = ConfigService.get<unknown>('ai.mcp.oauthBaseUrl');
+    // The resolution the OAuth issuer and CORS use: explicit, else `baseUrl`, else localhost in local / ci / e2e only
+    const base =
+      typeof explicit === 'string' && /^https?:\/\//.test(explicit.trim())
+        ? explicit
+        : resolveServerUrls({ baseUrl: config?.baseUrl, env: config?.env }).baseUrl;
+    if (!base) {
+      return undefined;
+    }
+    const path = new URL(req.originalUrl || req.url || '/', 'http://localhost').pathname.replace(
+      /\/server-card\/?$/,
+      '',
+    );
+    return `${base.trim().replace(/\/+$/, '')}${path}`;
+  }
+
+  /** The protocol revisions the endpoint answers, newest first: 2026-07-28 while its path is ready, then 2025's. */
+  protected async supportedProtocolVersions(): Promise<string[]> {
+    let legacy: string[] = [];
+    try {
+      ({ SUPPORTED_PROTOCOL_VERSIONS: legacy } = await import('@modelcontextprotocol/sdk/types.js'));
+    } catch {
+      // The 2025 path is unavailable as well; the card still names the modern revision when it is ready
+    }
+    return [...(this.modernService?.isAvailable() ? [MCP_MODERN_PROTOCOL_VERSION] : []), ...legacy];
+  }
+
+  @ApiOperation({
+    description:
+      'HTTP+SSE transport of MCP revision 2024-11-05, for clients that speak nothing newer (`ai.mcp.sse: true`, ' +
+      'otherwise 404): opens the event stream, whose first event names the URL to POST messages to. Requires a bearer token.',
+    summary: 'MCP HTTP+SSE stream (2024-11-05)',
+  })
+  @Get('sse')
+  async handleSseStream(@Req() req: Request, @Res() res: Response): Promise<void> {
+    if (!this.sseEnabled()) {
+      res.status(404).json({ error: 'Not Found' });
+      return;
+    }
+    const user = await this.authorizeSseRequest(req, res);
+    if (!user) {
+      return;
+    }
+    let SSEServerTransport: any;
+    try {
+      ({ SSEServerTransport } = await import('@modelcontextprotocol/sdk/server/sse.js'));
+    } catch (err) {
+      return this.mcpUnavailable(res, err as Error);
+    }
+    // The messages route next to this one, as the server matched it (global prefix, alias) — never the Host header
+    const path = new URL(req.originalUrl || req.url || '/', 'http://localhost').pathname.replace(/\/sse\/?$/, '');
+    const transport: any = new SSEServerTransport(`${path}/messages`, res);
+    const entry: McpSessionEntry = { kind: 'sse', lastUsed: Date.now(), ownerId: user.id, transport, user };
+    this.evictIfNeeded(user.id);
+    this.transports.set(transport.sessionId, entry);
+    res.on('close', () => {
+      if (this.transports.get(transport.sessionId) === entry) {
+        this.transports.delete(transport.sessionId);
+      }
+    });
+    const server = await this.mcpService.createServer(() => entry.user);
+    await server.connect(transport);
+  }
+
+  @ApiOperation({
+    description:
+      'A message of an HTTP+SSE session (2024-11-05, `ai.mcp.sse: true`, `?sessionId=` from the stream). The answer ' +
+      'arrives on the stream. Requires the bearer token that opened it.',
+    summary: 'MCP HTTP+SSE message (2024-11-05)',
+  })
+  @Post('messages')
+  async handleSseMessage(@Req() req: Request, @Res() res: Response): Promise<void> {
+    if (!this.sseEnabled()) {
+      res.status(404).json({ error: 'Not Found' });
+      return;
+    }
+    const user = await this.authorizeSseRequest(req, res);
+    if (!user) {
+      return;
+    }
+    const sessionId = typeof req.query?.sessionId === 'string' ? req.query.sessionId : undefined;
+    const entry = sessionId ? this.transports.get(sessionId) : undefined;
+    // Someone else's session, or a Streamable HTTP one, is answered like an unknown id — no oracle for valid ids
+    if (!entry || entry.kind !== 'sse' || entry.ownerId !== user.id) {
+      res.status(404).json({ error: 'Unknown or expired MCP session' });
+      return;
+    }
+    entry.lastUsed = Date.now();
+    // Same owner, possibly different rights than when the stream opened
+    entry.user = user;
+    await entry.transport.handlePostMessage(req, res, req.body);
+  }
+
+  /** Whether the HTTP+SSE transport of 2024-11-05 is offered (`ai.mcp.sse`, default off, 12.18.0). */
+  protected sseEnabled(): boolean {
+    const mcp = ConfigService.get<{ sse?: boolean }>('ai.mcp');
+    return typeof mcp === 'object' && mcp?.sse === true;
+  }
+
+  /**
+   * The checks every MCP request passes, for the HTTP+SSE routes: the user (401), `ai.mcp.roles` (403) and the tenant
+   * (403). Answers the request itself and returns `undefined` when one refuses.
+   */
+  protected async authorizeSseRequest(req: Request, res: Response): Promise<AiToolUser | undefined> {
+    const user = await this.resolveScopedUser(req);
+    if (!user?.id) {
+      this.unauthorized(res, req);
+      return undefined;
+    }
+    if (!(await this.oauthService.checkMcpAccess(user, req))) {
+      this.forbidden(res);
+      return undefined;
+    }
+    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {
+      this.tenantRefused(res);
+      return undefined;
+    }
+    return user;
   }
 
   @ApiOperation({
@@ -456,7 +641,7 @@ export class CoreAiMcpController implements OnModuleDestroy {
   private async handleSessionRequest(req: Request, res: Response): Promise<void> {
     const user = await this.resolveScopedUser(req);
     if (!user?.id) {
-      this.unauthorized(res);
+      this.unauthorized(res, req);
       return;
     }
     if (!(await this.oauthService.checkMcpAccess(user, req))) {
@@ -475,7 +660,7 @@ export class CoreAiMcpController implements OnModuleDestroy {
     const sessionId = req.headers['mcp-session-id'] as string | undefined;
     const held = sessionId ? this.transports.get(sessionId) : undefined;
     // Same ownership rule as the POST path: another user's session is not ours to serve.
-    const entry = held && held.ownerId === user.id ? held : undefined;
+    const entry = held && held.ownerId === user.id && held.kind !== 'sse' ? held : undefined;
     if (!entry) {
       const owner = sessionId ? await this.foreignSessionOwner(sessionId, user.id) : undefined;
       if (owner) {
@@ -650,11 +835,18 @@ export class CoreAiMcpController implements OnModuleDestroy {
    * request's `Host` header, which the caller controls. Without mounted OAuth endpoints there is
    * no metadata to point at, so the challenge is a plain `Bearer`.
    */
-  private unauthorized(res: Response): void {
+  private unauthorized(res: Response, req?: Request): void {
     const oauth = getMountedMcpOAuth();
+    // The metadata of the route the client used (12.18.0: `ai.mcp.path` or the `/ai/mcp` alias) — a client compares
+    // the metadata's `resource` with the URL it connected to
+    let metadataUrl = oauth?.resourceMetadataUrl;
+    if (oauth?.aliases?.length && req) {
+      const path = withoutTrailingSlashes(new URL(req.originalUrl || req.url || '/', 'http://localhost').pathname);
+      metadataUrl = oauth.aliases.find((alias) => alias.mcpPath === path)?.resourceMetadataUrl ?? metadataUrl;
+    }
     res
       .status(401)
-      .set({ 'WWW-Authenticate': oauth ? `Bearer resource_metadata="${oauth.resourceMetadataUrl}"` : 'Bearer' })
+      .set({ 'WWW-Authenticate': metadataUrl ? `Bearer resource_metadata="${metadataUrl}"` : 'Bearer' })
       .json({ error: 'Unauthorized: a valid Bearer token is required' });
   }
 
@@ -738,4 +930,19 @@ export class CoreAiMcpController implements OnModuleDestroy {
       // ignore close errors during eviction
     }
   }
+}
+
+let cachedProjectVersion: null | string | undefined;
+
+/** The `version` of the project's `package.json` (the working directory's), read once; `undefined` without one. */
+function projectPackageVersion(): string | undefined {
+  if (cachedProjectVersion === undefined) {
+    try {
+      const version = createRequire(join(process.cwd(), 'package.json'))('./package.json')?.version;
+      cachedProjectVersion = typeof version === 'string' ? version : null;
+    } catch {
+      cachedProjectVersion = null;
+    }
+  }
+  return cachedProjectVersion ?? undefined;
 }

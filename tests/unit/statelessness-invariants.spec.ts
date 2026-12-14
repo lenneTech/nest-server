@@ -452,6 +452,64 @@ const INVENTORY: StateEntry[] = [
     name: 'transports',
   },
   {
+    because:
+      'OAuth Client ID Metadata Documents fetched by this process (12.18.0), each kept as long as its own '
+      + 'Cache-Control max-age says, clamped to 60 s – 24 h, refusals 60 s, at most 500 entries. Two replicas may hold '
+      + 'different copies of the same public document within that bound; every replica fetches and validates it itself.',
+    classification: 'bounded',
+    file: 'modules/ai/helpers/ai-mcp-client-metadata.helper.ts',
+    name: 'cache',
+  },
+  {
+    because:
+      'Metadata document fetches in flight (12.18.0), so concurrent requests for one client id share a fetch. '
+      + 'Bounded by the fetch timeout (5 s); an entry is removed when its fetch settles.',
+    classification: 'bounded',
+    file: 'modules/ai/helpers/ai-mcp-client-metadata.helper.ts',
+    name: 'pending',
+  },
+  {
+    because:
+      'The AiToolRegistry tools this process registered with its own @nestjs/mcp McpRegistry (12.18.0). The '
+      + 'registry and the McpModule are per process by construction; every replica registers the same tools from the '
+      + 'same code and configuration.',
+    classification: 'derived',
+    file: 'modules/ai/services/core-ai-mcp-modern.service.ts',
+    name: 'registeredTools',
+  },
+  {
+    because:
+      'The MCP App URIs registered next to those tools (12.18.0), derived from the same tools — see registeredTools.',
+    classification: 'derived',
+    file: 'modules/ai/services/core-ai-mcp-modern.service.ts',
+    name: 'registeredApps',
+  },
+  {
+    because:
+      'The project @Tool() / @Resource() / @Prompt() methods that declare @Roles() (12.18.0), read once at bootstrap '
+      + 'from the decorator metadata of the providers. Every replica reads the same classes and reaches the same set.',
+    classification: 'derived',
+    file: 'modules/ai/services/core-ai-mcp-modern.service.ts',
+    name: 'guardedPrimitives',
+  },
+  {
+    because:
+      'The provider classes those guarded primitives live on (12.18.0), derived from the same metadata — see '
+      + 'guardedPrimitives.',
+    classification: 'derived',
+    file: 'modules/ai/services/core-ai-mcp-modern.service.ts',
+    name: 'guardedHosts',
+  },
+  {
+    because:
+      'Used MCP 2026-07-28 confirmation nonces (12.18.0). Shared through Redis when configured (SET NX EX); this map '
+      + 'is the fallback without Redis, bounded by the confirmation lifetime (5 min) and 10,000 entries. Without Redis '
+      + 'a replay on another replica within those 5 minutes still needs the same user, tenant, tool and arguments.',
+    classification: 'shared',
+    file: 'modules/ai/services/core-ai-mcp-modern.service.ts',
+    name: 'usedNonces',
+  },
+  {
     because: 'Provider builder functions registered from code at boot.',
     classification: 'derived',
     file: 'modules/ai/providers/llm-provider.factory.ts',

@@ -78,7 +78,7 @@ export class CoreAiMcpOAuthInitializer implements OnApplicationBootstrap, OnAppl
         baseUrl: ConfigService.get<unknown>('ai.mcp.oauthBaseUrl'),
         authBasePath: this.resolveAuthBasePath(),
         baseUrlSource: 'ai.mcp.oauthBaseUrl',
-        mcpPath: this.resolveMcpPath(),
+        ...this.mountPaths(),
       },
     );
   }
@@ -112,36 +112,53 @@ export class CoreAiMcpOAuthInitializer implements OnApplicationBootstrap, OnAppl
    * against the route the controller actually answers on.
    */
   protected resolveMcpPath(): string {
+    return this.resolveMcpPaths()[0];
+  }
+
+  /**
+   * Every path the MCP endpoint is registered at (12.18.0): `ai.mcp.path` first, then the `/ai/mcp` alias — each the
+   * way {@link resolveMcpPath} computes one. The OAuth metadata describes each of them as a resource of its own.
+   */
+  protected resolveMcpPaths(): string[] {
     const container = (this.moduleRef as unknown as { container?: { applicationConfig?: ApplicationConfig } })
       ?.container;
     const applicationConfig = container?.applicationConfig;
-    const ctrlPath = this.controllerPath();
+    const ctrlPaths = this.controllerPaths();
     if (!applicationConfig) {
-      return ctrlPath;
+      return ctrlPaths;
     }
 
     const versioningOptions = applicationConfig.getVersioning();
     const controllerVersion = versioningOptions
       ? (Reflect.getMetadata(VERSION_METADATA, CoreAiMcpController) ?? versioningOptions.defaultVersion)
       : undefined;
-    const paths = new RoutePathFactory(applicationConfig).create(
-      {
-        controllerVersion,
-        ctrlPath,
-        globalPrefix: addLeadingSlash(applicationConfig.getGlobalPrefix()),
-        methodPath: '/',
-        modulePath: this.modulePath(),
-        versioningOptions,
-      },
-      RequestMethod.POST,
-    );
-
-    if (paths.length > 1) {
-      this.logger.warn(
-        `The MCP endpoint is registered at ${paths.join(', ')}; the OAuth metadata describes the first one only.`,
+    const factory = new RoutePathFactory(applicationConfig);
+    const resolved = ctrlPaths.map((ctrlPath) => {
+      const paths = factory.create(
+        {
+          controllerVersion,
+          ctrlPath,
+          globalPrefix: addLeadingSlash(applicationConfig.getGlobalPrefix()),
+          methodPath: '/',
+          modulePath: this.modulePath(),
+          versioningOptions,
+        },
+        RequestMethod.POST,
       );
-    }
-    return paths[0];
+      if (paths.length > 1) {
+        this.logger.warn(
+          `The MCP endpoint is registered at ${paths.join(', ')}; the OAuth metadata describes the first one only.`,
+        );
+      }
+      return paths[0];
+    });
+    return [...new Set(resolved)];
+  }
+
+  /** The primary MCP path and its aliases, as the OAuth mount takes them. */
+  private mountPaths(): { aliasPaths: string[]; mcpPath: string } {
+    const [mcpPath, ...aliasPaths] = this.resolveMcpPaths();
+    return { aliasPaths, mcpPath };
   }
 
   /**
@@ -170,11 +187,11 @@ export class CoreAiMcpOAuthInitializer implements OnApplicationBootstrap, OnAppl
     return signIn.replace(/\/sign-in\/email$/, '');
   }
 
-  /** The controller's declared route, with a leading slash (`/ai/mcp`). */
-  private controllerPath(): string {
+  /** The controller's declared routes, each with a leading slash (`/mcp`, `/ai/mcp`). */
+  private controllerPaths(): string[] {
     const declared = Reflect.getMetadata(PATH_METADATA, CoreAiMcpController);
-    const path = Array.isArray(declared) ? declared[0] : declared;
-    return `/${String(path ?? 'ai/mcp').replace(/^\//, '')}`;
+    const paths: unknown[] = Array.isArray(declared) ? declared : [declared ?? 'ai/mcp'];
+    return paths.map((path) => `/${String(path).replace(/^\//, '')}`);
   }
 
   /**

@@ -110,6 +110,14 @@ export const AI_MCP_OAUTH_CODE_TTL_SECONDS = 600;
 // ---- module options ----
 /** Whether `CoreAiModule.forRoot()` registered the MCP endpoint (`ai.mcp`) — what `GET /ai/status` answers. */
 export const AI_MCP_ENABLED = 'AI_MCP_ENABLED';
+/**
+ * The per-application hooks object `CoreAiModule.forRoot()` hands the framework's `McpModule` (12.18.0): its `filter`
+ * option reads `filter` from here, which `CoreAiMcpModernService` fills when it is built. One object per `forRoot()`
+ * call, so two applications in one process never share it.
+ */
+export const AI_MCP_MODERN_HOOKS = 'AI_MCP_MODERN_HOOKS';
+/** The MCP protocol revision the `@nestjs/mcp` path serves (12.18.0). */
+export const MCP_MODERN_PROTOCOL_VERSION = '2026-07-28';
 
 // ---- agent functions (nestjs-ai plan §3) ----
 /** Metadata key of `@AiAgentFunction()` — the framework's extras on a `@nestjs/ai` agent function method. */

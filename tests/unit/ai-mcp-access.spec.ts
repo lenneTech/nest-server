@@ -231,6 +231,69 @@ describe('/ai/mcp — checked on every request, whatever the credential', () => 
     );
   });
 
+  /**
+   * @regression   12.18.0 (publish-gate test review) — a 2026-07-28 request is handed to @nestjs/mcp; handed over
+   *   before the account check, a user `ai.mcp.roles` refuses would list and call tools on the new path.
+   * @seen-failing Route 2026 requests before checkMcpAccess() in handlePost() in
+   *   src/core/modules/ai/core-ai-mcp.controller.ts — registered as mutation `mcp-modern-route-skips-access-check`
+   *   in tests/regression-mutations.json.
+   */
+  it('applies the rule to an MCP 2026-07-28 request before it reaches @nestjs/mcp', async () => {
+    const { svc } = await oauthService();
+    const mcpService: any = { createServer: vi.fn() };
+    const modern: any = {
+      isModernRequest: vi.fn(async () => true),
+      serve: vi.fn(async (_req: unknown, res: any) => res.status(200).json({})),
+    };
+    const controller = new CoreAiMcpController(mcpService, svc, undefined, modern);
+
+    const refused = buildResponse();
+    await controller.handlePost(sessionRequest(MEMBER), refused.res);
+    expect(refused.sent.status).toBe(403);
+    expect(modern.serve).not.toHaveBeenCalled();
+
+    // The fixture does hand a 2026 request over: an admin's goes to @nestjs/mcp
+    const admitted = buildResponse();
+    await controller.handlePost(sessionRequest(ADMIN), admitted.res);
+    expect(modern.serve).toHaveBeenCalledTimes(1);
+    expect(mcpService.createServer).not.toHaveBeenCalled();
+  });
+
+  /**
+   * @regression   12.18.0 (publish-gate test review) — the HTTP+SSE routes of 2024-11-05 (`ai.mcp.sse`) authenticate
+   *   themselves; without the account check there, a refused user would reach every tool over the old transport.
+   * @seen-failing Drop the checkMcpAccess() call from authorizeSseRequest() in
+   *   src/core/modules/ai/core-ai-mcp.controller.ts — registered as mutation `mcp-sse-skips-access-check` in
+   *   tests/regression-mutations.json.
+   */
+  it('applies the rule to both HTTP+SSE routes', async () => {
+    configure({ roles: ['admin'], sse: true });
+    const { controller, mcpService } = await buildController();
+    const sseRequest = (user: unknown): any => ({
+      ...sessionRequest(user),
+      body: { id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} },
+      originalUrl: '/ai/mcp/sse',
+      query: { sessionId: 'sse-session-of-someone' },
+    });
+
+    const stream = buildResponse();
+    await controller.handleSseStream(sseRequest(MEMBER), stream.res);
+    expect(stream.sent.status).toBe(403);
+    const message = buildResponse();
+    await controller.handleSseMessage(sseRequest(MEMBER), message.res);
+    expect(message.sent.status).toBe(403);
+    expect(mcpService.createServer).not.toHaveBeenCalled();
+
+    // An admin passes the check: the stream reaches the MCP server, a message for an unknown session answers 404
+    await expect(controller.handleSseStream(sseRequest(ADMIN), buildResponse().res)).rejects.toThrow(
+      'createServer reached',
+    );
+    const unknown = buildResponse();
+    await controller.handleSseMessage(sseRequest(ADMIN), unknown.res);
+    expect(unknown.sent.status).toBe(404);
+    await controller.onModuleDestroy();
+  });
+
   it('admits a session user holding the role', async () => {
     const { controller } = await buildController();
     const { res } = buildResponse();

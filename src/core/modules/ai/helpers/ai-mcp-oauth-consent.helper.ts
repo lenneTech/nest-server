@@ -22,7 +22,11 @@ export interface IMcpOAuthConsentView {
   appHost: string;
   /** Better-Auth base path for the sign-in form; absent when Better-Auth is not active */
   authBasePath?: string;
-  client: { id: string; name?: string };
+  /**
+   * The client. `host`: the domain of a Client ID Metadata Document client id (12.18.0) — its `name` is whatever the
+   * document says, the domain is who publishes it, so the page shows both
+   */
+  client: { host?: string; id: string; name?: string };
   /** CSRF token of the consent form (consent view only) */
   csrfToken?: string;
   /** Why the consent form is shown again: the page was open too long, or no tenant was chosen */
@@ -66,6 +70,7 @@ const TEXTS = {
     allow: 'Zulassen',
     approveNoscript: 'Zum Bestätigen wird JavaScript benötigt.',
     backupCode: 'Backup-Code verwenden',
+    clientFrom: '{client} von {host}',
     code: 'Bestätigungscode',
     codeFailed: 'Der Code ist ungültig.',
     codeHint: 'Gib den Code aus deiner Authenticator-App ein.',
@@ -97,6 +102,7 @@ const TEXTS = {
     allow: 'Allow',
     approveNoscript: 'Confirming requires JavaScript.',
     backupCode: 'Use a backup code',
+    clientFrom: '{client} from {host}',
     code: 'Verification code',
     codeFailed: 'The code is invalid.',
     codeHint: 'Enter the code from your authenticator app.',
@@ -199,7 +205,7 @@ export function renderMcpOAuthConsentPage(
   options: IMcpOAuthConsentPageOptions = {},
 ): string {
   const t = pageTexts(view.locale, options);
-  const clientName = view.client.name?.trim() || t.unnamedClient;
+  const clientName = clientLabel(view.client, t);
   // One pass: a client name is chosen by whoever registered the client, so a name containing
   // `{app}` must not be expanded by a second replace.
   const fill = (text: string) =>
@@ -210,6 +216,17 @@ export function renderMcpOAuthConsentPage(
 
   const body = view.user ? consentView(view, t, fill) : signInView(view, t, fill);
   return pageDocument(view, t.title, body, pageScript(view), options);
+}
+
+/**
+ * How the page names the client, as plain text (escaped where it is inserted). A Client ID Metadata Document client
+ * (12.18.0) is named with the domain that publishes the document (`clientFrom`): its name is whatever the document
+ * says. One pass, so a name containing `{host}` is not expanded.
+ */
+function clientLabel(client: IMcpOAuthConsentView['client'], t: Texts): string {
+  const name = client.name?.trim() || t.unnamedClient;
+  const host = client.host;
+  return host ? t.clientFrom.replace(/\{(client|host)\}/g, (_, key: string) => (key === 'client' ? name : host)) : name;
 }
 
 /**

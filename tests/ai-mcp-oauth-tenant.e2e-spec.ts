@@ -19,11 +19,13 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { InjectModel, MongooseModule, Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import type { Db } from 'mongodb';
 import { Model } from 'mongoose';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CoreBetterAuthModule, CoreTenantService, hasTenantRole, RequestContext, RoleEnum, TestHelper } from '../src';
 import envConfig from '../src/config.env';
 import { ConfigService } from '../src/core/common/services/config.service';
+import { getMountedMcpOAuth } from '../src/core/modules/ai/helpers/ai-mcp-oauth.registry';
 import { CoreAiMcpOAuthService } from '../src/core/modules/ai/services/core-ai-mcp-oauth.service';
 import { AiTool } from '../src/core/modules/ai/tools/ai-tool.base';
 import { AiToolRegistry } from '../src/core/modules/ai/tools/ai-tool.registry';
@@ -77,9 +79,32 @@ class ListMcpTenantNotesTool extends AiTool {
   }
 }
 
+/** Tenants a confirmed run of the destructive tool below ran in */
+const archivedIn: string[] = [];
+
+/** A destructive tool: on the 2026 path it asks first, with a confirmation bound to user, tool, arguments and tenant */
+@Injectable()
+class ArchiveMcpTenantNoteTool extends AiTool {
+  readonly description = 'Archives a note of the current tenant.';
+  readonly destructive = true;
+  readonly name = 'archive_tenant_note';
+  readonly parameters = { properties: { id: { type: 'string' } }, required: ['id'], type: 'object' };
+  readonly roles = [RoleEnum.S_USER];
+
+  // oxlint-disable-next-line no-useless-constructor -- Nest reads the injected registry from this class's parameter types
+  constructor(registry: AiToolRegistry) {
+    super(registry);
+  }
+
+  async execute(args: Record<string, any>) {
+    archivedIn.push(`${RequestContext.get()?.tenantId ?? 'none'}:${args.id}`);
+    return { archived: args.id };
+  }
+}
+
 @Module({
   imports: [MongooseModule.forFeature([{ name: 'McpTenantNote', schema: McpTenantNoteSchema }])],
-  providers: [ListMcpTenantNotesTool],
+  providers: [ListMcpTenantNotesTool, ArchiveMcpTenantNoteTool],
 })
 class McpTenantNotesModule {}
 
@@ -153,6 +178,10 @@ describe('MCP OAuth — tenant context for an OAuth access token (e2e)', () => {
 
   afterAll(async () => {
     await app?.close();
+    const server = app?.getHttpServer();
+    if (server?.listening) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
     await iamDb?.close();
     await sqlDatabase?.drop();
     CoreBetterAuthModule.reset();
@@ -344,6 +373,145 @@ describe('MCP OAuth — tenant context for an OAuth access token (e2e)', () => {
       expect(result.isError).toBe(true);
       expect(result.content?.[0]?.text).toContain('Tenant context required');
       await initialize(token, asTenant(tenantA), 403);
+    });
+  });
+
+  /**
+   * The same tenant rules on the MCP 2026-07-28 path (12.18.0): the controller resolves the user and the tenant before
+   * it hands a 2026 request to @nestjs/mcp, so the tool runs in exactly the scope the 2025 path gives it.
+   */
+  describe('on the MCP 2026-07-28 path (12.18.0)', () => {
+    let baseUrl: string;
+    const boundToken = (user: ApiTokenTestUser, tenant: string) =>
+      oauth.signAccessToken(user.id, 'e2e-mcp-client', 3600, undefined, tenant);
+
+    beforeAll(async () => {
+      const server = app.getHttpServer();
+      if (!server.listening) {
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      }
+      baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    });
+
+    /** One `tools/call` of the notes tool with a 2026 client; rejects when the endpoint refuses the connection */
+    async function listNotes2026(token: string, headers: Record<string, string> = {}, route = '/ai/mcp') {
+      const client = new Client({ name: 'e2e-2026', version: '1' }, { versionNegotiation: { mode: 'auto' } } as any);
+      const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}${route}`), {
+        requestInit: { headers: { ...headers, authorization: `Bearer ${token}` } },
+      } as any);
+      await client.connect(transport as any);
+      try {
+        expect((client as any).getNegotiatedProtocolVersion?.()).toBe('2026-07-28');
+        const result: any = await client.callTool({ arguments: {}, name: 'list_tenant_notes' });
+        return { ...result, json: result.content?.[0]?.text ? JSON.parse(result.content[0].text) : undefined };
+      } finally {
+        await client.close();
+      }
+    }
+
+    it('gives an unbound OAuth token the tenant of an active membership the header names', async () => {
+      const result = await listNotes2026(oauthToken(member), asTenant(tenantA));
+      expect(result.json).toMatchObject({ notes: ['a-1', 'a-2'], tenantId: tenantA });
+    });
+
+    it('works in the bound tenant without a header, and refuses a header naming another tenant', async () => {
+      const result = await listNotes2026(boundToken(member, tenantA));
+      expect(result.json).toMatchObject({ notes: ['a-1', 'a-2'], tenantId: tenantA, tenantRole: 'member' });
+      await expect(listNotes2026(boundToken(member, tenantA), asTenant(tenantB))).rejects.toThrow();
+    });
+
+    it('refuses a token bound to a tenant the user is not a member of', async () => {
+      await expect(listNotes2026(boundToken(outsider, tenantA))).rejects.toThrow();
+    });
+
+    /**
+     * @regression   12.18.0 (publish-gate test review) — a confirmation is asked for in one tenant; replayed with a
+     *   header naming another tenant of the same user, it would run the destructive tool there, unconfirmed.
+     * @seen-failing Drop the tenant check in readConfirmation() in
+     *   src/core/modules/ai/services/core-ai-mcp-modern.service.ts — registered as mutation
+     *   `mcp-modern-confirmation-ignores-tenant` in tests/regression-mutations.json.
+     */
+    it('does not let a confirmation asked for in one tenant run the tool in another', async () => {
+      const tenantD = `mcp-tenant-d-${suffix}`;
+      await app.get(CoreTenantService).addMember(tenantD, member.id, 'member');
+      const token = oauthToken(member);
+      const open = async (tenant: string) => {
+        const client = new Client({ name: 'e2e-2026-manual', version: '1' }, {
+          capabilities: { elicitation: { form: {} } },
+          inputRequired: { autoFulfill: false },
+          versionNegotiation: { mode: 'auto' },
+        } as any);
+        const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/ai/mcp`), {
+          requestInit: { headers: { ...asTenant(tenant), authorization: `Bearer ${token}` } },
+        } as any);
+        await client.connect(transport as any);
+        const call = (params: Record<string, unknown>) =>
+          client.callTool(params as any, { allowInputRequired: true } as any) as Promise<any>;
+        return { call, close: () => client.close() };
+      };
+      const accept = { confirm: { action: 'accept', content: { confirm: true } } };
+
+      const inA = await open(tenantA);
+      const inD = await open(tenantD);
+      try {
+        const asked = await inA.call({ arguments: { id: 'n-1' }, name: 'archive_tenant_note' });
+        expect(asked.resultType).toBe('input_required');
+        const elsewhere = await inD.call({
+          arguments: { id: 'n-1' },
+          inputResponses: accept,
+          name: 'archive_tenant_note',
+          requestState: asked.requestState,
+        });
+        expect(elsewhere.resultType).toBe('input_required');
+        expect(archivedIn).toEqual([]);
+
+        // The fixture can confirm: the same answer in the tenant it was asked for runs the tool there
+        const confirmed = await inA.call({
+          arguments: { id: 'n-1' },
+          inputResponses: accept,
+          name: 'archive_tenant_note',
+          requestState: asked.requestState,
+        });
+        expect(confirmed.isError).toBeFalsy();
+        expect(archivedIn).toEqual([`${tenantA}:n-1`]);
+      } finally {
+        await inA.close();
+        await inD.close();
+      }
+    });
+
+    /**
+     * @regression   12.18.0 — the endpoint answers at `ai.mcp.path` (default `/mcp`) and at the `/ai/mcp` alias: one
+     *   endpoint, so a token issued for either route must work at both, and each route needs metadata naming itself.
+     * @seen-failing Count the primary route only in mcpResources() in
+     *   src/core/modules/ai/services/core-ai-mcp-oauth.service.ts — registered as mutation
+     *   `mcp-alias-resources-primary-only` in tests/regression-mutations.json.
+     */
+    it('serves both routes as one resource: metadata per route, a token for either works at both', async () => {
+      const mounted = getMountedMcpOAuth()!;
+      const base = mounted.baseUrl;
+      expect(mounted.resourceUrl).toBe(`${base}/mcp`);
+      expect(mounted.aliases?.map((alias) => alias.resourceUrl)).toEqual([`${base}/ai/mcp`]);
+
+      for (const route of ['/mcp', '/ai/mcp']) {
+        const metadata = await fetch(`${baseUrl}/.well-known/oauth-protected-resource${route}`).then((r) => r.json());
+        expect(metadata).toMatchObject({ authorization_servers: [expect.any(String)], resource: `${base}${route}` });
+        const refused = await fetch(`${baseUrl}${route}`, {
+          body: '{}',
+          headers: { 'content-type': 'application/json' },
+          method: 'POST',
+        });
+        expect(refused.status).toBe(401);
+        expect(refused.headers.get('www-authenticate')).toContain(`/.well-known/oauth-protected-resource${route}"`);
+      }
+
+      const forAlias = oauth.signAccessToken(member.id, 'e2e-mcp-client', 3600, `${base}/ai/mcp`, tenantA);
+      const forPrimary = oauth.signAccessToken(member.id, 'e2e-mcp-client', 3600, `${base}/mcp`, tenantA);
+      expect((await listNotes2026(forAlias, {}, '/mcp')).json).toMatchObject({ tenantId: tenantA });
+      expect((await listNotes2026(forPrimary, {}, '/ai/mcp')).json).toMatchObject({ tenantId: tenantA });
+      // A token for an endpoint this server does not serve is refused at both
+      const foreign = oauth.signAccessToken(member.id, 'e2e-mcp-client', 3600, `${base}/other`, tenantA);
+      await expect(listNotes2026(foreign, {}, '/mcp')).rejects.toThrow();
     });
   });
 });

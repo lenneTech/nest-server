@@ -37,6 +37,8 @@ export interface IAiMcpOAuthRouterOptions {
   baseUrlSource?: string;
   /** Path of the MCP endpoint, as Nest registered it. */
   mcpPath: string;
+  /** Further paths of the same endpoint (12.18.0, the `/ai/mcp` alias), each with protected resource metadata. */
+  aliasPaths?: string[];
 }
 
 /**
@@ -138,7 +140,24 @@ async function mountRouter(
     });
   }
 
+  router = advertiseClientMetadataDocuments(
+    router as (req: any, res: any, next: (error?: unknown) => void) => void,
+    oauthService,
+  );
   use(guardErrorRedirects(router as (req: any, res: any, next: (error?: unknown) => void) => void, issuerUrl.href));
+  const aliases = (options.aliasPaths ?? [])
+    .filter((path) => path !== options.mcpPath)
+    .map((mcpPath) => {
+      const resourceUrl = new URL(`${baseUrl.replace(/\/$/, '')}${mcpPath}`);
+      return {
+        mcpPath,
+        resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceUrl),
+        resourceUrl: resourceUrl.href,
+      };
+    });
+  if (aliases.length) {
+    use(aliasResourceMetadata(aliases, issuerUrl.href));
+  }
   const mounted: IMountedMcpOAuth = {
     authBasePath: options.authBasePath,
     baseUrl: baseUrl.replace(/\/$/, ''),
@@ -149,10 +168,37 @@ async function mountRouter(
     resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceServerUrl),
     resourceUrl: resourceServerUrl.href,
     revocation: !!provider?.revokeToken,
+    ...(aliases.length ? { aliases } : {}),
   };
   setMountedMcpOAuth(mounted);
   logger.log(`MCP OAuth issuer: ${issuerUrl.href} (from ${source}), resource: ${resourceServerUrl.href}`);
   return mounted;
+}
+
+/**
+ * The protected resource metadata (RFC 9728) of each alias route of the MCP endpoint (12.18.0), at its path-aware
+ * well-known URL — the same document the SDK serves for the primary route, naming the alias as the resource. A client
+ * compares `resource` with the URL it connected to, so each route needs its own.
+ */
+function aliasResourceMetadata(
+  aliases: { resourceMetadataUrl: string; resourceUrl: string }[],
+  issuer: string,
+): (req: any, res: any, next: (error?: unknown) => void) => void {
+  const byPath = new Map(
+    aliases.map((alias) => [
+      new URL(alias.resourceMetadataUrl).pathname,
+      { authorization_servers: [issuer], resource: alias.resourceUrl },
+    ]),
+  );
+  return (req, res, next) => {
+    const metadata = req.method === 'GET' || req.method === 'HEAD' ? byPath.get(req.path) : undefined;
+    if (!metadata) {
+      next();
+      return;
+    }
+    res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=3600' });
+    res.status(200).json(metadata);
+  };
 }
 
 /** `res.locals` key: the SDK's authorize handler handed this request to the provider */
@@ -205,6 +251,32 @@ export const MCP_OAUTH_METADATA_ADDITIONS: Readonly<Record<string, unknown>> = O
   authorization_response_iss_parameter_supported: true,
 });
 
+/**
+ * Added while Client ID Metadata Documents are on (`ai.mcp.clientMetadataDocuments`, 12.18.0): a client may use the
+ * HTTPS URL of its metadata document as `client_id` instead of registering. The SDK already lists `none` in
+ * `token_endpoint_auth_methods_supported`, the method such a public client uses.
+ */
+export const MCP_OAUTH_CLIENT_METADATA_DOCUMENT_ADDITIONS: Readonly<Record<string, unknown>> = Object.freeze({
+  client_id_metadata_document_supported: true,
+});
+
+/**
+ * The SDK router behind one more step on the authorization server metadata: it adds
+ * {@link MCP_OAUTH_CLIENT_METADATA_DOCUMENT_ADDITIONS} while `oauthService` resolves Client ID Metadata Documents —
+ * asked per request, like the configuration it reads.
+ */
+function advertiseClientMetadataDocuments(
+  router: (req: any, res: any, next: (error?: unknown) => void) => void,
+  oauthService: CoreAiMcpOAuthService,
+): (req: any, res: any, next: (error?: unknown) => void) => void {
+  return (req, res, next) => {
+    if (isAuthorizationServerMetadataPath(req.path) && oauthService.clientMetadataDocumentsEnabled()) {
+      mergeIntoJsonBody(res, MCP_OAUTH_CLIENT_METADATA_DOCUMENT_ADDITIONS);
+    }
+    router(req, res, next);
+  };
+}
+
 /** Whether an Express request path is the authorization server metadata (RFC 8414), case and trailing slashes ignored */
 function isAuthorizationServerMetadataPath(path: unknown): boolean {
   return withoutTrailingSlashes(String(path ?? '').toLowerCase()) === '/.well-known/oauth-authorization-server';
@@ -212,11 +284,17 @@ function isAuthorizationServerMetadataPath(path: unknown): boolean {
 
 /** Merges {@link MCP_OAUTH_METADATA_ADDITIONS} into the metadata document the SDK answers with */
 function extendAuthorizationServerMetadata(res: { json: (body: unknown) => unknown }): void {
+  mergeIntoJsonBody(res, MCP_OAUTH_METADATA_ADDITIONS);
+}
+
+/** Merges `additions` into the JSON object a response is answered with */
+function mergeIntoJsonBody(
+  res: { json: (body: unknown) => unknown },
+  additions: Readonly<Record<string, unknown>>,
+): void {
   const json = res.json.bind(res);
   res.json = (body: unknown) =>
-    json(
-      body && typeof body === 'object' && !Array.isArray(body) ? { ...body, ...MCP_OAUTH_METADATA_ADDITIONS } : body,
-    );
+    json(body && typeof body === 'object' && !Array.isArray(body) ? { ...body, ...additions } : body);
 }
 
 /**

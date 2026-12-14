@@ -1,4 +1,5 @@
-import { DynamicModule, Global, Module, Type } from '@nestjs/common';
+import { DynamicModule, Global, Logger, Module, Provider, Type } from '@nestjs/common';
+import { PATH_METADATA } from '@nestjs/common/constants';
 
 import { CoreAiMcpOAuthInitializer } from './core-ai-mcp-oauth.initializer.js';
 import { CoreAiMcpController } from './core-ai-mcp.controller.js';
@@ -6,9 +7,18 @@ import { CoreAiController } from './core-ai.controller.js';
 import { CoreAiResolver } from './core-ai.resolver.js';
 import { CoreAiMcpOAuthService } from './services/core-ai-mcp-oauth.service.js';
 import { CoreAiMcpService } from './services/core-ai-mcp.service.js';
+import {
+  type AiMcpModernHooks,
+  CoreAiMcpModernService,
+  type McpPrimitivesLike,
+  type McpServingLike,
+} from './services/core-ai-mcp-modern.service.js';
+import { loadModernMcpPackages } from './helpers/ai-mcp-modern.packages.js';
+import { resolveAiMcpPaths } from './helpers/ai-mcp-path.helper.js';
 import { CorePersistenceModule } from '../../common/persistence/core-persistence.module.js';
 import {
   AI_MCP_ENABLED,
+  AI_MCP_MODERN_HOOKS,
   AI_MCP_OAUTH_CLIENT_MODEL,
   AI_MCP_OAUTH_CODE_MODEL,
   AI_MCP_OAUTH_REFRESH_TOKEN_MODEL,
@@ -116,14 +126,23 @@ export interface CoreAiModuleOptions {
   /** Custom audit/interaction service (extends CoreAiInteractionService). */
   interactionService?: Type<CoreAiInteractionService>;
 
-  /** Whether to register the MCP server controller at /ai/mcp. */
+  /** Whether to register the MCP server controller (at `ai.mcp.path` and `/ai/mcp`). */
   mcpEnabled?: boolean;
+
+  /** `ai.mcp.path` (12.18.0): the route of the MCP endpoint, default `mcp`; `/ai/mcp` stays as an alias. */
+  mcpPath?: unknown;
 
   /**
    * Custom MCP OAuth service (extends CoreAiMcpOAuthService) — where `authorizeConsent()` wires the
    * login/consent UI. Bound to the base token, so the MCP controller and the OAuth endpoints use it.
    */
   mcpOAuthService?: Type<CoreAiMcpOAuthService>;
+
+  /**
+   * Custom MCP 2026-07-28 service (extends CoreAiMcpModernService, 12.18.0): the `@nestjs/mcp` path — tool
+   * registration, the per-request filter, the MRTR confirmation.
+   */
+  mcpModernService?: Type<CoreAiMcpModernService>;
 
   /** Custom connection-preference service (extends CoreAiConnectionPreferenceService). */
   preferenceService?: Type<CoreAiConnectionPreferenceService>;
@@ -233,10 +252,21 @@ export class CoreAiModule {
     // Register the MCP controller only when enabled (it lazy-loads the MCP SDK), together with the
     // initializer that mounts its OAuth endpoints when `ai.mcp.oauth` is enabled.
     const controllers: Type<any>[] = [ControllerClass];
-    const mcpProviders: Type<any>[] = [];
+    const mcpProviders: Provider[] = [];
+    const mcpImports: Promise<DynamicModule>[] = [];
     if (options.mcpEnabled) {
+      // ai.mcp.path (default `mcp`) plus the `ai/mcp` alias, on the one controller (12.18.0)
+      Reflect.defineMetadata(PATH_METADATA, resolveAiMcpPaths(options.mcpPath), CoreAiMcpController);
       controllers.push(CoreAiMcpController);
-      mcpProviders.push(CoreAiMcpOAuthInitializer);
+      // MCP 2026-07-28 on @nestjs/mcp (12.18.0): its McpModule, loaded lazily, with a filter this application's
+      // CoreAiMcpModernService fills — one hooks object per forRoot() call
+      const modernHooks: AiMcpModernHooks = {};
+      mcpProviders.push(
+        CoreAiMcpOAuthInitializer,
+        { provide: CoreAiMcpModernService, useClass: options.mcpModernService || CoreAiMcpModernService },
+        { provide: AI_MCP_MODERN_HOOKS, useValue: modernHooks },
+      );
+      mcpImports.push(modernMcpModule(modernHooks));
     }
 
     return {
@@ -267,7 +297,7 @@ export class CoreAiModule {
         LlmProviderFactory,
         aiModels,
       ],
-      imports: [aiModels],
+      imports: [aiModels, ...mcpImports],
       module: CoreAiModule,
       providers: [
         AiCryptoService,
@@ -318,3 +348,39 @@ export class CoreAiModule {
     };
   }
 }
+
+/**
+ * The framework's `McpModule` (`@nestjs/mcp`, 12.18.0): no route of its own (`path: false`) — `CoreAiMcpController`
+ * authenticates every request and hands the 2026-07-28 ones over — and every 2025 request refused, because the
+ * controller sends those to the SDK v1 path. Origins are not checked here: the endpoint takes bearer credentials, and
+ * CORS governs browsers, as on the 2025 path. When the packages cannot be loaded, an empty module: the endpoint then
+ * serves 2025 clients only, and a 2026 client falls back to them.
+ */
+async function modernMcpModule(hooks: AiMcpModernHooks): Promise<DynamicModule> {
+  try {
+    const { nestMcp } = await loadModernMcpPackages();
+    // Fail closed until the service is built: nothing of the framework's is served without its filter. Its identity
+    // also tells the service this module's instances from a project's own McpModule (hooks.moduleFilter).
+    const filter = (primitives: McpPrimitivesLike, serving: McpServingLike) =>
+      hooks.filter
+        ? hooks.filter(primitives, serving)
+        : { prompts: [], resourceTemplates: [], resources: [], tools: [] };
+    hooks.moduleFilter = filter;
+    return nestMcp.McpModule.forRoot({
+      filter,
+      http: { allowedOrigins: false, legacy: 'reject' },
+      name: 'lt-nest-server-ai',
+      path: false,
+      version: '1.0.0',
+    }) as DynamicModule;
+  } catch (error) {
+    new Logger('CoreAiModule').error(
+      `@nestjs/mcp could not be loaded, MCP serves 2025 clients only: ${(error as Error).message}`,
+    );
+    return { module: CoreAiModernMcpUnavailableModule };
+  }
+}
+
+/** Stands in for the McpModule when `@nestjs/mcp` cannot be loaded. */
+@Module({})
+class CoreAiModernMcpUnavailableModule {}
