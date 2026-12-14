@@ -129,6 +129,16 @@ globs the developer writes; every other path is dev tooling. Your project's tree
 `pnpm why minimatch --prod` and `pnpm why glob --prod` before you suppress the same way, and remove the entries once
 your consumers move to minimatch 11 / glob 14.
 
+### The `minimatch` 11.0.x entry from earlier guides (since 11.46.11)
+
+The migration guides from 11.46.11 to 11.46.15 recommended an entry for the minimatch 11.x copy that
+`@lenne.tech/nest-server > ts-morph > @ts-morph/common` brings into your production tree (GHSA-3924-r96c-gp9w,
+GHSA-2mvf-44v5-7m6v, GHSA-49wm-jrhm-7jr8, all low), last as `'minimatch@>=11.0.0 <11.0.12': '11.0.12'`. Since 11.48.2
+nest-server carries `'minimatch@>=11.0.0 <11.0.13': '11.0.13'`, with no new advisory: `@ts-morph/common` asks
+`^11.0.1`, which the old key matches, so the entry held it one release behind the 11.0.13 a fresh resolve takes. If you
+carry the entry, raise key and target together. A project without it needs nothing as long as its lockfile resolves
+11.0.12 or newer (`pnpm update minimatch --depth Infinity`), because every requester asks a caret range.
+
 ### Retired: `@hono/node-server` (removed 2026-08-22, nest-server 11.36.1)
 
 This list used to carry a third entry. `@modelcontextprotocol/sdk` declared `@hono/node-server@^1.19.9`

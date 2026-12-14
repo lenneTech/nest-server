@@ -35,6 +35,11 @@ export interface IRequestContext {
    * on inner calls — the outermost call and CheckSecurityInterceptor handle these.
    */
   processDepth?: number;
+  /**
+   * The HTTP request this context belongs to (11.48.2), set by `RequestContextMiddleware`; `undefined` on every other
+   * transport. Read by the AI module to end a run whose client has gone.
+   */
+  request?: unknown;
 }
 
 /**
@@ -51,6 +56,11 @@ export class RequestContext {
 
   static get(): IRequestContext | undefined {
     return this.storage.getStore();
+  }
+
+  /** The HTTP request of the current context, when it came from one (see {@link IRequestContext.request}). */
+  static getRequest(): unknown {
+    return this.storage.getStore()?.request;
   }
 
   static getCurrentUser(): IRequestContext['currentUser'] | undefined {

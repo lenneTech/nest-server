@@ -19,6 +19,8 @@ export class FindUsersAiTool extends AiTool {
     'Search users by email or username and return the matches. Use for questions like ' +
     '"how many users are there", "find the user with email X" or "list recent users". Admin only.';
   readonly name = 'find_users';
+  /** Only reads: MCP clients may run it without asking (`readOnlyHint: true`, 11.48.2) */
+  readonly readOnly = true;
   readonly parameters = {
     properties: {
       limit: { description: 'Maximum number of results (default 20, max 100)', type: 'number' },

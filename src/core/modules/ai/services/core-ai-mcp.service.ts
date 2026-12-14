@@ -1,15 +1,26 @@
 import { Injectable, Logger } from '@nestjs/common';
 
+import { McpToolAnnotations, mcpToolAnnotations, mcpToolTitle } from '../helpers/ai-mcp-tool-annotations.helper';
 import { AiToolContext } from '../interfaces/ai-tool.interface';
 import { AiToolRegistry, AiToolUser } from '../tools/ai-tool.registry';
 
 /**
- * MCP tool descriptor (name + description + JSON-schema input).
+ * MCP tool descriptor (name + description + JSON-schema input + behaviour hints).
  */
 export interface McpToolDescriptor {
+  /**
+   * MCP tool annotations, on every tool since 11.48.2 (`mcpToolAnnotations()`): `title`, and `readOnlyHint: true` only
+   * for a tool declared `readOnly` without `mutating` / `destructive`. Any other tool says `readOnlyHint: false`, plus
+   * `destructiveHint: true` for `destructive` and `false` for `mutating`. Hints for the client's own confirmation UI —
+   * on this line MCP runs a tool without the server's confirmation gate, so a client that asks before a destructive
+   * tool is the only question the user gets.
+   */
+  annotations: McpToolAnnotations;
   description: string;
   inputSchema: Record<string, any>;
   name: string;
+  /** The human-readable name (11.48.2), the same as `annotations.title` for clients that read only that one */
+  title: string;
 }
 
 /**
@@ -42,9 +53,13 @@ export class CoreAiMcpService {
    * List the MCP tool descriptors the user is allowed to use.
    */
   mcpListTools(user: AiToolUser | null | undefined): McpToolDescriptor[] {
-    return this.toolRegistry
-      .forUser(user)
-      .map((tool) => ({ description: tool.description, inputSchema: tool.parameters, name: tool.name }));
+    return this.toolRegistry.forUser(user).map((tool) => ({
+      annotations: mcpToolAnnotations(tool),
+      description: tool.description,
+      inputSchema: tool.parameters,
+      name: tool.name,
+      title: mcpToolTitle(tool),
+    }));
   }
 
   /**
@@ -55,6 +70,7 @@ export class CoreAiMcpService {
     user: AiToolUser | null | undefined,
     name: string,
     args: Record<string, any>,
+    options: { signal?: AbortSignal } = {},
   ): Promise<McpCallResult> {
     const tool = this.toolRegistry.forUser(user).find((t) => t.name === name);
     if (!tool) {
@@ -63,6 +79,7 @@ export class CoreAiMcpService {
     const context: AiToolContext = {
       currentUser: (user ?? undefined) as AiToolContext['currentUser'],
       serviceOptions: { currentUser: (user ?? undefined) as AiToolContext['currentUser'] },
+      ...(options.signal ? { signal: options.signal } : {}),
     };
     try {
       const result = await tool.execute(args ?? {}, context);
@@ -91,8 +108,14 @@ export class CoreAiMcpService {
     const server: any = new Server({ name: 'lt-nest-server-ai', version: '1.0.0' }, { capabilities: { tools: {} } });
 
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this.mcpListTools(currentUser()) }));
-    server.setRequestHandler(CallToolRequestSchema, async (request: any) =>
-      this.mcpCallTool(currentUser(), request.params.name, request.params.arguments ?? {}),
+    server.setRequestHandler(CallToolRequestSchema, async (request: any, extra: any) =>
+      // The SDK's request signal (11.48.2): fires when the client cancels the call or its connection closes
+      this.mcpCallTool(
+        currentUser(),
+        request.params.name,
+        request.params.arguments ?? {},
+        extra?.signal instanceof AbortSignal ? { signal: extra.signal } : {},
+      ),
     );
 
     return server;

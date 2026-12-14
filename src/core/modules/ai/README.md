@@ -390,6 +390,17 @@ factory.registerBuilder('my-provider', (conn) => new MyProvider(conn));
   (admin-readable via `findAiInteractions` / `getAiInteraction`).
 - **Streaming**: `POST /ai/stream` returns Server-Sent Events (`action`, `token`,
   `final`, `error`). `CoreAiService.promptStream()` powers it.
+- **A client that leaves ends the run** (11.48.2): a run that belongs to an HTTP request
+  carries a signal that fires once the client has gone (`clientGoneSignal()`). The agent
+  loop asks the model nothing more and runs no further tool; the completion in flight is
+  cancelled (`LlmCompletionOptions.abortSignal`) and every tool gets it as
+  `AiToolContext.signal` (MCP tools from the client's cancellation). The run is still
+  recorded with what it used (audit and budget: its tool calls and tokens, plus the
+  estimated input of the cancelled call) and then ends with status 499; it is not stored
+  in the conversation, because its text is a fallback, not an answer. Only a response the
+  server has not ended can lose its client — a run that outlives its response on purpose
+  (started from a listener of the request, or after a `202`) keeps going. A tool that
+  changes data decides itself whether to stop half-way.
 
 ## Plan mode (pre-flight permission validation, all-or-nothing)
 
@@ -652,6 +663,12 @@ the server log; the response carries only a stable `#LTNS_0901` code.
   framework's existing auth) — the MCP session is bound to that user, and
   `tools/list` / `tools/call` are filtered to and executed with their permissions.
 - Unauthenticated requests get `401` with a `WWW-Authenticate` header.
+- `tools/list` gives every tool a `title` and `annotations` (11.48.2): `readOnlyHint: true`
+  only for a tool declared `readOnly: true` without `mutating` / `destructive`, otherwise
+  `readOnlyHint: false` plus `destructiveHint: true` (`destructive`) or `false` (`mutating`);
+  `idempotent` / `openWorld` add their hints. On this line MCP runs a tool without the
+  server's confirmation gate, so `destructiveHint` is what lets a client ask first. Claude's
+  connector directory requires the title and a hint on every tool.
 - A session id the server does not know — which every restart produces, because the
   transport map is process memory — gets **`404`**, and so does another user's id. 404
   is the status the MCP spec has a client react to by sending a fresh `initialize`, so
@@ -692,6 +709,12 @@ For generic MCP clients that auto-discover + register:
 `CoreAiMcpOAuthService` provides HMAC-signed access tokens (constant-time verify),
 PKCE S256, and MongoDB-backed client/code/refresh stores; the MCP controller then
 also accepts OAuth access tokens.
+
+Since 11.48.2 `/authorize` answers an error the SDK finds after the client check (a missing
+`code_challenge`) directly instead of redirecting to the self-registered client's URI (an open
+redirect before), Deny needs the consent form's token like Allow, every authorization response
+names the issuer (`iss`, RFC 9207, `authorization_response_iss_parameter_supported`), and client
+registrations that never led to a grant are pruned after a day (`pruneAbandonedClients()`).
 
 ```typescript
 // config.env.ts — that is all: endpoints, consent page and sign-in come with it
