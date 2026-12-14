@@ -87,6 +87,19 @@ export interface McpCallToolOptions {
    */
   confirm?: (prompt: McpConfirmationPrompt) => Promise<boolean>;
   /**
+   * The user confirmed exactly this call (12.18.0): set by the MCP 2026-07-28 path after it verified the signed answer
+   * to its confirmation question. Never set it from anything the client sends unverified.
+   */
+  confirmed?: boolean;
+  /** The user answered the confirmation question of this call with no (12.18.0, 2026-07-28 path). */
+  declined?: boolean;
+  /**
+   * Asks the user without waiting (12.18.0, MCP 2026-07-28 multi-round-trip requests): returns the answer of this call
+   * — an `inputRequired` result carrying the question — which the client answers by calling again. Preferred over
+   * {@link confirm} when both are given.
+   */
+  requestInput?: (prompt: McpConfirmationPrompt) => Promise<McpCallResult>;
+  /**
    * Fires when the client cancels the call or its connection closes (12.17.2); the tool gets it as
    * `AiToolContext.signal`. `createServer()` passes the SDK's request signal.
    */
@@ -203,13 +216,21 @@ export class CoreAiMcpService {
       return this.errorResult(authorization.reason || `Not permitted: ${name}`);
     }
     if (policy?.decision === 'ask' || (await this.confirmationRequired(tool, user))) {
-      if (!options.confirm) {
-        return this.errorResult(
-          `"${name}" needs the user's confirmation, and this MCP client cannot ask for it (elicitation). Nothing was run.`,
-        );
-      }
-      if (!(await this.askForConfirmation(tool, callArgs, options.confirm))) {
-        return this.errorResult(`"${name}" was not run: the user did not confirm it.`);
+      if (options.confirmed !== true) {
+        if (options.declined) {
+          return this.errorResult(`"${name}" was not run: the user did not confirm it.`);
+        }
+        if (options.requestInput) {
+          return options.requestInput(this.confirmationPrompt(tool, callArgs));
+        }
+        if (!options.confirm) {
+          return this.errorResult(
+            `"${name}" needs the user's confirmation, and this MCP client cannot ask for it (elicitation). Nothing was run.`,
+          );
+        }
+        if (!(await this.askForConfirmation(tool, callArgs, options.confirm))) {
+          return this.errorResult(`"${name}" was not run: the user did not confirm it.`);
+        }
       }
     }
 

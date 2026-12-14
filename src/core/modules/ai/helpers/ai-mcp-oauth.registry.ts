@@ -27,6 +27,11 @@ export interface IMountedMcpOAuth {
   resourceUrl: string;
   /** Whether `/revoke` is mounted */
   revocation: boolean;
+  /**
+   * Further routes of the same MCP endpoint (12.18.0: `/ai/mcp` next to `ai.mcp.path`), each described by protected
+   * resource metadata of its own. A token issued for any of them works at all of them.
+   */
+  aliases?: { mcpPath: string; resourceMetadataUrl: string; resourceUrl: string }[];
 }
 
 let mounted: IMountedMcpOAuth | undefined;

@@ -838,9 +838,11 @@ same way, so a client needs no second rule. Every other `/ai` route keeps its ro
 
 ## MCP server (`ai.mcp: true`)
 
-The `AiToolRegistry` also feeds a real **MCP server** at `POST/GET/DELETE /ai/mcp`
-(Streamable HTTP), so external MCP clients use the same backend tools with the
-same role gating. Enable with `ai: { mcp: true }`.
+The `AiToolRegistry` also feeds a real **MCP server** (Streamable HTTP), so external MCP clients use the same backend
+tools with the same role gating. Enable with `ai: { mcp: true }`. Since 12.18.0 it answers at `ai.mcp.path` (default
+**`/mcp`**) and at **`/ai/mcp`**, the route of every earlier version, as an alias that answers identically — no
+redirect, and an OAuth token issued for either URL works at both. `ai.mcp.path: 'ai/mcp'` serves the old route only.
+It speaks **MCP 2026-07-28** and every 2025 revision on that one URL (see below).
 
 **No install step needed.** `@modelcontextprotocol/sdk` ships as a regular
 dependency of `@lenne.tech/nest-server` and reaches both consumption modes:
@@ -867,6 +869,47 @@ the server log; the response carries only a stable `#LTNS_0901` code.
   gets `400`: there is nothing to recover, and a 404 would start a reconnect loop.
 - Answering a foreign id `404` rather than `403` is deliberate — a 403 would confirm
   that the id exists, and the id travels in a response header and through client logs.
+
+### MCP 2026-07-28 next to 2025 (12.18.0)
+
+One URL, two paths. The controller authenticates every request first — the bearer credential, `ai.mcp.roles`, the
+tenant — and then routes it by revision (`isLegacyRequest()` of `@modelcontextprotocol/server`):
+
+| Request                                                                | Served by                                                                                       |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 2026-07-28 (`server/discover`, a `_meta` envelope on every request)    | `@nestjs/mcp` 1.x: stateless, no sessions, any replica answers                                  |
+| 2025 (`initialize`, `mcp-session-id`)                                  | the SDK v1 transport as before: sessions (or `ai.mcp.stateless`), elicitation                   |
+| 2024-11-05 HTTP+SSE (`GET <endpoint>/sse`, `POST <endpoint>/messages`) | only with `ai.mcp.sse: true`; sessions in the process (sticky sessions behind several replicas) |
+
+A 2026 client that finds no 2026 path (the packages could not be loaded — logged at boot) falls back to 2025 on its
+own, as the specification asks. Both paths apply the same gates: `tools/list` filtered by `AiToolRegistry.forUser()`,
+and every call through `CoreAiMcpService.mcpCallTool()` — tool policies, `authorize()`, confirmation, sanitizing,
+`ai.mcp.resultTypes`, MCP Apps. Every framework tool is registered with `@nestjs/mcp` under `CoreAiMcpModernService`
+(`@Roles(S_USER)`), so the global guards run on each call as well.
+
+- **Confirmation on 2026-07-28** uses a multi-round-trip request (MRTR): the call answers `input_required` with a
+  yes/no form; the client asks the user and calls again with the answer and the server's `requestState`. That state is
+  signed (HMAC, from `ai.mcp.oauthSecret`, else the AI encryption secret — on a deployed stage without either,
+  confirmations are refused), valid five minutes, bound to the user, the tenant, the tool and the exact arguments, and
+  used once (Redis when configured, else per process). Another argument, another user, a replay or a missing state
+  asks again; nothing runs on an unverified answer.
+- **Arguments are validated** against the tool's `parameters` JSON Schema on the 2026 path before the tool runs (the
+  2025 path never did): a schema that does not describe what callers send now yields a validation error there.
+- **A project's own `@Tool()`, `@Resource()` and `@Prompt()` methods** (`@nestjs/mcp` decorators on any provider) are
+  served by the same endpoint, after the same authentication, and guarded by their own `@Roles()` through the global
+  guards. They are listed to every MCP user; `@Roles()` decides each call. Not served, each named at boot: a primitive
+  without `@Roles()` on its method or class (written for stdio or another endpoint, it would otherwise be open to every
+  signed-in MCP user — `@Roles(RoleEnum.S_EVERYONE)` opens one deliberately), and a primitive that declares `scopes`
+  (the endpoint's credentials carry no scopes). Do not import `McpModule.forRoot()` yourself any more — the framework
+  owns it and uses only its own instance; while a project `McpModule` is still imported, the framework's endpoint serves
+  only its own tools and leaves every project primitive to the project's endpoint, whose `include`, `filter` and `auth`
+  protect them.
+- **Server Card** (SEP-2127) at `<endpoint>/server-card`: public metadata for discovery — name, version, description,
+  the endpoint URL (from `ai.mcp.oauthBaseUrl` / `baseUrl`, never the `Host` header) and the protocol versions. No tools,
+  no capabilities. Configure with `ai.mcp.serverCard: { name, title, description, version, websiteUrl, repository }`,
+  switch off with `false`.
+- Override the 2026 path with `CoreModule.forRoot(env, { ai: { mcpModernService } })` (extends
+  `CoreAiMcpModernService`).
 
 ### Authorization and confirmation over MCP (12.3.0+)
 
@@ -1176,6 +1219,18 @@ token, retried, and never asked the user to sign in again. A refusal in your own
 needs the same: take the class from `this.loadOAuthErrors()` (e.g. `AccessDeniedError` when the user
 declines), never a plain `Error`.
 
+**Client ID Metadata Documents (12.18.0).** With `ai.mcp.oauth`, an MCP client may use the HTTPS URL of a JSON
+document describing it as its `client_id` instead of registering — how Claude's connectors connect, and what MCP
+2025-11-25+ prefers over dynamic client registration, which stays available. The authorization server fetches the
+document through the outbound guard (internal targets refused outside local / ci / e2e), follows no redirect, and gives
+up after 5 s or 5 KiB. It accepts the document only when its `client_id` equals the URL, it describes a public client
+(`token_endpoint_auth_method: none`, no secret), and its `redirect_uris` are https or loopback http. The answer is
+cached per `Cache-Control: max-age`, held to 60 s – 24 h (300 s without the header); a refusal is cached for 60 s.
+Such clients are never stored. The consent page names the URL's domain next to the client's self-chosen name, and the
+authorization server metadata advertises `client_id_metadata_document_supported`. `ai.mcp.clientMetadataDocuments:
+false` switches it off. Override `resolveClientMetadataDocument()` in the `mcpOAuthService` subclass to admit only
+known clients.
+
 ### Result types and MCP Apps (`ai.mcp.resultTypes`, 12.17.0)
 
 A `tools/call` answer carries the JSON text of the sanitized result — always, and by default nothing else. Each
@@ -1253,20 +1308,30 @@ protected override async consentTenantChoices(user, req) {
 }
 ```
 
-### Your own `@nestjs/mcp` endpoint (12.10.0)
+### Your own `@nestjs/mcp` endpoint (12.10.0 – 12.17.x)
+
+**Since 12.18.0 the framework owns the application's `McpModule`**: put `@Tool()` methods on providers and they are
+served at the framework's endpoint, with its authentication, `ai.mcp.roles` and tenant checks, when they declare
+`@Roles()` — remove your own `McpModule.forRoot()` (the boot reports it). While it is imported, the framework's endpoint
+serves none of your primitives: they stay on your endpoint. `createMcpTokenVerifier()` keeps working for an endpoint you still run
+yourself during the move — on another route than `/mcp`, and with its OAuth `resource` on that route too: a resource
+`…/mcp` now names the framework's endpoint, whose tokens would then work at yours and bind a tenant yours never reads.
+Clients of your endpoint reconnect once after the move. The rest of this section describes that setup.
 
 `@nestjs/mcp` is a resource server only. This module's authorization server can be its identity provider:
 
 ```typescript
 McpModule.forRootAsync({
+  // Route and resource move together (12.18.0: `/mcp` is the framework's endpoint)
+  path: 'project-mcp',
   inject: [CoreAiMcpOAuthService],
   useFactory: (oauth: CoreAiMcpOAuthService) => ({
     name: 'my-api',
     version: '1.0.0',
     auth: {
       authorizationServers: ['https://api.example.com'],
-      resource: 'https://api.example.com/mcp',
-      verifier: oauth.createMcpTokenVerifier({ resource: 'https://api.example.com/mcp' }),
+      resource: 'https://api.example.com/project-mcp',
+      verifier: oauth.createMcpTokenVerifier({ resource: 'https://api.example.com/project-mcp' }),
     },
   }),
 });

@@ -208,6 +208,14 @@ ai: {
 
 ### MCP server (only when `ai.mcp.enabled` or `ai.mcp` is truthy)
 
+**Route (12.18.0):** `ai.mcp.path`, default `/mcp`, plus `/ai/mcp` as an alias — connect new clients to `/mcp`. The
+endpoint speaks MCP 2026-07-28 (through `@nestjs/mcp`) and 2025 on that one URL. Do not import `McpModule.forRoot()`
+yourself: the framework owns it, and your `@Tool()` methods are served by its endpoint — each needs `@Roles()` on the
+method or its class, otherwise it is left out (named at boot). Optional: `ai.mcp.serverCard`
+(public metadata at `<endpoint>/server-card`), `ai.mcp.sse: true` for 2024-11-05 HTTP+SSE clients. On a deployed
+stage set `ai.mcp.oauthSecret` or the AI encryption secret, or tools that need confirmation are refused for 2026
+clients.
+
 **No install step needed.** `@modelcontextprotocol/sdk` is a regular dependency of
 `@lenne.tech/nest-server` and reaches both consumption modes — npm-mode projects
 resolve it transitively, CLI-vendored projects get it merged into their own

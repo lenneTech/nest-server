@@ -2660,8 +2660,8 @@
       "id": "mcp-oauth-resource-ignores-global-prefix",
       "defect": "11.42.16 and earlier \u2014 the MCP resource was always described as /ai/mcp. Under a global prefix the protected resource metadata (RFC 9728) named a URL the MCP endpoint does not answer on, so a client following it reached nothing.",
       "file": "src/core/modules/ai/core-ai-mcp-oauth.initializer.ts",
-      "find": "        ctrlPath,\n        globalPrefix: addLeadingSlash(applicationConfig.getGlobalPrefix()),\n",
-      "replace": "        ctrlPath,\n        globalPrefix: '',\n",
+      "find": "          ctrlPath,\n          globalPrefix: addLeadingSlash(applicationConfig.getGlobalPrefix()),\n",
+      "replace": "          ctrlPath,\n          globalPrefix: '',\n",
       "specs": [
         "tests/unit/ai-mcp-oauth-lifecycle.spec.ts"
       ],
@@ -2671,8 +2671,8 @@
       "id": "mcp-oauth-401-names-endpoint-not-metadata",
       "defect": "11.42.16 and earlier \u2014 the MCP endpoint's 401 advertised resource_metadata=\"<request host>/ai/mcp\": the endpoint itself rather than its protected resource metadata (RFC 9728 \u00a75.1), built from the caller-controlled Host header. A client following it fetched the MCP endpoint, got another 401 and had to fall back to guessing the authorization server.",
       "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
-      "find": "Bearer resource_metadata=\"${oauth.resourceMetadataUrl}\"",
-      "replace": "Bearer resource_metadata=\"${oauth.resourceUrl}\"",
+      "find": "    let metadataUrl = oauth?.resourceMetadataUrl;\n",
+      "replace": "    let metadataUrl = oauth?.resourceUrl;\n",
       "specs": [
         "tests/unit/ai-mcp-oauth-lifecycle.spec.ts"
       ],
@@ -7396,8 +7396,8 @@
       "id": "mcp-route-skips-access-check",
       "defect": "Until 12.8.5 `/ai/mcp` had no account-level rule: a refusal on the MCP OAuth consent route was bypassed with the user's own session token or JWT as bearer, which never passes `/authorize`.",
       "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
-      "find": "  async handlePost(@Req() req: Request, @Res() res: Response): Promise<void> {\n    const user = await this.resolveScopedUser(req);\n    if (!user?.id) {\n      this.unauthorized(res);\n      return;\n    }\n    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n",
-      "replace": "  async handlePost(@Req() req: Request, @Res() res: Response): Promise<void> {\n    const user = await this.resolveScopedUser(req);\n    if (!user?.id) {\n      this.unauthorized(res);\n      return;\n    }\n",
+      "find": "  async handlePost(@Req() req: Request, @Res() res: Response): Promise<void> {\n    const user = await this.resolveScopedUser(req);\n    if (!user?.id) {\n      this.unauthorized(res, req);\n      return;\n    }\n    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n",
+      "replace": "  async handlePost(@Req() req: Request, @Res() res: Response): Promise<void> {\n    const user = await this.resolveScopedUser(req);\n    if (!user?.id) {\n      this.unauthorized(res, req);\n      return;\n    }\n",
       "specs": [
         "tests/unit/ai-mcp-access.spec.ts"
       ],
@@ -7429,8 +7429,8 @@
       "id": "mcp-access-checked-at-initialize-only",
       "defect": "Found in the 12.8.6 review: an MCP access check that runs only for the `initialize` opening a session would let a user whose role was withdrawn keep calling tools on the session opened before, and let every refused user through in stateless mode.",
       "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
-      "find": "    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {\n      this.tenantRefused(res);\n      return;\n    }\n\n    if (this.statelessEnabled()) {\n      await this.handleStatelessPost(req, res, user);\n",
-      "replace": "    if (this.isInitializeRequest(req.body) && !(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {\n      this.tenantRefused(res);\n      return;\n    }\n\n    if (this.statelessEnabled()) {\n      await this.handleStatelessPost(req, res, user);\n",
+      "find": "    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {\n      this.tenantRefused(res);\n      return;\n    }\n\n    // MCP 2026-07-28 (12.18.0)",
+      "replace": "    if (this.isInitializeRequest(req.body) && !(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {\n      this.tenantRefused(res);\n      return;\n    }\n\n    // MCP 2026-07-28 (12.18.0)",
       "specs": [
         "tests/unit/ai-mcp-access.spec.ts"
       ],
@@ -8223,7 +8223,7 @@
       "id": "mcp-oauth-unknown-resource-issued",
       "defect": "12.10.0 (RFC 8707) \u2014 the MCP OAuth authorization server must issue tokens only for resources it serves (`/ai/mcp` and the resources registered through createMcpTokenVerifier()); any other `resource` at /authorize or /token is `invalid_target`.",
       "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
-      "find": "    if (resource && (resource === this.mcpResource() || this.registeredResources.has(resource))) {\n",
+      "find": "    if (resource && (this.isMcpResource(resource) || this.registeredResources.has(resource))) {\n",
       "replace": "    if (resource) {\n",
       "specs": [
         "tests/unit/ai-mcp-oauth-audience.spec.ts"
@@ -8234,7 +8234,7 @@
       "id": "mcp-token-audience-ignored-at-mcp",
       "defect": "12.10.0 (RFC 8707) \u2014 `/ai/mcp` accepted every access token this server signed, also one issued for a project's `@nestjs/mcp` endpoint. A token is valid only at the resource it was issued for; one from before 12.10.0 (no audience) at `/ai/mcp` only.",
       "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
-      "find": "    return !!mcp && normalizeMcpResource(payload.aud) === mcp;\n",
+      "find": "    return this.isMcpResource(payload.aud);\n",
       "replace": "    return true;\n",
       "specs": [
         "tests/unit/ai-mcp-oauth-audience.spec.ts"
@@ -8267,7 +8267,7 @@
       "id": "mcp-verifier-accepts-legacy-token",
       "defect": "12.10.0 (RFC 8707) \u2014 access tokens from before 12.10.0 carry no audience. Accepting them at a project's `@nestjs/mcp` endpoint would make every old `/ai/mcp` token valid there too.",
       "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
-      "find": "      return target === this.mcpResource();\n",
+      "find": "      return this.isMcpResource(target);\n",
       "replace": "      return true;\n",
       "specs": [
         "tests/unit/ai-mcp-oauth-audience.spec.ts"
@@ -9705,8 +9705,8 @@
       "id": "mcp-project-resource-grant-bound",
       "defect": "12.17.0 (release review) — the consent page bound every grant to a tenant, also one for a project's own `@nestjs/mcp` endpoint, whose verifier does not read the binding: the page promised one tenant and the token reached every tenant of the user there by header.",
       "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
-      "find": "    const mcp = this.mcpResource();\n    return !!mcp && normalizeMcpResource(resource) === mcp;\n",
-      "replace": "    return true;\n",
+      "find": "    if (!resource) {\n      return true;\n    }\n    return this.isMcpResource(resource);\n",
+      "replace": "    if (!resource) {\n      return true;\n    }\n    return true;\n",
       "specs": [
         "tests/unit/ai-mcp-tenant-binding.spec.ts"
       ],
@@ -10028,6 +10028,248 @@
       "replace": "export function clientGoneSignal(res: Response): AbortSignal {\n  return downloadAbortSignal(res);\n  const controller = new AbortController();\n",
       "specs": [
         "tests/unit/ai-run-abort.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-filter-ignores-roles",
+      "defect": "12.18.0 \u2014 the 2026-07-28 path listed every framework tool to every user: filter() did not apply AiToolRegistry.forUser().",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "        this.registeredTools.has(entry.name) ? unscoped(entry) && allowed.has(entry.name) : project(entry),\n",
+      "replace": "        this.registeredTools.has(entry.name) ? unscoped(entry) : project(entry),\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-confirmation-ignores-arguments",
+      "defect": "12.18.0 \u2014 a signed confirmation was accepted for other arguments than the confirmed call's.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "      state.h !== this.argumentsHash(args)\n    ) {\n",
+      "replace": "      false\n    ) {\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-confirmation-ignores-user",
+      "defect": "12.18.0 \u2014 a confirmation state minted for one user confirmed another user's call.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "      state.u !== String(user.id) ||\n",
+      "replace": "      false ||\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-confirmation-replayed",
+      "defect": "12.18.0 \u2014 a confirmed answer replayed with the same state ran the destructive call again.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    if (this.usedNonces.has(nonce)) {\n      return false;\n    }\n",
+      "replace": "    if (false) {\n      return false;\n    }\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-confirmation-without-state",
+      "defect": "12.18.0 \u2014 an accept without the server's signed state confirmed the call.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    if (typeof raw !== 'string' || !user?.id) {\n      return {};\n    }\n",
+      "replace": "    if (typeof raw !== 'string' || !user?.id) {\n      return { confirmed: true };\n    }\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-alias-resources-primary-only",
+      "defect": "12.18.0 \u2014 the MCP endpoint answers at ai.mcp.path and the /ai/mcp alias; counting one route only refused every token issued for the other route.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    for (const url of [mounted?.resourceUrl, ...(mounted?.aliases ?? []).map((alias) => alias.resourceUrl)]) {\n",
+      "replace": "    for (const url of [mounted?.resourceUrl]) {\n",
+      "specs": [
+        "tests/ai-mcp-oauth-tenant.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-server-card-url-from-host",
+      "defect": "12.18.0 \u2014 the public Server Card named its endpoint from the request's Host header, which the caller controls and a shared cache keeps for everyone.",
+      "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
+      "find": "        : resolveServerUrls({ baseUrl: config?.baseUrl, env: config?.env }).baseUrl;\n",
+      "replace": "        : `http://${req.headers.host}`;\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-sse-session-owner-unchecked",
+      "defect": "12.18.0 \u2014 an HTTP+SSE message naming another user's session id reached that session: tools ran as its user and the answer went to its stream.",
+      "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
+      "find": "    if (!entry || entry.kind !== 'sse' || entry.ownerId !== user.id) {\n",
+      "replace": "    if (!entry || entry.kind !== 'sse') {\n",
+      "specs": [
+        "tests/ai-mcp-sse.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-cimd-client-id-unchecked",
+      "defect": "12.18.0 \u2014 a Client ID Metadata Document was accepted although its client_id is not the URL it was fetched from, so a document on any server could speak for another client id.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-client-metadata.helper.ts",
+      "find": "  if (doc.client_id !== clientId) {\n",
+      "replace": "  if (false) {\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-cimd.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-cimd-redirect-uris-unchecked",
+      "defect": "12.18.0 \u2014 a metadata document's redirect_uris were taken unchecked, so a plain-http or non-web redirect URI could receive authorization codes.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-client-metadata.helper.ts",
+      "find": " || !redirectUris.every(isAllowedRedirectUri)",
+      "replace": "",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-cimd.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-cimd-secret-auth-accepted",
+      "defect": "12.18.0 \u2014 a metadata document asking for secret-based token endpoint authentication was accepted and silently treated as a public client.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-client-metadata.helper.ts",
+      "find": "  if (doc.token_endpoint_auth_method !== undefined && doc.token_endpoint_auth_method !== 'none') {\n",
+      "replace": "  if (false) {\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-cimd.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-cimd-size-uncapped",
+      "defect": "12.18.0 \u2014 a metadata document streamed without Content-Length was read without a limit, so one request made the server buffer whatever the other side sent.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-client-metadata.helper.ts",
+      "find": "    if (total > MCP_CLIENT_METADATA_MAX_BYTES) {\n",
+      "replace": "    if (false) {\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-cimd.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-cimd-redirect-followed",
+      "defect": "12.18.0 \u2014 the metadata document fetch followed redirects, so an open redirect on a well-known domain lent its name to a document on any server repeating the original URL as client_id.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-client-metadata.helper.ts",
+      "find": "      redirect: 'manual',\n",
+      "replace": "      redirect: 'follow',\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-cimd.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-cimd-plain-fetch",
+      "defect": "12.18.0 \u2014 the metadata document was fetched with a plain fetch instead of outboundFetch(), so a requester-chosen client id reached internal targets on deployed stages (SSRF).",
+      "file": "src/core/modules/ai/helpers/ai-mcp-client-metadata.helper.ts",
+      "find": "    const response = await outboundFetch(clientId, {\n",
+      "replace": "    const response = await fetch(clientId, {\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-cimd.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-project-module-instances",
+      "defect": "12.18.0 (pre-release security review) \u2014 with a project's own McpModule next to the framework's, the service took the project's McpRegistry / McpHttpService (scanned last), which carry no per-user filter: every user listed every framework tool.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    this.mcpRegistry = this.frameworkInstance(McpRegistry) as any;\n    this.httpService = this.frameworkInstance(McpHttpService) as any;\n",
+      "replace": "    this.mcpRegistry = this.moduleRef.get(McpRegistry as any, { strict: false }) as any;\n    this.httpService = this.moduleRef.get(McpHttpService as any, { strict: false }) as any;\n",
+      "specs": [
+        "tests/ai-mcp-modern-project-module.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-scoped-primitive-served",
+      "defect": "12.18.0 (pre-release security review) \u2014 a project @Tool() with scopes ran for any signed-in user on the framework endpoint, whose credentials carry no OAuth scopes.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    const unscoped = (entry: McpPrimitiveLike) => !entry.options?.scopes?.length;\n",
+      "replace": "    const unscoped = (entry: McpPrimitiveLike) => !!entry || !entry;\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-project-primitives-beside-project-module",
+      "defect": "12.18.0 (publish-gate security review) \u2014 the framework endpoint served a project's @Tool() methods while the project's own McpModule, whose include / filter / auth protect them, was still imported.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "      !this.projectMcpModulePresent && unscoped(entry) && this.isGuardedPrimitive(entry);\n",
+      "replace": "      unscoped(entry) && this.isGuardedPrimitive(entry);\n",
+      "specs": [
+        "tests/ai-mcp-modern-project-module.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-unguarded-primitive-served",
+      "defect": "12.18.0 (publish-gate security review) \u2014 a project @Tool() without @Roles() (written for stdio or a separately authenticated endpoint) ran for every signed-in MCP user on the framework endpoint.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "      !this.projectMcpModulePresent && unscoped(entry) && this.isGuardedPrimitive(entry);\n",
+      "replace": "      !this.projectMcpModulePresent && unscoped(entry);\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-confirmation-ignores-tool",
+      "defect": "12.18.0 (publish-gate test review) \u2014 a signed confirmation for one destructive tool, replayed against another with the same arguments, would run that tool unconfirmed.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "      state.t !== tool ||\n",
+      "replace": "      false ||\n",
+      "specs": [
+        "tests/ai-mcp-modern.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-confirmation-ignores-tenant",
+      "defect": "12.18.0 (publish-gate test review) \u2014 a confirmation asked for in one tenant, replayed with a header naming another tenant of the user, would run the destructive tool there.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "      state.tn !== (RequestContext.getTenantId() ?? '') ||\n",
+      "replace": "      false ||\n",
+      "specs": [
+        "tests/ai-mcp-oauth-tenant.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-modern-route-skips-access-check",
+      "defect": "12.18.0 (publish-gate test review) \u2014 a 2026-07-28 request handed to @nestjs/mcp before checkMcpAccess() would let a user ai.mcp.roles refuses list and call tools.",
+      "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
+      "find": "    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {\n      this.tenantRefused(res);\n      return;\n    }\n\n    // MCP 2026-07-28 (12.18.0): everything that is not 2025 traffic goes to @nestjs/mcp \u2014 with the user, the tenant\n    // and ai.mcp.roles decided above, exactly as for the 2025 path below\n    if (this.modernService && (await this.modernService.isModernRequest(req))) {\n      await this.modernService.serve(req, res);\n      return;\n    }\n",
+      "replace": "    if (this.modernService && (await this.modernService.isModernRequest(req))) {\n      await this.modernService.serve(req, res);\n      return;\n    }\n    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return;\n    }\n    if ((req as McpTenantRequest)[MCP_TENANT_REFUSED]) {\n      this.tenantRefused(res);\n      return;\n    }\n",
+      "specs": [
+        "tests/unit/ai-mcp-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-sse-skips-access-check",
+      "defect": "12.18.0 (publish-gate test review) \u2014 the HTTP+SSE routes (ai.mcp.sse) authenticate themselves; without checkMcpAccess() there a refused user reached every tool over the old transport.",
+      "file": "src/core/modules/ai/core-ai-mcp.controller.ts",
+      "find": "      this.unauthorized(res, req);\n      return undefined;\n    }\n    if (!(await this.oauthService.checkMcpAccess(user, req))) {\n      this.forbidden(res);\n      return undefined;\n    }\n",
+      "replace": "      this.unauthorized(res, req);\n      return undefined;\n    }\n",
+      "specs": [
+        "tests/unit/ai-mcp-access.spec.ts"
       ],
       "driverSpecific": false
     }

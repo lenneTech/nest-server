@@ -260,6 +260,9 @@ connections (pass the guarded `fetch`); `ai.agentFunctions` offers `@AgentFuncti
 gates first, then `@nestjs/ai`'s pipeline. Native tools never carry `execute`. In ANY project with `@nestjs/ai` /
 `@nestjs/mcp` installed, our global guards run on `'ai'` / `'mcp'` contexts: resolve the request through
 `resolveGuardRequest()` (never `switchToHttp()` — that is the MODEL's arguments there), a request-less caller is anonymous.
+**MCP 2026-07-28 (12.18.0):** the framework owns the app's `McpModule` (`path: false`); `CoreAiMcpController`
+authenticates, then routes 2026 requests to `CoreAiMcpModernService` (`@nestjs/mcp`) and 2025 ones to SDK v1. Every
+tool call on both paths goes through `CoreAiMcpService.mcpCallTool()` — never add a gate on one path only.
 
 Reference tools live at `src/server/modules/ai/tools/` (find-users, get-user,
 delete-user, update-user-job-title) — these are framework test fixtures, NOT

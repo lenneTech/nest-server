@@ -2409,7 +2409,57 @@ export interface IAi {
          */
         confirmation?: boolean | { default?: boolean; enforced?: boolean };
         enabled?: boolean;
+        /**
+         * OAuth Client ID Metadata Documents (12.18.0, MCP 2025-11-25+, the successor of dynamic client
+         * registration): a client may use the HTTPS URL of a JSON document describing it as its `client_id` instead
+         * of registering — Claude's connectors do. The authorization server fetches the document and accepts it only
+         * when its `client_id` equals the URL, it describes a public client (`token_endpoint_auth_method: none`, no
+         * secret) and its `redirect_uris` are https (or loopback http) URLs; the authorization still needs the user's
+         * consent, and the consent page names the URL's domain next to the client's name. The fetch goes through the
+         * outbound guard (internal targets refused outside local / ci / e2e, see `security.allowPrivateOutboundTargets`),
+         * follows no redirect, gives up after 5 s or 5 KiB, and its answer is cached (`Cache-Control: max-age`, held
+         * to 60 s – 24 h; a refusal for 60 s). Such clients are never stored. The authorization server metadata
+         * advertises `client_id_metadata_document_supported` while on.
+         *
+         * Only with `oauth`. `false` switches it off: a URL client id is then an unknown client, as before 12.18.0.
+         * Dynamic client registration (`/register`) stays available either way.
+         * @default true (with `oauth`)
+         */
+        clientMetadataDocuments?: boolean;
         oauth?: boolean;
+        /**
+         * Route of the MCP endpoint (12.18.0), below the global prefix like any route. `/ai/mcp`, the route of every
+         * earlier version, stays an alias that answers identically — no redirect, and an OAuth token issued for
+         * either URL works at both. Set `'ai/mcp'` to serve that route only. An invalid route stops the boot.
+         * @default 'mcp'
+         */
+        path?: string;
+        /**
+         * The HTTP+SSE transport of MCP revision 2024-11-05 (12.18.0), for clients that speak nothing newer:
+         * `GET <endpoint>/sse` opens the stream, `POST <endpoint>/messages?sessionId=` carries the messages — with the
+         * endpoint's authentication, `roles` and tenant checks on both. Sessions live in the process: behind several
+         * replicas they need sticky sessions. Off unless `true`.
+         * @default false
+         */
+        sse?: boolean;
+        /**
+         * The MCP Server Card (12.18.0, SEP-2127) at `<endpoint>/server-card`: public metadata for discovery — name
+         * (reverse-DNS `namespace/name`, default: the base URL's host reversed plus `/mcp`), version (default: the
+         * project's `package.json`), description, title, websiteUrl, repository, the endpoint URL (from
+         * `oauthBaseUrl` / `baseUrl`) and the protocol versions. Never tools or capabilities. `false` answers 404.
+         * @default true while `ai.mcp` is on
+         */
+        serverCard?:
+          | boolean
+          | {
+              description?: string;
+              enabled?: boolean;
+              name?: string;
+              repository?: { id?: string; source: string; subfolder?: string; url: string };
+              title?: string;
+              version?: string;
+              websiteUrl?: string;
+            };
         /**
          * Public base URL of this server for the OAuth issuer and the MCP resource, when MCP
          * clients reach it under a different URL than `baseUrl`. Blank counts as unset.
@@ -6041,6 +6091,7 @@ export interface ICoreModuleOverrides {
    * - `conversationService` must extend `CoreAiConversationService`
    * - `interactionService` must extend `CoreAiInteractionService`
    * - `mcpClientService` must extend `CoreAiMcpClientService`
+   * - `mcpModernService` must extend `CoreAiMcpModernService` (the MCP 2026-07-28 path, 12.18.0)
    * - `mcpOAuthService` must extend `CoreAiMcpOAuthService` (implements `authorizeConsent()`)
    * - `modeService` must extend `CoreAiModeService`
    * - `placeholderRegistry` must extend `CoreAiPlaceholderRegistry`
@@ -6075,6 +6126,7 @@ export interface ICoreModuleOverrides {
     conversationService?: Type<any>;
     interactionService?: Type<any>;
     mcpClientService?: Type<any>;
+    mcpModernService?: Type<any>;
     mcpOAuthService?: Type<any>;
     modeService?: Type<any>;
     placeholderRegistry?: Type<any>;
