@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 
 import { resolveServerUrls } from '../../../common/helpers/cookies.helper';
+import { withoutTrailingSlashes } from '../../../common/helpers/trailing-slash.helper';
 import { ConfigService } from '../../../common/services/config.service';
 import { CoreAiMcpOAuthService } from '../services/core-ai-mcp-oauth.service';
 import { IMountedMcpOAuth, setMountedMcpOAuth } from './ai-mcp-oauth.registry';
@@ -122,6 +123,7 @@ async function mountRouter(
   const { getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } =
     await import('@modelcontextprotocol/sdk/server/auth/router.js');
   const provider = oauthService.buildOAuthProvider() as any;
+  markAuthorizeReached(provider);
 
   let router: unknown;
   try {
@@ -136,7 +138,7 @@ async function mountRouter(
     });
   }
 
-  use(router);
+  use(guardErrorRedirects(router as (req: any, res: any, next: (error?: unknown) => void) => void, issuerUrl.href));
   const mounted: IMountedMcpOAuth = {
     authBasePath: options.authBasePath,
     baseUrl: baseUrl.replace(/\/$/, ''),
@@ -151,6 +153,109 @@ async function mountRouter(
   setMountedMcpOAuth(mounted);
   logger.log(`MCP OAuth issuer: ${issuerUrl.href} (from ${source}), resource: ${resourceServerUrl.href}`);
   return mounted;
+}
+
+/** `res.locals` key: the SDK's authorize handler handed this request to the provider */
+const AUTHORIZE_REACHED = Symbol('ltMcpOAuthAuthorizeReached');
+
+/** Marks every request the provider's `authorize` receives, so {@link refuseUnvouchedErrorRedirects} lets its redirects pass */
+function markAuthorizeReached(provider: { authorize?: (...args: any[]) => Promise<void> }): void {
+  const authorize = provider.authorize;
+  if (typeof authorize !== 'function') {
+    return;
+  }
+  provider.authorize = (client: unknown, params: unknown, res: any) => {
+    if (res) {
+      res.locals = res.locals ?? {};
+      res.locals[AUTHORIZE_REACHED] = true;
+    }
+    return authorize.call(provider, client, params, res);
+  };
+}
+
+/**
+ * The SDK router behind a guard on `/authorize`: an error the SDK finds after the client check (a missing
+ * `code_challenge`, a wrong `response_type`) is answered here, never sent to the client's redirect URI. Dynamic client
+ * registration takes any redirect URI — it must, for claude.ai, ChatGPT, Cursor and Claude Code — so that 302 made
+ * `/authorize` an open redirect on this domain for whoever registered a client (RFC 9700 §4.11.2). The answer has the
+ * shape of the SDK's own errors before the client check. What the provider does keeps its redirects: the signed-in
+ * user's Allow or Deny, which carry the consent form's token, and the provider's own refusals. One handler, so the
+ * router is still mounted with a single `use()`.
+ */
+function guardErrorRedirects(
+  router: (req: any, res: any, next: (error?: unknown) => void) => void,
+  issuer: string,
+): (req: any, res: any, next: (error?: unknown) => void) => void {
+  return (req, res, next) => {
+    if (isMcpAuthorizePath(req.path)) {
+      refuseUnvouchedErrorRedirects(res, issuer);
+    } else if (isAuthorizationServerMetadataPath(req.path)) {
+      extendAuthorizationServerMetadata(res);
+    }
+    router(req, res, next);
+  };
+}
+
+/**
+ * What this authorization server adds to the metadata the SDK serves (RFC 8414): every authorization response names
+ * its issuer (`iss`, RFC 9207, 11.48.2), which lets a client tell this server's answers from another one's (MCP
+ * 2026-07-28: clients MUST compare a present `iss` with the issuer they started at).
+ */
+export const MCP_OAUTH_METADATA_ADDITIONS: Readonly<Record<string, unknown>> = Object.freeze({
+  authorization_response_iss_parameter_supported: true,
+});
+
+/** Whether an Express request path is the authorization server metadata (RFC 8414), case and trailing slashes ignored */
+function isAuthorizationServerMetadataPath(path: unknown): boolean {
+  return withoutTrailingSlashes(String(path ?? '').toLowerCase()) === '/.well-known/oauth-authorization-server';
+}
+
+/** Merges {@link MCP_OAUTH_METADATA_ADDITIONS} into the metadata document the SDK answers with */
+function extendAuthorizationServerMetadata(res: { json: (body: unknown) => unknown }): void {
+  const json = res.json.bind(res);
+  res.json = (body: unknown) =>
+    json(
+      body && typeof body === 'object' && !Array.isArray(body) ? { ...body, ...MCP_OAUTH_METADATA_ADDITIONS } : body,
+    );
+}
+
+/**
+ * Whether an Express request path is the OAuth `/authorize` route, case and trailing slashes ignored (11.48.2). The
+ * router is mounted at the root, so every request no route answered passes here: the slashes are trimmed in linear time.
+ */
+export function isMcpAuthorizePath(path: unknown): boolean {
+  return withoutTrailingSlashes(String(path ?? '').toLowerCase()) === '/authorize';
+}
+
+/**
+ * Answers an error redirect of the SDK directly unless the request reached the provider's `authorize`, and adds the
+ * issuer (`iss`, RFC 9207, 11.48.2) to every authorization response that does go out — the code and every error.
+ */
+function refuseUnvouchedErrorRedirects(res: any, issuer: string): void {
+  const redirect = res.redirect.bind(res);
+  res.redirect = (...args: unknown[]) => {
+    const statusFirst = typeof args[0] === 'number';
+    const target = statusFirst ? args[1] : args[0];
+    let url: null | URL = null;
+    try {
+      url = new URL(String(target));
+    } catch {
+      // Not an absolute URL: nothing the SDK's error redirect would produce
+    }
+    const error = url?.searchParams.get('error') ?? null;
+    const description = url?.searchParams.get('error_description') ?? null;
+    if (error && !res.locals?.[AUTHORIZE_REACHED]) {
+      res
+        .status(error === 'server_error' ? 500 : 400)
+        .json({ error, ...(description ? { error_description: description } : {}) });
+      return;
+    }
+    if (url && (error || url.searchParams.has('code'))) {
+      url.searchParams.set('iss', issuer);
+      return statusFirst ? redirect(args[0], url.href) : redirect(url.href);
+    }
+    return redirect(...args);
+  };
 }
 
 /** The Express instance behind a Nest application, or the object itself for any other shape. */

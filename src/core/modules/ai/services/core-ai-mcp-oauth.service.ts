@@ -272,7 +272,74 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     await this.db()
       .collection(this.clientsCollection)
       .insertOne({ ...client, createdAt: new Date() });
+    this.schedulePruneAbandonedClients();
     return client;
+  }
+
+  /** How old a registration that never led to a grant must be before it is removed (11.48.2): one day */
+  protected abandonedClientAgeMs = 24 * 60 * 60 * 1000;
+
+  /** The most registrations one prune looks at, so a large backlog shrinks over several runs instead of one long one */
+  protected abandonedClientBatchSize = 500;
+
+  /** When this process last pruned; at most once per hour, triggered by a registration */
+  protected lastAbandonedClientPrune = 0;
+
+  /**
+   * Starts {@link pruneAbandonedClients} in the background, at most once per hour. A registration never waits for it,
+   * and a failure costs nothing but a debug line: the clients stay until the next run.
+   */
+  protected schedulePruneAbandonedClients(): void {
+    const now = Date.now();
+    if (now - this.lastAbandonedClientPrune < 60 * 60 * 1000) {
+      return;
+    }
+    this.lastAbandonedClientPrune = now;
+    // Fire and forget: the catch below handles every failure, so this promise never rejects
+    void this.pruneAbandonedClients().catch((error) =>
+      this.logger.debug(`Pruning abandoned MCP OAuth clients failed: ${(error as Error)?.message}`),
+    );
+  }
+
+  /**
+   * Removes dynamically registered clients that never led to a grant (11.48.2): older than
+   * {@link abandonedClientAgeMs}, without a refresh token and without a pending authorization code. Dynamic Client
+   * Registration makes a client register anew for every fresh connection (Claude does), so abandoned sign-ins left one
+   * record each, for good. A client with a refresh token stays — its user may still refresh. Returns how many were
+   * removed.
+   */
+  async pruneAbandonedClients(): Promise<number> {
+    const cutoff = new Date(Date.now() - this.abandonedClientAgeMs);
+    const stale = await this.db()
+      .collection(this.clientsCollection)
+      .find({ createdAt: { $lt: cutoff } }, { projection: { client_id: 1 } })
+      .limit(this.abandonedClientBatchSize)
+      .toArray();
+    const ids = stale
+      .map((doc: Record<string, unknown>) => doc.client_id)
+      .filter((id): id is string => typeof id === 'string' && !!id);
+    if (!ids.length) {
+      return 0;
+    }
+    const inUse = new Set<unknown>([
+      ...(await this.db()
+        .collection(this.refreshCollection)
+        .distinct('clientId', { clientId: { $in: ids } })),
+      ...(await this.db()
+        .collection(this.codesCollection)
+        .distinct('clientId', { clientId: { $in: ids } })),
+    ]);
+    const abandoned = ids.filter((id) => !inUse.has(id));
+    if (!abandoned.length) {
+      return 0;
+    }
+    const { deletedCount } = await this.db()
+      .collection(this.clientsCollection)
+      .deleteMany({ client_id: { $in: abandoned }, createdAt: { $lt: cutoff } });
+    if (deletedCount) {
+      this.logger.debug(`Removed ${deletedCount} MCP OAuth client registration(s) that never led to a grant`);
+    }
+    return deletedCount;
   }
 
   /**
@@ -521,13 +588,8 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     const user = await this.consentUser(req);
     const decision = req?.method === 'POST' ? req.body?.[MCP_OAUTH_CONSENT_DECISION_FIELD] : undefined;
 
-    if (user && decision === 'deny') {
-      const { AccessDeniedError } = await this.loadOAuthErrors();
-      throw new AccessDeniedError('The user denied access');
-    }
-
     let notice: IMcpOAuthConsentView['notice'];
-    if (user && decision === 'approve') {
+    if (user && (decision === 'approve' || decision === 'deny')) {
       const binding: IAiMcpOAuthConsentBinding = {
         clientId: String(client.client_id),
         codeChallenge: String(params.codeChallenge),
@@ -535,6 +597,12 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
         userId: user.id,
       };
       const verdict = this.verifyConsentToken(req.body?.[MCP_OAUTH_CONSENT_TOKEN_FIELD], binding);
+      // Deny needs the consent form's token like Allow (11.48.2): without it a cross-site POST sent a signed-in user to
+      // the client's registered redirect URI wherever the session cookie is SameSite=None
+      if (verdict === 'valid' && decision === 'deny') {
+        const { AccessDeniedError } = await this.loadOAuthErrors();
+        throw new AccessDeniedError('The user denied access');
+      }
       if (verdict === 'valid') {
         const code = this.generateId();
         await this.saveAuthorizationCode(code, {

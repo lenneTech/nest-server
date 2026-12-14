@@ -3886,7 +3886,7 @@
     {
       "id": "response-gone-ignores-request-state",
       "defect": "isResponseGone() judged by the response alone: aborted downloads whose request and socket were already destroyed while the response still read destroyed: false, closed: false were handed over to nobody and held their S3 socket for 30 s.",
-      "file": "src/core/modules/file/core-file.controller.ts",
+      "file": "src/core/common/helpers/client-gone.helper.ts",
       "find": "  return !!(r.destroyed || r.closed || isRequestAborted(r.req) || r.socket?.destroyed);\n",
       "replace": "  return !!(r.destroyed || r.closed);\n",
       "specs": [
@@ -3897,7 +3897,7 @@
     {
       "id": "response-gone-counts-completed-request",
       "defect": "isResponseGone() read every destroyed request as a gone client. Node destroys a request by itself once its body was read to the end, so every download answering a request with a body (a POST export, a GET with Content-Length: 0 a body parser read) was destroyed before the first byte and the client never got an answer.",
-      "file": "src/core/modules/file/core-file.controller.ts",
+      "file": "src/core/common/helpers/client-gone.helper.ts",
       "find": "  return !!req?.destroyed && !req.readableEnded;\n",
       "replace": "  return !!req?.destroyed;\n",
       "specs": [
@@ -3919,7 +3919,7 @@
     {
       "id": "abort-signal-request-close-after-body-read",
       "defect": "downloadAbortSignal() aborted on every request close before the response finished, including Node's own close after a body was read to the end: the store request of a client still waiting was aborted.",
-      "file": "src/core/modules/file/core-file.controller.ts",
+      "file": "src/core/common/helpers/client-gone.helper.ts",
       "find": "    if (!req?.readableEnded) {\n      abortWhileUnfinished();\n    }\n",
       "replace": "    abortWhileUnfinished();\n",
       "specs": [
@@ -3930,7 +3930,7 @@
     {
       "id": "download-abort-signal-ignores-socket",
       "defect": "downloadAbortSignal() listened to the response and the request only. Once a request body was read, the request's own close no longer counts, and about one in six aborted downloads never gets a response close: their S3 requests kept waiting for a socket and took one later for nobody.",
-      "file": "src/core/modules/file/core-file.controller.ts",
+      "file": "src/core/common/helpers/client-gone.helper.ts",
       "find": "  socket?.once('end', abortWhileUnfinished);\n  socket?.once('close', abortWhileUnfinished);\n",
       "replace": "",
       "specs": [
@@ -3941,7 +3941,7 @@
     {
       "id": "download-abort-signal-leaks-socket-listeners",
       "defect": "downloadAbortSignal() left its listeners on the socket after the response was done: a keep-alive socket collected them with every request it carried.",
-      "file": "src/core/modules/file/core-file.controller.ts",
+      "file": "src/core/common/helpers/client-gone.helper.ts",
       "find": "  const cleanUp = () => {\n    socket?.removeListener('end', abortWhileUnfinished);\n    socket?.removeListener('close', abortWhileUnfinished);\n  };\n",
       "replace": "  const cleanUp = () => undefined;\n",
       "specs": [
@@ -4828,6 +4828,171 @@
       "replace": "      this.id = getStringIds(input);\n",
       "specs": [
         "tests/unit/better-auth-migrated-user-id.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-mcp-unflagged-tool-read-only",
+      "defect": "11.48.2 (12.3.0 on the 12.x line) — tools/list advertised readOnlyHint: true for every tool without mutating / destructive, although such a tool may write; a client that runs read-only tools without asking then ran it unasked.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-tool-annotations.helper.ts",
+      "find": "  return tool.readOnly === true && tool.mutating !== true && tool.destructive !== true;\n",
+      "replace": "  return tool.mutating !== true && tool.destructive !== true;\n",
+      "specs": [
+        "tests/unit/ai-mcp-tool-annotations.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-mcp-tool-annotations-without-title",
+      "defect": "11.48.2 — tools/list carried no title: Claude's connector directory flags every tool without a title and a readOnlyHint or destructiveHint.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-tool-annotations.helper.ts",
+      "find": "  const title = mcpToolTitle(tool);\n",
+      "replace": "  const title = undefined as unknown as string;\n",
+      "specs": [
+        "tests/unit/ai-mcp-tool-annotations.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-mcp-read-only-beats-write-flag",
+      "defect": "11.48.2 — a tool declaring readOnly next to mutating or destructive must be advertised as writing: a client may run a read-only tool without asking.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-tool-annotations.helper.ts",
+      "find": "  return tool.readOnly === true && tool.mutating !== true && tool.destructive !== true;\n",
+      "replace": "  return tool.readOnly === true;\n",
+      "specs": [
+        "tests/unit/ai-mcp-tool-annotations.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-oauth-response-without-iss",
+      "defect": "11.48.2 — authorization responses (code and refusal) carried no iss (RFC 9207), so a client talking to several authorization servers could not tell which one answered.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-oauth.helper.ts",
+      "find": "      url.searchParams.set('iss', issuer);\n",
+      "replace": "      void issuer;\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-lifecycle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-oauth-metadata-without-iss-flag",
+      "defect": "11.48.2 — the authorization server metadata did not announce authorization_response_iss_parameter_supported, so clients could not rely on the iss of an authorization response.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-oauth.helper.ts",
+      "find": "      extendAuthorizationServerMetadata(res);\n",
+      "replace": "      void res;\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-lifecycle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-oauth-error-redirect-unguarded",
+      "defect": "11.48.2 (12.3.0 on the 12.x line) — the SDK sent an /authorize error after the client check (a missing code_challenge) to the self-registered client's redirect URI: an open redirect on the API domain with one crafted link.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-oauth.helper.ts",
+      "find": "  use(guardErrorRedirects(router as (req: any, res: any, next: (error?: unknown) => void) => void, issuerUrl.href));\n",
+      "replace": "  use(router);\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-error-redirect.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-oauth-deny-without-consent-token",
+      "defect": "11.48.2 (12.3.0 on the 12.x line) — Deny on the MCP OAuth consent page was honoured without the CSRF token: a cross-site POST sent a signed-in user (SameSite=None session cookie) to the client's registered redirect URI.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "      if (verdict === 'valid' && decision === 'deny') {\n",
+      "replace": "      if (decision === 'deny') {\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-error-redirect.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-run-continues-after-client-left",
+      "defect": "11.48.2 — a run went on after its client had gone: another completion (in plan mode the summary after the steps), paid from the user's budget for an answer nobody read.",
+      "file": "src/core/modules/ai/services/core-ai.service.ts",
+      "find": "    if (context.signal?.aborted) {\n      return undefined;\n    }\n",
+      "replace": "    if (context.signal?.aborted && false) {\n      return undefined;\n    }\n",
+      "specs": [
+        "tests/unit/ai-run-abort.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-run-signal-not-in-tool-context",
+      "defect": "11.48.2 — a run's tools and completions got no signal, so neither could stop when the client of the run had gone.",
+      "file": "src/core/modules/ai/services/core-ai.service.ts",
+      "find": "      ...(signal ? { signal } : {}),\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/ai-run-abort.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-oauth-prune-removes-clients-in-use",
+      "defect": "11.48.2 — the prune of abandoned client registrations must keep every client with a refresh token or a pending code: removing it signs its user out at the next refresh.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    const abandoned = ids.filter((id) => !inUse.has(id));\n",
+      "replace": "    const abandoned = ids;\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-client-prune.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-oauth-authorize-path-quadratic-trim",
+      "defect": "11.48.2 (12.16.1 on the 12.x line) — the MCP OAuth router's /authorize guard trimmed trailing slashes with /\\/+$/. The router is mounted at the root, so with ai.mcp.oauth on every request no route answered ran the regex: an anonymous request with 16,000 slashes in its path blocked the event loop for about 0.1 s.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-oauth.helper.ts",
+      "find": "  return withoutTrailingSlashes(String(path ?? '').toLowerCase()) === '/authorize';\n",
+      "replace": "  return String(path ?? '').toLowerCase().replace(/\\/+$/, '') === '/authorize';\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-error-redirect.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-run-cancelled-skips-audit",
+      "defect": "11.48.2 (pre-release review) — a completion cancelled because the client left threw out of the run past the audit: closing the connection mid-call ran tools without an aiInteractions record and outside the token budget.",
+      "file": "src/core/modules/ai/services/core-ai.service.ts",
+      "find": "      if (!context.signal?.aborted) {\n        throw error;\n      }\n",
+      "replace": "      if (context.signal) {\n        throw error;\n      }\n",
+      "specs": [
+        "tests/unit/ai-run-abort.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-run-cancelled-turn-persisted",
+      "defect": "11.48.2 (pre-release review) — a plan-mode run whose client left was stored in the conversation with its fallback text (\"Done.\" for a plan that ran nothing), which the user's history and the model's next turn read as an answer.",
+      "file": "src/core/modules/ai/services/core-ai.service.ts",
+      "find": "    if (!context.signal?.aborted) {\n      await this.persistTurn(input, response);\n    }\n",
+      "replace": "    if (true) {\n      await this.persistTurn(input, response);\n    }\n",
+      "specs": [
+        "tests/unit/ai-run-abort.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-run-cancelled-auto-turn-persisted",
+      "defect": "11.48.2 (pre-release review) — an auto-mode run whose client left was stored in the conversation with the no_final_answer fallback, even after a tool had run.",
+      "file": "src/core/modules/ai/services/core-ai.service.ts",
+      "find": "      !pendingQuestion &&\n      !context.signal?.aborted\n    ) {\n",
+      "replace": "      !pendingQuestion &&\n      true\n    ) {\n",
+      "specs": [
+        "tests/unit/ai-run-abort.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-run-aborted-by-finished-response",
+      "defect": "11.48.2 (pre-release review) — a run that outlives its HTTP response on purpose was cancelled: Node closes a response after a normal end too, and the run signal read that close as the client leaving.",
+      "file": "src/core/common/helpers/client-gone.helper.ts",
+      "find": "export function clientGoneSignal(res: Response): AbortSignal {\n  const controller = new AbortController();\n",
+      "replace": "export function clientGoneSignal(res: Response): AbortSignal {\n  return downloadAbortSignal(res);\n  const controller = new AbortController();\n",
+      "specs": [
+        "tests/unit/ai-run-abort.spec.ts"
       ],
       "driverSpecific": false
     }

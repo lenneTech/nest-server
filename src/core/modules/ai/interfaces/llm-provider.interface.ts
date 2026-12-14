@@ -145,6 +145,12 @@ export interface LlmCompletionOptions {
 
   /** Per-request timeout in milliseconds. */
   timeoutMs?: number;
+
+  /**
+   * Cancels the call (11.48.2). Honoured by `OpenAiCompatibleProvider`; a provider that ignores it still ends at
+   * `timeoutMs`. `CoreAiService` passes the run's signal, which fires when the client of the run has gone.
+   */
+  abortSignal?: AbortSignal;
 }
 
 /**
