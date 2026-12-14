@@ -84,8 +84,10 @@ When copying:
   becomes `'../user/user.service'` if you copy `tools/` one level shallower; the
   reference structure assumes `tools/` is a sub-folder of `ai/`).
 - For each tool: declare `name` / `description` / `parameters` (JSON-Schema) /
-  `roles`; flag mutating ones with `mutating: true` and irreversible ones with
-  `destructive: true`.
+  `roles`; flag mutating ones with `mutating: true`, irreversible ones with
+  `destructive: true`, and those that only read with `readOnly: true` (12.17.2 — MCP
+  clients run them without asking, and Claude's connector directory wants a hint on every
+  tool). Give a `title` where the name in words ("Find users") does not read well.
 - **A tool that performs the action of a REST route takes the route's roles**
   (12.17.0): `readonly roles = rolesOfRoute(OfferController, 'findOne')` — declared
   once on the route, read as strictly as the guards decide them, so the tool can never
@@ -301,8 +303,8 @@ redirected.
 Only when the project wants one of the integrations (README → "NestJS AI and the AI SDK"):
 
 - [ ] Install exactly what the integration needs, in the tested range: `ai` (`>=7.0.0 <8`) for
-      `registerAiSdkModel()`; additionally `@nestjs/ai` (`>=0.0.2 <0.0.3`) and `@nestjs/resilience`
-      (`>=0.0.3 <0.0.4`) for `providerType: 'nestjs-ai'` and `ai.agentFunctions`, with `AiModule.forRoot({ models })`
+      `registerAiSdkModel()`; additionally `@nestjs/ai` (`>=0.0.2 <2`) and `@nestjs/resilience`
+      (`>=0.0.3 <2`) for `providerType: 'nestjs-ai'` and `ai.agentFunctions`, with `AiModule.forRoot({ models })`
       imported. Outside the range the boot (or the first call) fails with `AiSdkPackageError` naming it.
 - [ ] `registerAiSdkModel()`: hand the provider the `fetch` from the builder context — otherwise
       `ai.allowedBaseUrlHosts` does not cover it.

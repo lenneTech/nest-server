@@ -17,6 +17,8 @@ export class GetUserAiTool extends AiTool {
   readonly description =
     'Get a single user by id. Regular users can only access their own data; admins can access any user.';
   readonly name = 'get_user';
+  /** Only reads: MCP clients may run it without asking (`readOnlyHint: true`, 12.17.2) */
+  readonly readOnly = true;
   readonly parameters = {
     properties: {
       id: { description: 'The user id', type: 'string' },

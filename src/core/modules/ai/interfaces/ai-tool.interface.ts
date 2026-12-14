@@ -26,6 +26,13 @@ export interface AiToolContext {
    * so authorization, field filtering and tenant context are preserved.
    */
   serviceOptions: ServiceOptions;
+
+  /**
+   * Fires when the run is cancelled (12.17.2): the client of a chat run closed the connection, or the MCP client
+   * cancelled the call. Pass it on to `fetch()` and long database work; a tool that changes data decides itself
+   * whether to stop half-way.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -126,6 +133,12 @@ export interface IAiTool {
    */
   authorize?(args: Record<string, any>, context: AiToolContext): Promise<AiToolAuthorization | boolean>;
 
+  /**
+   * Calling the tool again with the same arguments has no further effect (12.17.2). Only an MCP hint
+   * (`idempotentHint`); it changes nothing about confirmation.
+   */
+  readonly idempotent?: boolean;
+
   /** Unique tool name (snake_case recommended, stable across versions). */
   readonly name: string;
 
@@ -137,11 +150,30 @@ export interface IAiTool {
   readonly parameters: Record<string, any>;
 
   /**
+   * The tool reaches systems beyond the server's own data — a web search, another company's API (12.17.2). Only an
+   * MCP hint (`openWorldHint`).
+   */
+  readonly openWorld?: boolean;
+
+  /**
+   * The tool only reads (12.17.2). MCP clients may run a read-only tool without asking (`readOnlyHint: true`), so set
+   * it only where `execute()` writes nothing. Ignored, with a warning at registration, next to `mutating` or
+   * `destructive`. Without it a tool is advertised as possibly writing (`readOnlyHint: false`).
+   */
+  readonly readOnly?: boolean;
+
+  /**
    * Roles required to see and run the tool. Use {@link RoleEnum.S_EVERYONE} for
    * public tools, {@link RoleEnum.S_USER} for any authenticated user, or real
    * roles (e.g. `RoleEnum.ADMIN`) for privileged tools.
    */
   readonly roles: (RoleEnum | string)[];
+
+  /**
+   * The human-readable name MCP clients show (12.17.2; Claude's connector directory requires one). Default: the name in
+   * words (`find_users` → "Find users").
+   */
+  readonly title?: string;
 
   /**
    * An MCP App for the tool's result (12.17.0): the host (Claude Desktop, claude.ai) renders this HTML next to the

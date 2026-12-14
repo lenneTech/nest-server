@@ -80,7 +80,7 @@ const user = { id: 'user-1', roles: [RoleEnum.ADMIN] };
 function recordTool(
   name: string,
   authorize: IAiTool['authorize'],
-  flags: Partial<Pick<IAiTool, 'destructive' | 'mutating'>> = {},
+  flags: Partial<Pick<IAiTool, 'destructive' | 'idempotent' | 'mutating' | 'openWorld' | 'readOnly' | 'title'>> = {},
 ) {
   const executed: { args: Record<string, any>; authorization: unknown }[] = [];
   const tool: IAiTool = {
@@ -485,10 +485,42 @@ describe('MCP tools/call: authorize() and the confirmation gate', () => {
     );
 
     expect(annotations).toEqual({
-      delete_record: { destructiveHint: true, readOnlyHint: false },
-      read_record: undefined,
-      update_record: { destructiveHint: false, readOnlyHint: false },
+      delete_record: { destructiveHint: true, readOnlyHint: false, title: 'Delete record' },
+      read_record: { readOnlyHint: false, title: 'Read record' },
+      update_record: { destructiveHint: false, readOnlyHint: false, title: 'Update record' },
     });
+  });
+
+  /**
+   * @regression   12.17.2 — tools/list carried no `title` and no annotation for an unflagged tool, and nothing could
+   *   declare a tool read-only: Claude's connector directory flags every tool without a title and a readOnlyHint or
+   *   destructiveHint, and a client asked before every call of a tool that only reads.
+   * @seen-failing Leave the title out of mcpToolAnnotations() in
+   *   src/core/modules/ai/helpers/ai-mcp-tool-annotations.helper.ts — registered as mutation
+   *   `ai-mcp-tool-annotations-without-title`; let `readOnly` win over a write flag in isReadOnlyTool() — mutation
+   *   `ai-mcp-read-only-beats-write-flag`.
+   */
+  it('gives every tool a title and declares read-only only where nothing says the tool writes', () => {
+    const registry = new AiToolRegistry();
+    registry.register(recordTool('list_records', undefined, { openWorld: false, readOnly: true }).tool);
+    registry.register(recordTool('sync_records', undefined, { idempotent: true, mutating: true, readOnly: true }).tool);
+    registry.register(recordTool('purgeRecords', undefined, { destructive: true, title: '  Purge every record  ' }).tool);
+
+    const listed = new CoreAiMcpService(registry).mcpListTools(user);
+    const byName = Object.fromEntries(listed.map((t) => [t.name, t]));
+
+    expect(byName.list_records.annotations).toEqual({ openWorldHint: false, readOnlyHint: true, title: 'List records' });
+    // readOnly next to mutating: the write flag wins, a client must not run it unasked
+    expect(byName.sync_records.annotations).toEqual({
+      destructiveHint: false,
+      idempotentHint: true,
+      readOnlyHint: false,
+      title: 'Sync records',
+    });
+    expect(byName.purgeRecords.annotations).toEqual({ destructiveHint: true, readOnlyHint: false, title: 'Purge every record' });
+    for (const tool of listed) {
+      expect(tool.title, `${tool.name} carries a top-level title`).toBe(tool.annotations.title);
+    }
   });
 
   /**

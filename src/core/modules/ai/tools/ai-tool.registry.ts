@@ -50,6 +50,13 @@ export class AiToolRegistry {
     if (this.tools.has(tool.name)) {
       this.logger.warn(`AI tool "${tool.name}" is being overridden.`);
     }
+    if (tool.readOnly === true && (tool.mutating === true || tool.destructive === true)) {
+      // A client may run a read-only tool without asking, so the write flag wins (mcpToolAnnotations())
+      this.logger.warn(
+        `AI tool "${tool.name}" declares readOnly next to ${tool.destructive === true ? 'destructive' : 'mutating'}; ` +
+          'it is advertised as writing (readOnlyHint: false).',
+      );
+    }
     this.tools.set(tool.name, withStandardSchemaParameters(tool));
     this.logger.debug(`Registered AI tool: ${tool.name}`);
   }

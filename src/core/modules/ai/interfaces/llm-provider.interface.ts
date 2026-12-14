@@ -147,8 +147,9 @@ export interface LlmCompletionOptions {
   timeoutMs?: number;
 
   /**
-   * Cancels the call (12.10.0). Honoured by the AI SDK transport (`AiSdkProvider`); a provider that ignores it still
-   * ends at `timeoutMs`.
+   * Cancels the call (12.10.0). Honoured by the AI SDK transport (`AiSdkProvider`) and, since 12.17.2, by
+   * `OpenAiCompatibleProvider`; a provider that ignores it still ends at `timeoutMs`. `CoreAiService` passes the run's
+   * signal, which fires when the client of the run has gone.
    */
   abortSignal?: AbortSignal;
 }

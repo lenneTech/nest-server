@@ -47,7 +47,12 @@ interface AgentFunctionEntry {
 }
 
 interface AiToolsLike {
-  call(name: string, input: unknown, caller?: { request?: unknown }): Promise<unknown>;
+  call(
+    name: string,
+    input: unknown,
+    caller?: { request?: unknown },
+    options?: { abortSignal?: AbortSignal },
+  ): Promise<unknown>;
   readonly tools: ReadonlyMap<string, AgentFunctionEntry>;
 }
 
@@ -150,19 +155,29 @@ export class CoreAiAgentFunctionBridge implements OnApplicationBootstrap {
       }),
       description: entry.description ?? `Agent function ${name}`,
       destructive: extras.destructive === true,
-      execute: async (args: Record<string, any>) => {
+      execute: async (args: Record<string, any>, context?: AiToolContext) => {
         const request = RequestContext.getRequest();
         try {
-          return await aiTools.call(name, args ?? {}, request ? { request } : {});
+          // The run's signal (12.17.2): `AgentFunctionContext.signal` fires when the client has gone
+          return await aiTools.call(
+            name,
+            args ?? {},
+            request ? { request } : {},
+            context?.signal ? { abortSignal: context.signal } : undefined,
+          );
         } catch (error) {
           // AiToolError: the message is what @nestjs/ai lets a model read (an HttpException's, else a generic one)
           throw new Error((error as Error)?.message || `Agent function "${name}" failed`, { cause: error });
         }
       },
+      ...(typeof extras.idempotent === 'boolean' && { idempotent: extras.idempotent }),
       mutating: extras.mutating === true || extras.destructive === true,
       name,
+      ...(typeof extras.openWorld === 'boolean' && { openWorld: extras.openWorld }),
       parameters: parameters && typeof parameters === 'object' ? parameters : { properties: {}, type: 'object' },
+      ...(extras.readOnly === true && { readOnly: true }),
       roles,
+      ...(typeof extras.title === 'string' && extras.title.trim() && { title: extras.title.trim() }),
     };
   }
 }

@@ -13,8 +13,8 @@ import { join } from 'node:path';
 
 /** The version ranges each package was tested with: `[lowest inclusive, highest exclusive]`. */
 export const AI_SDK_TESTED_RANGES = {
-  '@nestjs/ai': ['0.0.2', '0.0.3'],
-  '@nestjs/resilience': ['0.0.3', '0.0.4'],
+  '@nestjs/ai': ['0.0.2', '2.0.0'],
+  '@nestjs/resilience': ['0.0.3', '2.0.0'],
   ai: ['7.0.0', '8.0.0'],
 } as const satisfies Record<string, readonly [string, string]>;
 

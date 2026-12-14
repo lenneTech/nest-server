@@ -138,7 +138,7 @@ async function mountRouter(
     });
   }
 
-  use(guardErrorRedirects(router as (req: any, res: any, next: (error?: unknown) => void) => void));
+  use(guardErrorRedirects(router as (req: any, res: any, next: (error?: unknown) => void) => void, issuerUrl.href));
   const mounted: IMountedMcpOAuth = {
     authBasePath: options.authBasePath,
     baseUrl: baseUrl.replace(/\/$/, ''),
@@ -184,13 +184,39 @@ function markAuthorizeReached(provider: { authorize?: (...args: any[]) => Promis
  */
 function guardErrorRedirects(
   router: (req: any, res: any, next: (error?: unknown) => void) => void,
+  issuer: string,
 ): (req: any, res: any, next: (error?: unknown) => void) => void {
   return (req, res, next) => {
     if (isMcpAuthorizePath(req.path)) {
-      refuseUnvouchedErrorRedirects(res);
+      refuseUnvouchedErrorRedirects(res, issuer);
+    } else if (isAuthorizationServerMetadataPath(req.path)) {
+      extendAuthorizationServerMetadata(res);
     }
     router(req, res, next);
   };
+}
+
+/**
+ * What this authorization server adds to the metadata the SDK serves (RFC 8414): every authorization response names
+ * its issuer (`iss`, RFC 9207, 12.17.2), which lets a client tell this server's answers from another one's (MCP
+ * 2026-07-28: clients MUST compare a present `iss` with the issuer they started at).
+ */
+export const MCP_OAUTH_METADATA_ADDITIONS: Readonly<Record<string, unknown>> = Object.freeze({
+  authorization_response_iss_parameter_supported: true,
+});
+
+/** Whether an Express request path is the authorization server metadata (RFC 8414), case and trailing slashes ignored */
+function isAuthorizationServerMetadataPath(path: unknown): boolean {
+  return withoutTrailingSlashes(String(path ?? '').toLowerCase()) === '/.well-known/oauth-authorization-server';
+}
+
+/** Merges {@link MCP_OAUTH_METADATA_ADDITIONS} into the metadata document the SDK answers with */
+function extendAuthorizationServerMetadata(res: { json: (body: unknown) => unknown }): void {
+  const json = res.json.bind(res);
+  res.json = (body: unknown) =>
+    json(
+      body && typeof body === 'object' && !Array.isArray(body) ? { ...body, ...MCP_OAUTH_METADATA_ADDITIONS } : body,
+    );
 }
 
 /**
@@ -201,25 +227,32 @@ export function isMcpAuthorizePath(path: unknown): boolean {
   return withoutTrailingSlashes(String(path ?? '').toLowerCase()) === '/authorize';
 }
 
-/** Answers an error redirect of the SDK directly unless the request reached the provider's `authorize` */
-function refuseUnvouchedErrorRedirects(res: any): void {
+/**
+ * Answers an error redirect of the SDK directly unless the request reached the provider's `authorize`, and adds the
+ * issuer (`iss`, RFC 9207, 12.17.2) to every authorization response that does go out — the code and every error.
+ */
+function refuseUnvouchedErrorRedirects(res: any, issuer: string): void {
   const redirect = res.redirect.bind(res);
   res.redirect = (...args: unknown[]) => {
-    const target = typeof args[0] === 'number' ? args[1] : args[0];
-    let error: null | string = null;
-    let description: null | string = null;
+    const statusFirst = typeof args[0] === 'number';
+    const target = statusFirst ? args[1] : args[0];
+    let url: null | URL = null;
     try {
-      const url = new URL(String(target));
-      error = url.searchParams.get('error');
-      description = url.searchParams.get('error_description');
+      url = new URL(String(target));
     } catch {
       // Not an absolute URL: nothing the SDK's error redirect would produce
     }
+    const error = url?.searchParams.get('error') ?? null;
+    const description = url?.searchParams.get('error_description') ?? null;
     if (error && !res.locals?.[AUTHORIZE_REACHED]) {
       res
         .status(error === 'server_error' ? 500 : 400)
         .json({ error, ...(description ? { error_description: description } : {}) });
       return;
+    }
+    if (url && (error || url.searchParams.has('code'))) {
+      url.searchParams.set('iss', issuer);
+      return statusFirst ? redirect(args[0], url.href) : redirect(url.href);
     }
     return redirect(...args);
   };

@@ -402,6 +402,39 @@ describe('MCP OAuth endpoints — mounted by CoreModule inside app.init()', () =
   });
 
   /**
+   * @regression   12.17.2 — authorization responses carried no `iss` (RFC 9207), so a client talking to several
+   *   authorization servers could not tell which one answered (MCP 2026-07-28: clients MUST compare a present `iss`).
+   * @seen-failing Leave the issuer off the redirect in refuseUnvouchedErrorRedirects() in
+   *   src/core/modules/ai/helpers/ai-mcp-oauth.helper.ts — registered as mutation `mcp-oauth-response-without-iss`;
+   *   serve the SDK's metadata unchanged — mutation `mcp-oauth-metadata-without-iss-flag`.
+   */
+  it('names its issuer in every authorization response, the code and the refusal, and says so in its metadata', async () => {
+    await boot({ service: ConsentingOAuthService });
+    const { params } = await authorizationRequest();
+
+    const metadata = await http().get('/.well-known/oauth-authorization-server');
+    expect(metadata.body.authorization_response_iss_parameter_supported).toBe(true);
+    expect(metadata.body.issuer).toBe(`${BASE_URL}/`);
+
+    const declined = await http()
+      .post('/authorize')
+      .type('form')
+      .send({ ...params, csrf: 'csrf-ok', decision: 'decline' });
+    const refusal = new URL(declined.headers.location);
+    expect(refusal.searchParams.get('error')).toBe('access_denied');
+    expect(refusal.searchParams.get('iss')).toBe(metadata.body.issuer);
+
+    const approved = await http()
+      .post('/authorize')
+      .type('form')
+      .send({ ...params, csrf: 'csrf-ok', decision: 'approve' });
+    const redirect = new URL(approved.headers.location);
+    expect(redirect.searchParams.get('code')).toBeTruthy();
+    expect(redirect.searchParams.get('state')).toBe('state-1');
+    expect(redirect.searchParams.get('iss')).toBe(metadata.body.issuer);
+  });
+
+  /**
    * @regression   11.43.0 (pre-release review) — a consent that issued the code on GET (what the
    *   documentation described: signed in, save the code, redirect) let any link a signed-in user
    *   opened authorize an attacker's client: the attacker registers a client with its own redirect

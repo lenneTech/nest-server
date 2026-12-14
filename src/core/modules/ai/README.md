@@ -185,7 +185,7 @@ the child runs in a temp dir so no `CLAUDE.md`/settings leak into the context. S
 Three opt-in integrations with `@nestjs/ai` / the AI SDK (`ai`). All three packages — `ai`, `@nestjs/ai`,
 `@nestjs/resilience` — are **optional peers**: a project that installs none of them loads nothing new. Each is loaded
 lazily on first use and checked against the range this release was tested with (`AI_SDK_TESTED_RANGES`:
-`ai >=7.0.0 <8`, `@nestjs/ai >=0.0.2 <0.0.3`, `@nestjs/resilience >=0.0.3 <0.0.4`) and for the members the framework
+`ai >=7.0.0 <8`, `@nestjs/ai >=0.0.2 <2`, `@nestjs/resilience >=0.0.3 <2`) and for the members the framework
 calls; outside it the call (or the boot, for `ai.agentFunctions` and `registerAiSdkModel()`) fails with
 `AiSdkPackageError` naming the range — never a quiet misbehaviour of a 0.x release.
 
@@ -194,6 +194,9 @@ calls; outside it the call (or the boot, for `ai.agentFunctions` and `registerAi
 SDK with `@nestjs/resilience` retries (3 attempts on what the provider marks retryable) and the connection's timeout.
 Why not `AiService.generateText()`: it offers only `@AgentFunction()` methods as tools and runs them itself, and the
 method that returns tool calls unrun (`callModel()`) is `@internal` — the module's own gates must decide every call.
+The model comes from `AiModels.get()` as it is: the settings `AiModule.forRoot({ models })` gives a model there —
+fallback models, `pricing`, `timeout` / `retry`, `maxOutputTokens`, `providerOptions`, `headers`, `onUsage` — apply to
+`AiService` calls only, not to this connection, whose timeout and retries are the connection's own.
 
 **An AI SDK provider for database-managed connections** (encrypted keys, per tenant):
 
@@ -513,6 +516,20 @@ factory.registerBuilder('my-provider', (conn) => new MyProvider(conn));
   (admin-readable via `findAiInteractions` / `getAiInteraction`).
 - **Streaming**: `POST /ai/stream` returns Server-Sent Events (`action`, `token`,
   `final`, `error`). `CoreAiService.promptStream()` powers it.
+- **A client that leaves ends the run** (12.17.2): a run that belongs to an HTTP request
+  (`/ai/prompt`, `/ai/stream`, GraphQL over HTTP) carries a signal that fires once the
+  client has gone (`clientGoneSignal()`). The agent loop asks the model nothing more and
+  runs no further tool; the completion in flight is cancelled (`abortSignal`, honoured by
+  the OpenAI-compatible and the AI SDK transport) and every tool gets it as
+  `AiToolContext.signal` — agent functions as `AgentFunctionContext.signal`, MCP tools from
+  the client's cancellation. The run is still recorded with what it used (audit and
+  budget count its tool calls and tokens, plus the estimated input of the cancelled call)
+  and then ends with status 499 — closing the connection never takes a run out of the
+  budget or the audit (`completeInRun()`). Such a run is not stored in the conversation:
+  its text is a fallback, not an answer. Only a response the server has not ended can lose
+  its client — a run that outlives its response on purpose (started from a listener of the
+  request, or after a `202`) keeps going. A tool that changes data decides itself whether
+  to stop half-way; pass the signal to `fetch()` and long database work.
 
 ## Plan mode (pre-flight permission validation, all-or-nothing)
 
@@ -887,10 +904,20 @@ Only `false` switches the default off and only `enforced: true` enforces — a m
 never relaxes the gate. `authorize()` and the admin's `deny` / `ask` rules apply whatever
 the switch says.
 
-`tools/list` gives a `destructive` tool `annotations: { destructiveHint: true, readOnlyHint: false }`
-and a `mutating` one `{ destructiveHint: false, readOnlyHint: false }` — hints for the client's own
-UI, not a security boundary. A tool with neither flag carries no annotations: it may still write,
-so it is never advertised as read-only, and clients keep the spec's cautious defaults.
+`tools/list` gives every tool a `title` and `annotations` (12.17.2) — hints for the client's own UI,
+not a security boundary:
+
+| Tool declares                             | `annotations`                                                                                                                                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `readOnly: true` (and neither write flag) | `{ readOnlyHint: true, title }` — the client may run it without asking                                                                       |
+| `destructive: true`                       | `{ destructiveHint: true, readOnlyHint: false, title }`                                                                                      |
+| `mutating: true`                          | `{ destructiveHint: false, readOnlyHint: false, title }`                                                                                     |
+| none of them                              | `{ readOnlyHint: false, title }` — it may write, so it is never advertised as read-only, and the spec's cautious default (destructive) stays |
+
+`title` is `IAiTool.title`, else the name in words (`find_users` → "Find users"); `idempotent` and
+`openWorld` add `idempotentHint` / `openWorldHint`. `readOnly` next to a write flag counts as writing
+and is warned about at registration. Claude's connector directory requires the title and the hint on
+every tool, so set `readOnly: true` on every tool that only reads.
 
 The confirmation keeps the model from acting without the user; it cannot stop a hostile
 client, which holds the user's credential and could call the API directly. The boundary
@@ -942,6 +969,14 @@ tokens. The stores live wherever `database` routes the models `AiMcpOAuthClient`
 and `AiMcpOAuthRefreshToken` (MongoDB collections, or SQL tables). An authorization code is refused
 on read once it is older than ten minutes, on both databases — never only by a TTL index, which
 deletes late; on SQL the expiry sweep removes old codes, on MongoDB the TTL index does.
+
+Since 12.17.2 every authorization response — the code and every refusal — names the issuer (`iss`, RFC 9207), and
+the metadata says so (`authorization_response_iss_parameter_supported: true`); a client that talks to several
+authorization servers compares it with the issuer it started at (MCP 2026-07-28 requires that). Client registrations
+that never led to a grant — older than a day, without a refresh token or a pending code — are removed in the
+background, at most once an hour, when a new client registers (`pruneAbandonedClients()`, also callable): Dynamic
+Client Registration makes a client register anew for every fresh connection, and abandoned sign-ins left one record
+each for good.
 
 ```typescript
 // config.env.ts — that is all: endpoints, consent page and sign-in come with it

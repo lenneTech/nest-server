@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { ServiceOptions } from '../../../common/interfaces/service-options.interface.js';
 import { ConfigService } from '../../../common/services/config.service.js';
@@ -8,11 +9,13 @@ import {
   RateLimitStore,
   RedisRateLimitStore,
 } from '../../../common/services/rate-limit-store.js';
+import { clientGoneSignal } from '../../../common/helpers/client-gone.helper.js';
 import { RequestContext } from '../../../common/services/request-context.service.js';
 import { ErrorCode } from '../../error-code/index.js';
 import { authorizeToolCall, toolRequiresConfirmation } from '../helpers/ai-tool-authorization.helper.js';
 import { AiToolAuthorization, AiToolContext, AiToolResult, IAiTool } from '../interfaces/ai-tool.interface.js';
 import { LlmMessage, LlmResponse, LlmToolCall } from '../interfaces/llm-provider.interface.js';
+import type { ILlmProvider, LlmCompletionOptions, LlmToolSchema } from '../interfaces/llm-provider.interface.js';
 import { ResolvedAiConnection } from '../interfaces/resolved-ai-connection.interface.js';
 import { CoreAiAction } from '../models/core-ai-action.model.js';
 import { CoreAiResponse } from '../models/core-ai-response.model.js';
@@ -159,10 +162,69 @@ export class CoreAiService {
     if (hooks?.onAction) {
       run.onAction = hooks.onAction;
     }
-    const response = mode === 'plan' ? await this.runPlan(resolvedInput, run) : await this.runAuto(resolvedInput, run);
+    let response: CoreAiResponse;
+    try {
+      response = mode === 'plan' ? await this.runPlan(resolvedInput, run) : await this.runAuto(resolvedInput, run);
+    } catch (error) {
+      // The client left during the run (12.17.2): nobody reads an answer, so the abort ends it as a client error
+      if (run.context.signal?.aborted) {
+        throw new HttpException('Client closed the request', 499);
+      }
+      throw error;
+    }
+    // A run whose client left ended early and was recorded (audit, budget) with what it used; nobody reads the answer
+    if (run.context.signal?.aborted) {
+      throw new HttpException('Client closed the request', 499);
+    }
     // Attach the compact token-budget summary after the run was recorded.
     await this.attachBudgetSummary(response, run);
     return response;
+  }
+
+  /**
+   * The signal of a run (12.17.2): it fires when the client of the HTTP request the run belongs to has gone — the
+   * browser closed the stream or the connection. `CoreAiService` stops the agent loop then and hands it to every
+   * completion (`abortSignal`) and tool (`AiToolContext.signal`). `undefined` without an HTTP request (a GraphQL
+   * WebSocket, a job), where nothing tells a gone client apart.
+   */
+  protected runAbortSignal(): AbortSignal | undefined {
+    const res = (RequestContext.getRequest() as undefined | { res?: Response })?.res;
+    return res && typeof (res as { once?: unknown }).once === 'function' ? clientGoneSignal(res) : undefined;
+  }
+
+  /**
+   * One completion of a run, cancelled by the run's signal (12.17.2). Answers `undefined` when the client has gone:
+   * the caller ends the run with what it has, so the run is still recorded — audit and budget — instead of leaving
+   * through an exception that skipped both (closing the connection mid-call would otherwise run tools uncounted). The
+   * cancelled call's input was sent, so it counts with its estimated prompt tokens.
+   */
+  protected async completeInRun(
+    provider: ILlmProvider,
+    messages: LlmMessage[],
+    tools: LlmToolSchema[],
+    options: LlmCompletionOptions,
+    context: AiToolContext,
+    usage: { completionTokens: number; promptTokens: number; totalTokens: number },
+  ): Promise<LlmResponse | undefined> {
+    if (context.signal?.aborted) {
+      return undefined;
+    }
+    try {
+      return await provider.chat(
+        messages,
+        tools,
+        context.signal ? { ...options, abortSignal: context.signal } : options,
+      );
+    } catch (error) {
+      if (!context.signal?.aborted) {
+        throw error;
+      }
+      const promptTokens = this.estimateTokens(JSON.stringify(messages));
+      usage.promptTokens += promptTokens;
+      usage.totalTokens += promptTokens;
+      this.logger.debug('AI completion cancelled: the client of the run has gone');
+      return undefined;
+    }
   }
 
   /**
@@ -366,10 +428,12 @@ export class CoreAiService {
     }
 
     // Only forward currentUser + language to tools (never the full serviceOptions).
+    const signal = this.runAbortSignal();
     const context: AiToolContext = {
       currentUser,
       language: serviceOptions?.language,
       serviceOptions: { currentUser, language: serviceOptions?.language },
+      ...(signal ? { signal } : {}),
     };
 
     // Load prior turns for multi-turn conversations (owner-checked).
@@ -499,6 +563,11 @@ export class CoreAiService {
     const runDeadlineExceeded = () => maxRunMs > 0 && Date.now() - runStartedAt >= maxRunMs;
 
     while (iterations < maxIterations) {
+      if (context.signal?.aborted) {
+        // The client of the run has gone (12.17.2): no further completion or tool call is paid for nobody
+        this.logger.debug(`AI run stopped at iteration ${iterations}/${maxIterations}: its client has gone`);
+        break;
+      }
       if (iterations > 0 && runDeadlineExceeded()) {
         this.logger.warn(
           `AI run stopped after ${Date.now() - runStartedAt}ms (ai.maxRunMs=${maxRunMs}) at iteration ` +
@@ -511,11 +580,17 @@ export class CoreAiService {
       // LLM-driven compaction first (summarize), then hard trim as a fallback.
       await this.compactMessages(messages, connection, toolTokens);
       this.fitMessagesToContext(messages, connection, toolTokens);
-      const completion = await provider.chat(messages, toolSchemas, {
-        ...jsonMode,
-        maxTokens: connection.defaultMaxTokens,
-        temperature: connection.defaultTemperature,
-      });
+      const completion = await this.completeInRun(
+        provider,
+        messages,
+        toolSchemas,
+        { ...jsonMode, maxTokens: connection.defaultMaxTokens, temperature: connection.defaultTemperature },
+        context,
+        usage,
+      );
+      if (!completion) {
+        break;
+      }
       usage.completionTokens += completion.usage?.completionTokens ?? 0;
       usage.promptTokens += completion.usage?.promptTokens ?? 0;
       usage.totalTokens += completion.usage?.totalTokens ?? 0;
@@ -674,8 +749,16 @@ export class CoreAiService {
     }
 
     // Persist the turn pair for multi-turn conversations (not while awaiting confirmation
-    // or a pending clarifying question — the user hasn't given a real answer yet).
-    if (input.conversationId && this.conversationService && !requiresConfirmation && !pendingQuestion) {
+    // or a pending clarifying question — the user hasn't given a real answer yet — and not
+    // for a run whose client left: its text is a fallback, not an answer, and the next turn
+    // would read it as one; the audit below records what the run did).
+    if (
+      input.conversationId &&
+      this.conversationService &&
+      !requiresConfirmation &&
+      !pendingQuestion &&
+      !context.signal?.aborted
+    ) {
       const owner = currentUser?.id;
       await this.conversationService.appendMessage(
         input.conversationId,
@@ -732,7 +815,10 @@ export class CoreAiService {
     });
 
     this.fitMessagesToContext(messages, connection);
-    const planCompletion = await provider.chat(messages, [], chatOptions);
+    // A cancelled plan call plans nothing, and the run is recorded with what it used (12.17.2)
+    const planCompletion = (await this.completeInRun(provider, messages, [], chatOptions, context, usage)) ?? {
+      text: '',
+    };
     this.accumulateUsage(usage, planCompletion);
 
     const parsed = this.extractJsonObject(planCompletion.text);
@@ -801,7 +887,15 @@ export class CoreAiService {
     // `buildPlanSystemPrompt` drops `output_contract` — so the summary is a
     // natural-language answer and must not be forced into JSON.
     this.fitMessagesToContext(messages, connection);
-    const finalCompletion = await provider.chat(messages, [], { ...chatOptions, jsonResponse: false });
+    // Cancelled after the steps ran: the run still answers from the plan's summary and is recorded (12.17.2)
+    const finalCompletion = (await this.completeInRun(
+      provider,
+      messages,
+      [],
+      { ...chatOptions, jsonResponse: false },
+      context,
+      usage,
+    )) ?? { text: '' };
     this.accumulateUsage(usage, finalCompletion);
     // Same residue guard as `runAuto`: this call sits directly after a TOOL_RESULTS
     // push, so an echo of those results is the likeliest off-contract output — and
@@ -1082,10 +1176,17 @@ export class CoreAiService {
 
   /**
    * Append the user + assistant turns to the conversation of the run's user (skipped while awaiting
-   * confirmation or when denied).
+   * confirmation, when denied, and for a run whose client left: its text is a fallback such as "Done." for a plan that
+   * ran nothing, which the next turn would read as an answer — the audit records the run).
    */
   protected async persistTurn(input: CoreAiPromptInput, response: CoreAiResponse, run: AiRunContext): Promise<void> {
-    if (input.conversationId && this.conversationService && !response.requiresConfirmation && !response.denied) {
+    if (
+      input.conversationId &&
+      this.conversationService &&
+      !response.requiresConfirmation &&
+      !response.denied &&
+      !run?.context?.signal?.aborted
+    ) {
       const owner = run?.currentUser?.id;
       await this.conversationService.appendMessage(
         input.conversationId,
