@@ -6017,6 +6017,28 @@
       "driverSpecific": false
     },
     {
+      "id": "tenant-purge-keeps-mcp-grants-unit",
+      "defect": "12.19.1 \u2014 MCP OAuth codes and refresh tokens bound to a tenant at the consent survived purgeTenantData(): dead credentials for a tenant that no longer exists, alive again should a tenant be created under the same id.",
+      "file": "src/core/modules/tenant/core-tenant.service.ts",
+      "find": "  { access: true, model: AI_MCP_OAUTH_CODE_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },\n  { access: true, model: AI_MCP_OAUTH_REFRESH_TOKEN_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/tenant-purge.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-purge-keeps-mcp-grants-e2e",
+      "defect": "12.19.1 \u2014 MCP OAuth codes and refresh tokens bound to a tenant at the consent survived purgeTenantData(): dead credentials for a tenant that no longer exists, alive again should a tenant be created under the same id. The e2e half: the real stores of every database the suite runs on.",
+      "file": "src/core/modules/tenant/core-tenant.service.ts",
+      "find": "  { access: true, model: AI_MCP_OAUTH_CODE_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },\n  { access: true, model: AI_MCP_OAUTH_REFRESH_TOKEN_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },\n",
+      "replace": "",
+      "specs": [
+        "tests/ai-mcp-oauth-tenant.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "tenant-purge-frees-connection",
       "defect": "12.3.0 \u2014 an empty AI connection tenantIds list means every tenant: removing the deleted tenant from a list it was alone in hands the connection, API key included, to all tenants.",
       "file": "src/core/modules/tenant/core-tenant.service.ts",
