@@ -86,6 +86,7 @@ import { applyFileRoles, warnOnPresignedDownloadsWithRestrictedRoles } from './c
 import { CoreHealthCheckModule } from './core/modules/health-check/core-health-check.module.js';
 import { CoreHubModule } from './core/modules/hub/core-hub.module.js';
 import { isHubEnabled, isHubQueriesEnabled } from './core/modules/hub/hub-config.helper.js';
+import { CoreDownloadTicketModule } from './core/modules/download-ticket/core-download-ticket.module.js';
 import { CoreMailOutboxModule } from './core/modules/mail-outbox/core-mail-outbox.module.js';
 import { CorePermissionsModule } from './core/modules/permissions/core-permissions.module.js';
 import { CoreSystemSetupModule } from './core/modules/system-setup/core-system-setup.module.js';
@@ -776,6 +777,23 @@ export class CoreModule implements NestModule {
           ...overrides?.mailOutbox,
           path: typeof mailOutboxConfig === 'object' ? mailOutboxConfig.path : undefined,
           roles: typeof mailOutboxConfig === 'object' ? mailOutboxConfig.roles : undefined,
+        }),
+      );
+    }
+
+    // Add CoreDownloadTicketModule when downloadTickets is configured (boolean shorthand, presence implies enabled).
+    // Without it there is no model, no table and no redeem route.
+    const downloadTicketsConfig = config.downloadTickets;
+    if (
+      downloadTicketsConfig === true ||
+      (typeof downloadTicketsConfig === 'object' &&
+        downloadTicketsConfig !== null &&
+        downloadTicketsConfig.enabled !== false)
+    ) {
+      imports.push(
+        CoreDownloadTicketModule.forRoot({
+          ...overrides?.downloadTickets,
+          path: typeof downloadTicketsConfig === 'object' ? downloadTicketsConfig.path : undefined,
         }),
       );
     }

@@ -3138,6 +3138,18 @@ export interface IServerOptions {
   debugProcessInput?: boolean;
 
   /**
+   * One-time download links: a signed-in user asks for a link (`CoreDownloadTicketService.issue()`), the link works
+   * once, for `ttlMinutes`, without a session — for a browser download, an `<a href>` in an app or a link an AI client
+   * shows, where no `Authorization` header goes along. A producer the project registered builds the content when the
+   * link is redeemed, as the ticket's user in its tenant (both checked again). Presence implies enabled — `true` / `{}`
+   * enable it with the defaults, `{ enabled: false }` pre-configures. Absent: no model, no table, no route.
+   *
+   * @see IDownloadTickets
+   * @since 12.19.2
+   */
+  downloadTickets?: boolean | IDownloadTickets;
+
+  /**
    * SMTP and template configuration for sending emails
    */
   email?: {
@@ -4811,6 +4823,40 @@ export interface IMailOutbox {
 }
 
 /**
+ * One-time download links (`downloadTickets`, presence implies enabled). See
+ * `src/core/modules/download-ticket/README.md`.
+ *
+ * @since 12.19.2
+ */
+export interface IDownloadTickets {
+  /**
+   * Pre-configure without enabling.
+   * @default true (when the object is present)
+   */
+  enabled?: boolean;
+
+  /**
+   * The longest lifetime a caller may ask for with `issue(…, { ttlMinutes })`, in minutes. An invalid value (0,
+   * negative, not a number) falls back to the default — never to "unlimited": a link is a bearer credential.
+   * @default 1440
+   */
+  maxTtlMinutes?: number;
+
+  /**
+   * Route prefix of the redeem route (`GET /<path>/<token>`), below the global prefix.
+   * @default 'downloads'
+   */
+  path?: string;
+
+  /**
+   * Lifetime of a link in minutes, at most `maxTtlMinutes`. An invalid value falls back to the default, never to
+   * "unlimited".
+   * @default 15
+   */
+  ttlMinutes?: number;
+}
+
+/**
  * Offline sync (`sync`, presence implies enabled). See `src/core/modules/sync/README.md`.
  *
  * @since 12.2.0
@@ -6072,6 +6118,22 @@ export interface ICoreModuleOverrides {
    * ```
    */
   auditLog?: {
+    controller?: Type<any>;
+    service?: Type<any>;
+  };
+
+  /**
+   * Override the redeem route and/or the service of the download tickets (`downloadTickets` config).
+   *
+   * - `controller` must extend `CoreDownloadTicketController`
+   * - `service` must extend `CoreDownloadTicketService` (e.g. to add an account lock in `mayRedeem()`)
+   *
+   * @example
+   * ```typescript
+   * { downloadTickets: { service: DownloadTicketService } }
+   * ```
+   */
+  downloadTickets?: {
     controller?: Type<any>;
     service?: Type<any>;
   };

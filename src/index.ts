@@ -288,6 +288,11 @@ export * from './core/modules/hub/index.js';
 // Core - Modules - Mail outbox
 // =====================================================================================================================
 
+export * from './core/modules/download-ticket/core-download-ticket.constants.js';
+export * from './core/modules/download-ticket/core-download-ticket.controller.js';
+export * from './core/modules/download-ticket/core-download-ticket.models.js';
+export * from './core/modules/download-ticket/core-download-ticket.module.js';
+export * from './core/modules/download-ticket/core-download-ticket.service.js';
 export * from './core/common/services/mail-outbox.registry.js';
 export * from './core/modules/mail-outbox/core-mail-outbox.constants.js';
 export * from './core/modules/mail-outbox/core-mail-outbox.controller.js';

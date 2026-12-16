@@ -127,9 +127,26 @@ function setup() {
     { boundTenant: '', id: 'r3', token: 'refresh-none' },
     { id: 'r4', token: 'refresh-unbound' },
   ]);
+  const downloadTickets = register('CoreDownloadTicket', { boundTenant: String, tokenHash: String }, [
+    { boundTenant: tenant, id: 'd1', tokenHash: 'hash-a' },
+    { boundTenant: other, id: 'd2', tokenHash: 'hash-b' },
+    { id: 'd3', tokenHash: 'hash-unbound' },
+  ]);
   const guard = { invalidateTenant: vi.fn(), invalidateUser: vi.fn() };
   const service = new CoreTenantService({ modelName: 'TenantMember' } as any, guard as any);
-  return { connections, globals, guard, limits, mcpCodes, mcpRefreshTokens, members, notes, service, tokens };
+  return {
+    connections,
+    downloadTickets,
+    globals,
+    guard,
+    limits,
+    mcpCodes,
+    mcpRefreshTokens,
+    members,
+    notes,
+    service,
+    tokens,
+  };
 }
 
 describe('CoreTenantService.purgeTenantData()', () => {
@@ -234,6 +251,21 @@ describe('CoreTenantService.purgeTenantData()', () => {
     expect(mcpCodes.rows.map((r) => r.id)).toEqual(['k2']);
     expect(mcpRefreshTokens.rows.map((r) => r.id)).toEqual(['r2', 'r3', 'r4']);
     expect(report).toMatchObject({ AiMcpOAuthCode: 1, AiMcpOAuthRefreshToken: 1 });
+  });
+
+  /**
+   * @regression   12.19.2 — a download link issued in a tenant is redeemed as the member in that tenant; left behind,
+   *   it would work again for a tenant created anew under the same id.
+   * @seen-failing Drop the download tickets from TENANT_REFERENCES in src/core/modules/tenant/core-tenant.service.ts —
+   *   registered as mutation `tenant-purge-keeps-download-tickets` in tests/regression-mutations.json.
+   */
+  it('deletes the download links issued in the tenant, and no other link', async () => {
+    const { downloadTickets, service } = setup();
+
+    const report = await service.purgeTenantData(tenant);
+
+    expect(downloadTickets.rows.map((r) => r.id)).toEqual(['d2', 'd3']);
+    expect(report).toMatchObject({ CoreDownloadTicket: 1 });
   });
 
   /**
