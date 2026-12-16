@@ -361,6 +361,23 @@ describe('MCP OAuth — tenant context for an OAuth access token (e2e)', () => {
       await initialize(token, {}, 403);
     });
 
+    /**
+     * @regression   12.19.1 — a tenant purge left the MCP OAuth grants bound to that tenant behind; checked here on the
+     *   real stores of every database the suite runs on (the unit spec pins the reference table).
+     * @seen-failing Drop the MCP OAuth grants from TENANT_REFERENCES in src/core/modules/tenant/core-tenant.service.ts —
+     *   registered as mutation `tenant-purge-keeps-mcp-grants-e2e` in tests/regression-mutations.json.
+     */
+    it("ends the tenant's bound grants when the tenant is purged, and no other grant", async () => {
+      const doomed = `mcp-tenant-purged-${suffix}`;
+      const doomedToken = await oauth.issueRefreshToken(member.id, 'e2e-mcp-client', undefined, doomed);
+      const keptToken = await oauth.issueRefreshToken(member.id, 'e2e-mcp-client', undefined, tenantA);
+
+      await app.get(CoreTenantService).purgeTenantData(doomed);
+
+      expect(await oauth.rotateRefreshToken(doomedToken, 'e2e-mcp-client')).toBeNull();
+      expect(await oauth.rotateRefreshToken(keptToken, 'e2e-mcp-client')).toMatchObject({ tenant: tenantA });
+    });
+
     it('keeps the binding through the code and refresh token stores, on every database', async () => {
       const code = `bound-code-${Date.now()}`;
       await oauth.saveAuthorizationCode(code, {

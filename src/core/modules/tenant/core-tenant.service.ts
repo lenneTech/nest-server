@@ -14,6 +14,8 @@ import {
   AI_BUDGET_LIMIT_MODEL,
   AI_CONNECTION_MODEL,
   AI_CONNECTION_PREFERENCE_MODEL,
+  AI_MCP_OAUTH_CODE_MODEL,
+  AI_MCP_OAUTH_REFRESH_TOKEN_MODEL,
   AI_TOOL_GRANT_MODEL,
   AI_TOOL_POLICY_MODEL,
 } from '../ai/core-ai.constants.js';
@@ -569,6 +571,11 @@ const TENANT_REFERENCES: ReadonlyArray<{
 }> = [
   // A tenant token needs no membership
   { access: true, model: API_TOKEN_MODEL_TOKEN, where: (tenantId) => ({ tenant: tenantId }) },
+  // MCP OAuth grants bound to the tenant at the consent (`ai.mcp.tenantBinding`, 12.19.1): credentials for the tenant,
+  // so they go with the memberships. Every request re-checks the membership, but a grant left behind would come back
+  // to life for a tenant created again under the same id
+  { access: true, model: AI_MCP_OAUTH_CODE_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },
+  { access: true, model: AI_MCP_OAUTH_REFRESH_TOKEN_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },
   { model: AI_BUDGET_LIMIT_MODEL, where: (tenantId) => ({ refId: tenantId, scope: 'tenant' }) },
   { model: AI_CONNECTION_PREFERENCE_MODEL, where: (tenantId) => ({ refId: tenantId, scope: 'tenant' }) },
   { model: AI_TOOL_GRANT_MODEL, where: (tenantId) => ({ refId: tenantId, scope: 'tenant' }) },

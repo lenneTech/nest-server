@@ -116,9 +116,20 @@ function setup() {
     { id: 'c2', tenantIds: [tenant, other] },
     { id: 'c3', tenantIds: [] },
   ]);
+  const mcpCodes = register('AiMcpOAuthCode', { boundTenant: String, code: String }, [
+    { boundTenant: tenant, code: 'code-a', id: 'k1' },
+    { boundTenant: other, code: 'code-b', id: 'k2' },
+  ]);
+  const mcpRefreshTokens = register('AiMcpOAuthRefreshToken', { boundTenant: String, token: String }, [
+    { boundTenant: tenant, id: 'r1', token: 'refresh-a' },
+    { boundTenant: other, id: 'r2', token: 'refresh-b' },
+    // A grant bound to "no tenant" ('') and an unbound one belong to no tenant
+    { boundTenant: '', id: 'r3', token: 'refresh-none' },
+    { id: 'r4', token: 'refresh-unbound' },
+  ]);
   const guard = { invalidateTenant: vi.fn(), invalidateUser: vi.fn() };
   const service = new CoreTenantService({ modelName: 'TenantMember' } as any, guard as any);
-  return { connections, globals, guard, limits, members, notes, service, tokens };
+  return { connections, globals, guard, limits, mcpCodes, mcpRefreshTokens, members, notes, service, tokens };
 }
 
 describe('CoreTenantService.purgeTenantData()', () => {
@@ -206,6 +217,23 @@ describe('CoreTenantService.purgeTenantData()', () => {
     expect(notes.rows.map((r) => r.id)).toEqual(['n2']);
     expect(Math.max(...notes.deleted)).toBeLessThanOrEqual(1000);
     expect(notes.deleted.reduce((sum, n) => sum + n, 0)).toBe(2501);
+  });
+
+  /**
+   * @regression   12.19.1 — MCP OAuth codes and refresh tokens bound to a tenant at the consent survived the tenant's
+   *   purge: dead credentials for a tenant that no longer exists, alive again should a tenant be created under the
+   *   same id.
+   * @seen-failing Drop the MCP OAuth grants from TENANT_REFERENCES in src/core/modules/tenant/core-tenant.service.ts —
+   *   registered as mutation `tenant-purge-keeps-mcp-grants-unit` in tests/regression-mutations.json.
+   */
+  it('deletes the MCP OAuth grants bound to the tenant, and no other grant', async () => {
+    const { mcpCodes, mcpRefreshTokens, service } = setup();
+
+    const report = await service.purgeTenantData(tenant);
+
+    expect(mcpCodes.rows.map((r) => r.id)).toEqual(['k2']);
+    expect(mcpRefreshTokens.rows.map((r) => r.id)).toEqual(['r2', 'r3', 'r4']);
+    expect(report).toMatchObject({ AiMcpOAuthCode: 1, AiMcpOAuthRefreshToken: 1 });
   });
 
   /**
