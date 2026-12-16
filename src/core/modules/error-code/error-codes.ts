@@ -602,6 +602,33 @@ export const LtnsErrors = {
     },
   },
 
+  /**
+   * A download link (`downloadTickets`) that does not exist, was used already, has expired, or whose user no longer
+   * exists or no longer belongs to the tenant it was issued in (HTTP 404). One answer for all of them, so the link
+   * itself tells nobody anything.
+   */
+  DOWNLOAD_TICKET_INVALID: {
+    code: 'LTNS_0504',
+    message: 'Download link invalid, used or expired',
+    translations: {
+      de: 'Der Download-Link ist ungültig, wurde bereits verwendet oder ist abgelaufen.',
+      en: 'The download link is invalid, was already used or has expired.',
+    },
+  },
+
+  /**
+   * A download link was requested by a request authenticated with an API token (HTTP 403). The link would be redeemed
+   * with the full rights of the token's user, which the token does not carry.
+   */
+  DOWNLOAD_TICKET_API_TOKEN: {
+    code: 'LTNS_0505',
+    message: 'A download link cannot be issued for an API token',
+    translations: {
+      de: 'Für ein API-Token kann kein Download-Link ausgestellt werden.',
+      en: 'A download link cannot be issued for an API token.',
+    },
+  },
+
   // =====================================================
   // Internal Errors (LTNS_0900-LTNS_0999)
   // =====================================================

@@ -20,6 +20,7 @@ import {
   AI_TOOL_POLICY_MODEL,
 } from '../ai/core-ai.constants.js';
 import { API_TOKEN_MODEL_TOKEN } from '../api-token/core-api-token.constants.js';
+import { DOWNLOAD_TICKET_MODEL } from '../download-ticket/core-download-ticket.constants.js';
 import { CoreTenantMemberModel } from './core-tenant-member.model.js';
 import { routedMemberStore } from './core-tenant-member.store.js';
 import { DEFAULT_ROLE_HIERARCHY, TENANT_MEMBER_MODEL_TOKEN, TenantMemberStatus } from './core-tenant.enums.js';
@@ -576,6 +577,8 @@ const TENANT_REFERENCES: ReadonlyArray<{
   // to life for a tenant created again under the same id
   { access: true, model: AI_MCP_OAUTH_CODE_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },
   { access: true, model: AI_MCP_OAUTH_REFRESH_TOKEN_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },
+  // One-time download links issued in the tenant (`downloadTickets`, 12.19.2): redeemed as the member, so they go too
+  { access: true, model: DOWNLOAD_TICKET_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },
   { model: AI_BUDGET_LIMIT_MODEL, where: (tenantId) => ({ refId: tenantId, scope: 'tenant' }) },
   { model: AI_CONNECTION_PREFERENCE_MODEL, where: (tenantId) => ({ refId: tenantId, scope: 'tenant' }) },
   { model: AI_TOOL_GRANT_MODEL, where: (tenantId) => ({ refId: tenantId, scope: 'tenant' }) },

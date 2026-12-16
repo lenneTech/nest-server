@@ -87,6 +87,15 @@ const INVENTORY: StateEntry[] = [
   },
   {
     because:
+      'The producers of the download tickets, registered by project code at module init. Every replica runs the same '
+      + 'code, so all of them know the same producers; the tickets themselves, and their single use, live in the '
+      + 'shared store. A replica that does not know a producer (a rolling deploy) gives the claimed ticket back.',
+    classification: 'derived',
+    file: 'modules/download-ticket/core-download-ticket.service.ts',
+    name: 'producers',
+  },
+  {
+    because:
       'The poll timer of the mail outbox. Every replica polls; what a poll finds is CLAIMED in the database with one '
       + 'atomic statement, so a mail is delivered by exactly one replica however many poll. The timer holds no mail '
       + 'and no claim — those live in the shared store.',

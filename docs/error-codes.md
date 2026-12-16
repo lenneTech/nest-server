@@ -463,6 +463,34 @@ All error codes follow the format: `#PREFIX_XXXX: Description`
 
 ---
 
+### LTNS_0504: downloadTicketInvalid
+
+**Message:** Download link invalid, used or expired
+
+**Description:** Answered with HTTP 404 by the redeem route of the download tickets (`downloadTickets`, `GET /downloads/<token>`) when the link does not exist, was used already, has expired, its user no longer exists, or the user no longer belongs to the tenant the link was issued in. One answer for every case, so a link tells nobody anything about itself. Since 12.19.2.
+
+**Solution:** Request a new link. A link works once; a link preview or a mail scanner that opens it uses it up.
+
+**Translations:**
+- DE: Der Download-Link ist ungültig, wurde bereits verwendet oder ist abgelaufen.
+- EN: The download link is invalid, was already used or has expired.
+
+---
+
+### LTNS_0505: downloadTicketApiToken
+
+**Message:** A download link cannot be issued for an API token
+
+**Description:** Answered with HTTP 403 when a request authenticated with an API token asks for a download link. A link is redeemed with the full rights of its user, which an API token does not carry. Since 12.19.2.
+
+**Solution:** Download the content with the API token directly, or request the link from a signed-in session.
+
+**Translations:**
+- DE: Für ein API-Token kann kein Download-Link ausgestellt werden.
+- EN: A download link cannot be issued for an API token.
+
+---
+
 ## Internal Errors (LTNS_0900-LTNS_0999)
 
 ### LTNS_0900: internalError

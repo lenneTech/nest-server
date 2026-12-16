@@ -69,6 +69,7 @@ proves the build loads and runs with them unresolvable. Rules: `.claude/rules/pe
 | **File** | File upload/download with GridFS storage |
 | **HealthCheck** | Application health monitoring |
 | **Hub** | Build-free ADMIN-gated operator cockpit at `/hub` (config-gated per environment; 17 panels, runtime collectors, mailbox, admin actions) |
+| **DownloadTicket** | Opt-in (`downloadTickets`): one-time download links; claimed atomically, the producer runs at redeem as the link's user in its tenant (both checked again), only the token hash stored |
 | **MailOutbox** | Opt-in (`mailOutbox`): every `EmailService` mail stored first, delivered by exactly one replica (atomic claim), retried with backoff, failed mails listed for admins |
 | **Migrate** | Database migration utilities |
 | **Permissions** | ADMIN-gated security-map report (routes + roles + `@Restricted` fields); also surfaced in the Hub's "Routes / Permissions" panel |

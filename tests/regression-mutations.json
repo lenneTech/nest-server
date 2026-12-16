@@ -10437,6 +10437,193 @@
         "tests/ai-chat.e2e-spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-stores-token",
+      "defect": "12.19.2 \u2014 a download link is a bearer credential; storing the token instead of its SHA-256 hands every reader of the table live links.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "      tokenHash: hashDownloadToken(token),\n      userId,\n",
+      "replace": "      tokenHash: token,\n      userId,\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-api-token-issues",
+      "defect": "12.19.2 \u2014 a link issued for a request authenticated by an API token is redeemed with the full rights of its user, which the token (scopes only, no global roles) does not carry.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "    if (getApiTokenContext(requestUser) || getApiTokenContext(request?.user) || getApiTokenContext(user)) {\n      throw new ForbiddenException(ErrorCode.DOWNLOAD_TICKET_API_TOKEN);\n    }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-reusable",
+      "defect": "12.19.2 \u2014 a one-time download link that can be claimed twice is a standing credential.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "      { expiresAt: { $gt: now }, tokenHash: hashDownloadToken(token), usedAt: null } as Where<CoreDownloadTicket>,\n",
+      "replace": "      { expiresAt: { $gt: now }, tokenHash: hashDownloadToken(token) } as Where<CoreDownloadTicket>,\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-expiry-unchecked",
+      "defect": "12.19.2 \u2014 a download link past its expiry kept working until the database removed it (the SQL sweep runs every 15 minutes).",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "      { expiresAt: { $gt: now }, tokenHash: hashDownloadToken(token), usedAt: null } as Where<CoreDownloadTicket>,\n",
+      "replace": "      { tokenHash: hashDownloadToken(token), usedAt: null } as Where<CoreDownloadTicket>,\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-deleted-user-redeems",
+      "defect": "12.19.2 \u2014 the link of a deleted account kept working for the rest of its life.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "    const user = await this.loadUser(ticket.userId);\n",
+      "replace": "    const user = (await this.loadUser(ticket.userId)) ?? this.toTicketUser({ roles: [] }, ticket.userId);\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-tenant-unchecked",
+      "defect": "12.19.2 \u2014 a link issued in a tenant kept working after its user left the tenant or the tenant was deactivated.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "        return resolved.tenantId === boundTenant ? resolved : null;\n",
+      "replace": "        return resolved;\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-runs-as-other-user",
+      "defect": "12.19.2 \u2014 the producer ran as whoever's session came along with the redeem request instead of the link's user.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "        currentUser: user,\n        fromRequest: true,\n",
+      "replace": "        currentUser: (outer?.currentUser ?? user) as DownloadTicketUser,\n        fromRequest: true,\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-failure-spends-ticket",
+      "defect": "12.19.2 \u2014 a producer that failed (a PDF renderer that timed out) used the link up; the user had to ask for a new one.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "    } catch (error) {\n      await this.release(ticket);\n      throw error;\n    }\n",
+      "replace": "    } catch (error) {\n      await this.forget(ticket);\n      throw error;\n    }\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tenant-purge-keeps-download-tickets",
+      "defect": "12.19.2 \u2014 download links issued in a tenant survived purgeTenantData(), redeemable again should a tenant be created under the same id.",
+      "file": "src/core/modules/tenant/core-tenant.service.ts",
+      "find": "  // One-time download links issued in the tenant (`downloadTickets`, 12.19.2): redeemed as the member, so they go too\n  { access: true, model: DOWNLOAD_TICKET_MODEL, where: (tenantId) => ({ boundTenant: tenantId }) },\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/tenant-purge.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-head-consumes",
+      "defect": "12.19.2 \u2014 Express answers HEAD with the GET handler: a link checker or download manager that sends HEAD first used the link up before the download started.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.controller.ts",
+      "find": "    if (req.method === 'HEAD') {\n      res.setHeader('Allow', 'GET');\n      res.status(405).end();\n      return;\n    }\n",
+      "replace": "",
+      "specs": [
+        "tests/download-ticket.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-unbound-widens-scope",
+      "defect": "12.19.2 (review) \u2014 a link issued without any tenant scope (an MCP client bound to \"no tenant\", tenantId: null) was redeemed like a header-less request of the user: every membership, or for an administrator the bypass over every tenant.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "    if (scope === 'none') {\n      return {};\n    }\n",
+      "replace": "    if (scope === 'none') {\n      return (await getTenantContextResolver()?.resolve(user, undefined)) ?? {};\n    }\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-admin-scope-unchecked",
+      "defect": "12.19.2 (review) \u2014 the administrator bypass of the issuing request was granted at redeem although the user no longer held it.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "        return resolved.isAdminBypass === true ? { isAdminBypass: true } : null;\n",
+      "replace": "        return { isAdminBypass: true };\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-tenants-not-narrowed",
+      "defect": "12.19.2 (review) \u2014 a link issued with the user's memberships kept reaching a tenant the user had left.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "        const tenantIds = stored.filter((id) => current.includes(id));\n",
+      "replace": "        const tenantIds = stored;\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-api-token-option-user",
+      "defect": "12.19.2 (review) \u2014 the API-token refusal checked the ticket's user only: a token-authenticated request that passed { user: { id } } minted a link with the user's full rights.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "    if (getApiTokenContext(requestUser) || getApiTokenContext(request?.user) || getApiTokenContext(user)) {\n",
+      "replace": "    if (getApiTokenContext(user)) {\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-stream-error-unguarded",
+      "defect": "12.19.2 (review) \u2014 a producer's stream that failed before the route piped it (a file that is gone) emitted 'error' without a listener, and Node ended the process.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "      resolved?.stream?.on('error', () => undefined);\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-stream-guarded-late",
+      "defect": "12.19.2 (review) \u2014 the stream got its error listener only after the ticket was deleted; a stream that failed while the delete waited for the database ended the process.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "    try {\n      resolved = content ? this.resolveContent(content) : undefined;\n      resolved?.stream?.on('error', () => undefined);\n    } finally {\n      await this.forget(ticket);\n    }\n",
+      "replace": "    await this.forget(ticket);\n    resolved = content ? this.resolveContent(content) : undefined;\n    resolved?.stream?.on('error', () => undefined);\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-errored-stream-piped",
+      "defect": "12.19.2 (review) \u2014 a stream that had already failed when the route got to it was piped anyway; the response never ended.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.controller.ts",
+      "find": "    if (stream.errored || stream.destroyed) {\n",
+      "replace": "    if (!stream) {\n",
+      "specs": [
+        "tests/download-ticket.e2e-spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }
