@@ -495,6 +495,21 @@ const INVENTORY: StateEntry[] = [
   },
   {
     because:
+      'The files of the MCP skills (12.19.4, ai.mcp.skills), read once at boot from the skills folder and checked '
+      + 'against the manifest the SDK published. The folder ships with the image, so every replica of one deployment '
+      + 'reads the same bytes; a changed skill needs a restart, like code.',
+    classification: 'derived',
+    file: 'modules/ai/helpers/ai-mcp-skills.helper.ts',
+    name: 'files',
+  },
+  {
+    because: 'The MCP skills by the URI of their SKILL.md (12.19.4), derived from the same folder — see files.',
+    classification: 'derived',
+    file: 'modules/ai/helpers/ai-mcp-skills.helper.ts',
+    name: 'byUri',
+  },
+  {
+    because:
       'MCP tasks (12.19.0, ai.mcp.tasks) when Redis is not configured or failed: kept in Redis otherwise, so every '
       + 'replica answers tasks/get. Without Redis a task lives in the process that runs it, at most 1,000 at once and '
       + 'for its time to live; a tasks/get on another replica answers "Task not found", which the extension allows — '

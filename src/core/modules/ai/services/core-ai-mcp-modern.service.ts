@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 
 import {
   Inject,
@@ -21,8 +23,20 @@ import { ConfigService } from '../../../common/services/config.service.js';
 import { CoreRedisService } from '../../../common/services/core-redis.service.js';
 import { RequestContext } from '../../../common/services/request-context.service.js';
 import { AI_MCP_MODERN_HOOKS } from '../core-ai.constants.js';
-import { loadModernMcpPackages, type ModernMcpPackages } from '../helpers/ai-mcp-modern.packages.js';
+import {
+  loadMcpSkillsPackage,
+  loadModernMcpPackages,
+  type McpSkillsPackage,
+  type ModernMcpPackages,
+} from '../helpers/ai-mcp-modern.packages.js';
 import { allowedMcpResultTypes, MCP_APP_MIME_TYPE } from '../helpers/ai-mcp-result.helper.js';
+import {
+  type McpSkillEntry,
+  McpSkillSet,
+  type McpSkillsOptions,
+  type McpSkillSourceLike,
+  resolveMcpSkillsOptions,
+} from '../helpers/ai-mcp-skills.helper.js';
 import {
   clientDeclaresMcpTasks,
   MCP_TASKS_EXTENSION_ID,
@@ -206,6 +220,12 @@ export class CoreAiMcpModernService implements OnApplicationBootstrap, OnModuleI
   /** Where MCP tasks are kept (12.19.0), created on first use — see {@link tasks} */
   protected taskStore?: McpTaskStore;
 
+  /** The skills `ai.mcp.skills` serves (12.19.4), loaded at bootstrap — see {@link loadSkills} */
+  protected skillSet?: McpSkillSet;
+
+  /** The SDK's Skills extension, loaded with the skills */
+  protected skillsPackage?: McpSkillsPackage;
+
   protected requestStateCodec?: {
     mint(payload: McpConfirmationState): Promise<string>;
     verify(state: string, ctx: unknown): Promise<McpConfirmationState>;
@@ -247,6 +267,7 @@ export class CoreAiMcpModernService implements OnApplicationBootstrap, OnModuleI
     this.reportScopedPrimitives();
     this.reportUnguardedPrimitives();
     this.syncTools();
+    await this.loadSkills();
     this.attachTasksToServerFactory();
   }
 
@@ -524,6 +545,99 @@ export class CoreAiMcpModernService implements OnApplicationBootstrap, OnModuleI
   }
 
   // ===================================================================================================================
+  // MCP Skills (12.19.4, `io.modelcontextprotocol/skills`, SEP-2640)
+  // ===================================================================================================================
+
+  /** `ai.mcp.skills` resolved; `undefined` while the extension is off (the default). Throws on a malformed value. */
+  protected skillsOptions(): McpSkillsOptions | undefined {
+    return resolveMcpSkillsOptions(ConfigService.get<unknown>('ai.mcp.skills'));
+  }
+
+  /**
+   * Loads the skills of `ai.mcp.skills` once, at bootstrap: the SDK builds the catalog from the folder (strict, so an
+   * invalid `SKILL.md`, a symlink or a skill over the publication limits stops the boot instead of going missing), then
+   * every file is read into memory and checked against the published manifest, and each skill gets its roles
+   * (`metadata.roles`, else `ai.mcp.skills.roles`). A missing folder stops the boot too: a configured feature that is
+   * not there must not look like a set of zero skills.
+   */
+  protected async loadSkills(): Promise<void> {
+    const options = this.skillsOptions();
+    if (!options) {
+      return;
+    }
+    const root = resolvePath(process.cwd(), options.dir);
+    let isFolder = false;
+    try {
+      isFolder = statSync(root).isDirectory();
+    } catch {
+      isFolder = false;
+    }
+    if (!isFolder) {
+      throw new Error(
+        `ai.mcp.skills: the skills folder ${root} does not exist. Create it (one folder per skill, each with a ` +
+          'SKILL.md), set ai.mcp.skills.dir, and make sure the production image contains it.',
+      );
+    }
+    const skills = await loadMcpSkillsPackage();
+    const files = skills.nodeSkillFiles(root);
+    const catalog = await skills.SkillsExtension.load(files, {
+      onWarning: (warning) => this.logger.warn(`MCP skill ${warning.path}: ${warning.message}`),
+      ...(options.prefix ? { prefix: options.prefix } : {}),
+      strict: true,
+    });
+    this.skillSet = await McpSkillSet.build(catalog.entries as readonly McpSkillEntry[], {
+      baseUri: options.prefix ? `skill://${options.prefix}/` : 'skill://',
+      defaultRoles: options.roles,
+      files,
+    });
+    this.skillsPackage = skills;
+    this.logger.log(
+      `MCP skills: ${this.skillSet.size} from ${root} — ` +
+        (this.skillSet
+          .describe()
+          .map((skill) => `${skill.uri} (${skill.roles.join(', ')})`)
+          .join('; ') || 'none'),
+    );
+  }
+
+  /**
+   * Serves the skills on one server, for one request: the SDK's `SkillsExtension` over {@link skillSource}. A server
+   * that refuses it (another skills extension, a project handler for `skills/list`) keeps serving without skills, with
+   * an error in the log.
+   */
+  protected installSkills(mcp: unknown, serving: McpServingLike): void {
+    try {
+      new this.skillsPackage!.SkillsExtension({
+        baseUri: this.skillSet!.baseUri,
+        onWarning: (warning) => this.logger.warn(`MCP skill ${warning.path}: ${warning.message}`),
+        source: this.skillSource(serving),
+      }).attach(mcp);
+    } catch (error) {
+      this.logger.error(`MCP skills are not served on this request: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * The skills one request sees: those whose roles the request's user satisfies ({@link maySeeSkill}), in
+   * `skills/list`, `skills/get` and `resources/read` alike; any other skill is answered like an unknown one. Override
+   * to serve skills from elsewhere (a database, per tenant) — keep the user's rights in every method, the SDK serves
+   * whatever the source returns.
+   */
+  protected skillSource(serving: McpServingLike): McpSkillSourceLike {
+    const user = (serving.request as undefined | { user?: AiToolUser })?.user;
+    return this.skillSet!.sourceFor((roles) => this.maySeeSkill(roles, user));
+  }
+
+  /**
+   * Whether a user may use a skill that needs `roles` — resolved like a tool's roles (`AiToolRegistry.userHasRoles()`):
+   * global roles against `user.roles`, tenant roles against the membership of the request's tenant, the ADMIN bypass
+   * only where `multiTenancy.adminBypass` grants it.
+   */
+  protected maySeeSkill(roles: readonly string[], user: AiToolUser | undefined): boolean {
+    return this.toolRegistry.userHasRoles(roles, user);
+  }
+
+  // ===================================================================================================================
   // MCP Tasks (12.19.0, `io.modelcontextprotocol/tasks`, SEP-2663)
   // ===================================================================================================================
 
@@ -548,25 +662,35 @@ export class CoreAiMcpModernService implements OnApplicationBootstrap, OnModuleI
   }
 
   /**
-   * Applies the Tasks extension to every server the framework's `McpModule` builds — one per request. `@nestjs/mcp`
-   * passes no SDK extensions to the server it constructs, so the extension is applied to the instance its factory
-   * returns, through the SDK's public seams: what a `ServerExtension.setup()` does with its context (the capability,
-   * middleware on `tools/call`, the three task methods). Each server checks `ai.mcp.tasks` when it is built.
+   * Applies the server extensions — Tasks (12.19.0) and Skills (12.19.4) — to every server the framework's `McpModule`
+   * builds, one per request. `@nestjs/mcp` passes no SDK extensions to the server it constructs, so they are applied to
+   * the instance its factory returns, before it is connected, through the SDK's public seams. Each server checks
+   * `ai.mcp.tasks` when it is built; the skills are those {@link loadSkills} loaded at bootstrap.
    */
   protected attachTasksToServerFactory(): void {
     const factory = this.frameworkServerFactory();
     if (!factory) {
-      this.logger.warn('The server factory of the framework McpModule was not found; ai.mcp.tasks has no effect.');
+      this.logger.warn(
+        'The server factory of the framework McpModule was not found; ai.mcp.tasks and ai.mcp.skills have no effect.',
+      );
       return;
     }
     const create = factory.create.bind(factory);
     factory.create = async (serving: McpServingLike) => {
       const server = await create(serving);
-      if (this.tasksOptions()) {
-        this.installTasks(server as McpSdkServerLike, serving);
-      }
+      this.installServerExtensions(server, serving);
       return server;
     };
+  }
+
+  /** Installs the configured extensions on one server, built for one request (see {@link attachTasksToServerFactory}). */
+  protected installServerExtensions(server: unknown, serving: McpServingLike): void {
+    if (this.tasksOptions()) {
+      this.installTasks(server as McpSdkServerLike, serving);
+    }
+    if (this.skillSet && this.skillsPackage) {
+      this.installSkills(server, serving);
+    }
   }
 
   /**

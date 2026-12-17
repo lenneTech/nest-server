@@ -29,6 +29,7 @@ export * from './helpers/ai-mcp-path.helper.js';
 export * from './helpers/ai-mcp-server-card.helper.js';
 export * from './helpers/ai-mcp-refresh-token.helper.js';
 export * from './helpers/ai-mcp-tasks.helper.js';
+export * from './helpers/ai-mcp-skills.helper.js';
 export * from './helpers/ai-ui-message-stream.helper.js';
 export * from './helpers/ai-tool-route.helper.js';
 export * from './helpers/ai-verified-user.helper.js';

@@ -962,6 +962,58 @@ const config = { ai: { mcp: { tasks: true } } };
   a poll that reaches another replica gets `Task not found`, so more than one replica serving `/mcp` needs `redis`
   (routing by the `Mcp-Name` header does not help: it carries the tool name on `tools/call`, the task id on `tasks/get`).
 
+### MCP Skills (`ai.mcp.skills`, 12.19.4)
+
+Agent Skills over MCP (`io.modelcontextprotocol/skills`, SEP-2640): the server publishes the project's skills next to
+its tools — workflows, checklists, playbooks that tell the model how to use them. A client lists them (`skills/list`),
+loads one only when it needs it (`skills/get`, then `resources/read` of `SKILL.md` and its supporting files) and checks
+every file against the size and SHA-256 digest the manifest publishes. Claude supports it as a public beta. The 2025 path
+has no skills.
+
+```text
+skills/                          ← ai.mcp.skills.dir (default 'skills', relative to the working directory)
+  offer-review/
+    SKILL.md                     ← frontmatter: name (= folder name), description; optional metadata.roles
+    references/checklist.md      ← supporting files, read only when the skill asks for them
+  tenant-restore/
+    SKILL.md
+```
+
+```markdown
+---
+name: tenant-restore
+description: Restore a tenant from a backup, step by step.
+metadata:
+  roles: admin, support
+---
+```
+
+```typescript
+// config.env.ts — true: the folder 'skills', every user who may use MCP sees every skill without its own roles
+const config = { ai: { mcp: { skills: { dir: 'skills', prefix: 'acme', roles: ['s_user'] } } } };
+```
+
+- **Rights per skill:** `metadata.roles` in the frontmatter (comma-separated, because the Agent Skills format allows
+  only strings under `metadata`), else `ai.mcp.skills.roles` (default `s_user`). The roles are resolved like a tool's
+  roles (`AiToolRegistry.userHasRoles()`): global roles against `user.roles`, tenant roles against the membership of the
+  request's tenant, the ADMIN bypass only where `multiTenancy.adminBypass` grants it. A user sees only the skills they
+  may use — in `skills/list`, `skills/get` and `resources/read` alike; any other skill and its files are answered like
+  an unknown URI (`-32602`, resource not found). Give a skill the roles of the tools it describes: a skill is not a
+  permission, the tools keep their own checks, but its text tells how your service works.
+- **Loaded once, at boot:** the SDK builds the catalog strictly (frontmatter, name = folder name, no symlinks, at most
+  512 files and 16 MiB per skill), every file is read into memory and checked against the manifest (at most 64 MiB in
+  all). A missing folder, an invalid skill or a role list that names no role stops the boot, and so does a skill
+  inside another skill's folder with other roles: its files are part of the outer skill's manifest and would reach
+  the outer skill's users. A changed skill needs a
+  restart.
+- **Ship the folder:** `dist/` does not contain it. Copy it into the production image next to `dist`
+  (`COPY --chown=nodejs:nodejs ./${API_DIR}/skills ./skills` in the runtime stage of the starter's Dockerfile, or set
+  an absolute `dir`).
+- **Serve skills from elsewhere** (a database, per tenant): override `skillSource(serving)` in a
+  `CoreAiMcpModernService` subclass (`CoreModule.forRoot(env, { ai: { mcpModernService } })`) and return an
+  `McpSkillSourceLike`; keep the user's rights in `list`, `get` and `read`, the SDK serves whatever the source returns.
+  `maySeeSkill(roles, user)` is the role check to override for a different rule.
+
 ### Authorization and confirmation over MCP (12.3.0+)
 
 `tools/call` applies the same gates as the chat orchestrator, in this order:

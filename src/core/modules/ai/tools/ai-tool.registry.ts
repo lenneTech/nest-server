@@ -104,8 +104,17 @@ export class AiToolRegistry {
    * multi-tenancy, roles are compared with `user.roles` as they always were.
    */
   userCanAccess(tool: IAiTool, user: AiToolUser | null | undefined): boolean {
-    const roles = tool.roles ?? [];
+    return this.userHasRoles(tool.roles ?? [], user);
+  }
 
+  /**
+   * Whether a user satisfies a list of required roles, resolved exactly like a tool's roles (see
+   * {@link userCanAccess}): system roles by their own rule, a global role against `user.roles`, a tenant role against
+   * the current request's membership role, the ADMIN bypass only where `multiTenancy.adminBypass` grants it. An empty
+   * list admits nobody but an administrator under the bypass. Used for anything the AI module offers by role that is
+   * not a tool — MCP skills (`ai.mcp.skills`) among them.
+   */
+  userHasRoles(roles: readonly string[], user: AiToolUser | null | undefined): boolean {
     // Locked tools are never accessible.
     if (roles.includes(RoleEnum.S_NO_ONE)) {
       return false;
