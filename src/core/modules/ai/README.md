@@ -978,7 +978,10 @@ const config = { ai: { mcp: { tasks: true } } };
    explicit yes. A no, a cancelled dialog, an error or a timeout (5 minutes) means "not
    run". A client without the `elicitation` capability gets an error result instead of an
    unconfirmed run.
-5. **`execute()`** — with `context.authorization` from step 3.
+5. **`execute()`** — with `context.authorization` from step 3. A tool that reports a failure
+   (`AiToolResult.success === false` — also the answer to arguments its Standard Schema `parameters` refuse) is an
+   error result with the tool's `message`, as the chat orchestrator treats it as a failed call (12.19.3; before, MCP
+   sent it as a successful result).
 
 **Whether MCP asks** is a server default each user may switch for themselves, like a
 "bypass permissions" mode:
@@ -1349,9 +1352,16 @@ Only a grant for `/ai/mcp` is bound. A project's own `@nestjs/mcp` endpoint (`cr
 tenant by the header, as before, so the consent page asks for no tenant when a client requests a token for it, and a
 refresh binds none.
 
+A global role is one the framework resolves against `user.roles` in every tenant (`RoleScope.GLOBAL`): `RoleEnum.ADMIN`
+and the roles declared in `multiTenancy.globalOnlyRoles` (`hasGlobalRole()`, overridable). The ordinary `user` role most
+accounts carry is none — until 12.19.2 every role without the `s_` prefix counted, so every such user was offered "no
+tenant" and had to choose although they belonged to one tenant only. Declare a platform-wide role of your own in
+`globalOnlyRoles` to keep "no tenant" for its holders.
+
 A `renderConsentPage()` that builds its own HTML instead of calling `renderMcpOAuthConsentPage(view, …)` must render
-`view.tenants` as a required choice (form field `lt_mcp_tenant`, value `~none` for "no tenant") and `view.notice`;
-otherwise a user with several choices cannot approve.
+`view.tenants` (`IMcpOAuthConsentTenantChoice[]`) as a required choice (form field `MCP_OAUTH_CONSENT_TENANT_FIELD`,
+`lt_mcp_tenant`; value `MCP_OAUTH_CONSENT_NO_TENANT`, `~none`, for "no tenant" — all three exported since 12.19.3) and
+`view.notice`; otherwise a user with several choices cannot approve.
 
 The page names a tenant by its id. To show names, override `consentTenantChoices()` in the subclass registered via
 `CoreModule.forRoot(env, { ai: { mcpOAuthService } })` and keep the ids `super.consentTenantChoices()` returns — the

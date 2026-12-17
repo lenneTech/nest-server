@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 
 import {
   ForbiddenException,
@@ -81,8 +81,11 @@ export interface DownloadProducerContext<P = unknown> {
 
 /** What a producer answers: the content and how it is named */
 export interface DownloadContent {
-  /** The content: a buffer or string (sent at once) or a stream (piped) */
-  body: Buffer | Readable | StreamableFile | string | Uint8Array;
+  /**
+   * The content: a buffer or string (sent at once) or a stream (piped) — a Node `Readable`, a `StreamableFile`, or a
+   * stream of another implementation (`readable-stream`, which archiver uses; a legacy `Stream`)
+   */
+  body: Buffer | NodeJS.ReadableStream | Readable | StreamableFile | string | Uint8Array;
   /** `Content-Type` @default 'application/octet-stream' (from a StreamableFile: its own type) */
   contentType?: string;
   /** The name the browser saves the file under */
@@ -717,12 +720,17 @@ export class CoreDownloadTicketService implements OnModuleInit {
       stream = body.getStream();
     } else if (body instanceof Readable) {
       stream = body;
+    } else if (isStreamLike(body)) {
+      // A stream of another implementation — `readable-stream`, which archiver and most packers use, or a legacy
+      // `Stream` — is no `instanceof Readable` (12.19.3; it was refused with 500). Sent through a native copy, so the
+      // route reads `errored` and `destroyed` as on any Node stream
+      stream = nativeDownloadCopy(body);
     } else if (typeof body === 'string' || body instanceof Uint8Array) {
       buffer =
         typeof body === 'string' ? Buffer.from(body, 'utf8') : Buffer.from(body.buffer, body.byteOffset, body.length);
       size = buffer.length;
     } else {
-      throw new Error('A download producer must answer a Buffer, a string, a Readable or a StreamableFile as body');
+      throw new Error('A download producer must answer a Buffer, a string, a stream or a StreamableFile as body');
     }
     return {
       buffer,
@@ -733,4 +741,46 @@ export class CoreDownloadTicketService implements OnModuleInit {
       stream,
     };
   }
+}
+
+/**
+ * A native copy of a stream of another implementation. Its data flows through `pipe()`, backpressure included. An
+ * error of the source fails the copy, and so does a source that closes before its end, so the route never sends a
+ * shorter body as complete. When the copy closes first — the client left and the route released it — the source is
+ * destroyed WITHOUT an error. `pipeline()` destroyed it with ERR_STREAM_PREMATURE_CLOSE, which readable-stream emits as
+ * 'error', and with archiver's documented handler (`archive.on('error', err => { throw err })`) every cancelled
+ * download ended the process (12.19.3 review).
+ */
+function nativeDownloadCopy(source: NodeJS.ReadableStream): PassThrough {
+  const copy = new PassThrough();
+  const releasable = source as NodeJS.ReadableStream & { destroy?: (error?: Error) => unknown };
+  let ended = false;
+  source.on('end', () => {
+    ended = true;
+  });
+  source.on('error', (error: Error) => {
+    copy.destroy(error);
+  });
+  source.on('close', () => {
+    if (!ended && !copy.destroyed) {
+      copy.destroy(new Error('The download stream closed before it ended'));
+    }
+  });
+  copy.on('close', () => {
+    if (!ended) {
+      releasable.destroy?.();
+    }
+  });
+  source.pipe(copy);
+  return copy;
+}
+
+/** A readable stream of any implementation: what `pipe()` and `on()` make one */
+function isStreamLike(value: unknown): value is NodeJS.ReadableStream {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    typeof (value as { on?: unknown }).on === 'function' &&
+    typeof (value as { pipe?: unknown }).pipe === 'function'
+  );
 }

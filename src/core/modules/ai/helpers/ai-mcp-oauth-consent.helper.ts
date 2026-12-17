@@ -92,6 +92,7 @@ const TEXTS = {
     signInIntro: 'Melde dich bei {app} an, um {client} den Zugriff zu erlauben.',
     target: 'Die Freigabe geht an:',
     tenant: 'Mandant',
+    tenantChoose: 'Mandant wählen …',
     tenantNone: 'Ohne Mandant (nur globale Rechte)',
     tenantRequired: 'Bitte wähle den Mandanten, auf den die Verbindung zugreifen darf.',
     title: 'Zugriff erlauben',
@@ -124,6 +125,7 @@ const TEXTS = {
     signInIntro: 'Sign in to {app} to allow {client} access.',
     target: 'Access is granted to:',
     tenant: 'Tenant',
+    tenantChoose: 'Choose a tenant …',
     tenantNone: 'No tenant (global permissions only)',
     tenantRequired: 'Please choose the tenant this connection may access.',
     title: 'Allow access',
@@ -422,7 +424,7 @@ function tenantField(tenants: IMcpOAuthConsentTenantChoice[] | undefined, t: Tex
     .map((choice) => `<option value="${escapeHtml(value(choice))}">${escapeHtml(label(choice))}</option>`)
     .join('');
   return `<p class="tenant"><label for="lt-mcp-tenant">${escapeHtml(t.tenant)}</label>
-<select id="lt-mcp-tenant" name="${MCP_OAUTH_CONSENT_TENANT_FIELD}" required><option value="" disabled selected hidden></option>${options}</select></p>`;
+<select id="lt-mcp-tenant" name="${MCP_OAUTH_CONSENT_TENANT_FIELD}" required><option value="" disabled selected hidden>${escapeHtml(t.tenantChoose)}</option>${options}</select></p>`;
 }
 
 /** The script of the view: the consent guard, or the sign-in script; nothing when there is no sign-in. */
@@ -591,7 +593,10 @@ button:disabled{opacity:.6;cursor:default}
 label{display:block;margin:0 0 12px;font-size:13px;color:var(--muted)}
 label.inline{display:flex;gap:8px;align-items:center}
 input:not([type=checkbox]){display:block;width:100%;margin-top:4px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text);font:inherit}
-.actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;margin-top:20px}
+.actions p.tenant{flex-basis:100%;margin:0 0 4px}
+.actions p.tenant label{margin:0}
+select{display:block;width:100%;margin-top:4px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);font:inherit}
 button{padding:9px 16px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);font:inherit;cursor:pointer}
 button.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-text)}
 form#lt-mcp-password button,form#lt-mcp-second-factor button{width:100%}

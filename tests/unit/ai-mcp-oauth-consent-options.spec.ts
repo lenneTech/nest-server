@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 // Imported from the package root on purpose: the helper is part of the public API.
 import * as publicApi from '../../src';
-import { IMcpOAuthConsentView, renderMcpOAuthConsentPage } from '../../src';
+import { IMcpOAuthConsentTenantChoice, IMcpOAuthConsentView, renderMcpOAuthConsentPage } from '../../src';
 
 /** Consent view of a signed-in user with a client whose name tries to inject markup. */
 function view(overrides: Partial<IMcpOAuthConsentView> = {}): IMcpOAuthConsentView {
@@ -87,20 +87,57 @@ describe('renderMcpOAuthConsentPage — options', () => {
   });
 
   /**
+   * @regression   12.19.3 — the tenant choice sat inside the button row (`form.actions`, a flex row), squeezed next to
+   *   Deny and Allow, without the page's field style and with an empty placeholder, so nobody saw it as a field to fill.
+   * @seen-failing Render the placeholder option without text in tenantField()
+   *   (src/core/modules/ai/helpers/ai-mcp-oauth-consent.helper.ts) — registered as mutation
+   *   `mcp-consent-tenant-placeholder-empty` in tests/regression-mutations.json.
+   * @seen-failing Drop the `.actions p.tenant` rule from STYLES (same file) — registered as mutation
+   *   `mcp-consent-tenant-field-inline` in tests/regression-mutations.json.
+   */
+  it('shows the tenant choice as a field of its own row, with a placeholder that names it', () => {
+    const tenants: IMcpOAuthConsentTenantChoice[] = [
+      { id: 't1', name: 'Muster GmbH' },
+      { id: 't2', name: 'Beispiel AG' },
+    ];
+    const de = renderMcpOAuthConsentPage(view({ tenants }));
+    const en = renderMcpOAuthConsentPage(view({ locale: 'en', tenants }));
+
+    expect(de).toContain('<option value="" disabled selected hidden>Mandant wählen …</option>');
+    expect(en).toContain('<option value="" disabled selected hidden>Choose a tenant …</option>');
+    // Its own row in the wrapping button row, styled like the page's other fields
+    expect(de).toContain('.actions{display:flex;flex-wrap:wrap;');
+    expect(de).toContain('.actions p.tenant{flex-basis:100%;');
+    expect(de).toMatch(/\nselect\{display:block;width:100%;[^}]*border:1px solid var\(--border\)/);
+    // A replaced placeholder text goes through the same escaping
+    const replaced = renderMcpOAuthConsentPage(view({ tenants }), { texts: { de: { tenantChoose: '<b>Wählen</b>' } } });
+    expect(replaced).toContain('hidden>&lt;b&gt;Wählen&lt;/b&gt;</option>');
+  });
+
+  /**
    * @regression   12.3.0 — the consent page's scripts and security headers are internals; exported, a project could pin
    *   them and stop receiving their fixes.
    * @seen-failing Export the whole consent helper from src/core/modules/ai/index.ts — registered as mutation
    *   `mcp-consent-internals-exported` in tests/regression-mutations.json.
+   * @regression   12.19.3 — a project rendering its own consent page must render the tenant choice (12.17.0), but the
+   *   form field, the "no tenant" value and the choice type were not exported from the package root.
+   * @seen-failing Leave MCP_OAUTH_CONSENT_TENANT_FIELD out of src/core/modules/ai/index.ts — registered as mutation
+   *   `mcp-consent-tenant-field-unexported` in tests/regression-mutations.json.
    */
   it('exports the page renderer and its options, not the scripts or security headers', () => {
     expect(Object.keys(publicApi)).toEqual(
       expect.arrayContaining([
         'MCP_OAUTH_CONSENT_DECISION_FIELD',
+        'MCP_OAUTH_CONSENT_NO_TENANT',
+        'MCP_OAUTH_CONSENT_TENANT_FIELD',
         'MCP_OAUTH_CONSENT_TOKEN_FIELD',
         'mcpOAuthConsentLocale',
         'renderMcpOAuthConsentPage',
       ]),
     );
+    // The choice type is exported too (a type: checked by typecheck:tests, not at runtime)
+    const noTenant: IMcpOAuthConsentTenantChoice = { id: '', name: '' };
+    expect(noTenant.id).toBe('');
     for (const internal of ['MCP_OAUTH_CONSENT_SCRIPT', 'MCP_OAUTH_CONSENT_GUARD_SCRIPT', 'mcpOAuthConsentHeaders']) {
       expect(Object.keys(publicApi)).not.toContain(internal);
     }

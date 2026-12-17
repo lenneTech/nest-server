@@ -1,4 +1,4 @@
-import { PassThrough, Readable } from 'node:stream';
+import { PassThrough, Readable, Stream } from 'node:stream';
 
 import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { ModuleRef } from '@nestjs/core';
@@ -550,6 +550,82 @@ describe('CoreDownloadTicketService', () => {
     const content = await service.redeem(issued.token);
     expect(content.stream).toBeInstanceOf(Readable);
     expect(content).toMatchObject({ contentType: 'application/octet-stream', filename: 'download' });
+  });
+
+  /**
+   * @regression   12.19.3 — a stream of another implementation (archiver's ZIP stream comes from `readable-stream`) is no
+   *   `instanceof Readable`; the redeem refused it with 500 although the producer answered correctly.
+   * @seen-failing Drop the stream-like branch from CoreDownloadTicketService.resolveContent() in
+   *   src/core/modules/download-ticket/core-download-ticket.service.ts — registered as mutation
+   *   `download-ticket-foreign-stream-refused` in tests/regression-mutations.json.
+   */
+  it('sends a stream of another implementation, and fails the copy when that stream fails', async () => {
+    const { service } = setup();
+    // A legacy stream stands in for readable-stream's: it has on() and pipe(), and is no instanceof Readable
+    const zip = new Stream();
+    const broken = new Stream();
+    service.registerProducer('zip', () => ({
+      body: zip as unknown as NodeJS.ReadableStream,
+      contentType: 'application/zip',
+      filename: 'backup.zip',
+    }));
+    service.registerProducer('broken', () => ({ body: broken as unknown as NodeJS.ReadableStream, filename: 'b.zip' }));
+
+    const zipLink = await issueAs({ id: MEMBER }, undefined, () => service.issue('zip'));
+    const content = await service.redeem(zipLink.token);
+    expect(content).toMatchObject({ contentType: 'application/zip', filename: 'backup.zip' });
+    expect(content.stream).toBeInstanceOf(Readable);
+    zip.emit('data', Buffer.from('PK'));
+    zip.emit('data', Buffer.from('-archive'));
+    zip.emit('end');
+    const chunks: Buffer[] = [];
+    for await (const chunk of content.stream!) {
+      chunks.push(chunk as Buffer);
+    }
+    expect(Buffer.concat(chunks).toString()).toBe('PK-archive');
+
+    const brokenLink = await issueAs({ id: MEMBER }, undefined, () => service.issue('broken'));
+    const failing = await service.redeem(brokenLink.token);
+    broken.emit('error', new Error('archive failed'));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(failing.stream?.errored?.message).toBe('archive failed');
+  });
+
+  /**
+   * @regression   12.19.3 (review) — a cancelled download destroyed a stream of another implementation WITH an error
+   *   (`pipeline()`'s ERR_STREAM_PREMATURE_CLOSE); with archiver's documented `archive.on('error', err => { throw err })`
+   *   every cancelled download ended the process.
+   * @seen-failing Destroy the source with an error when the copy closes early in nativeDownloadCopy() in
+   *   src/core/modules/download-ticket/core-download-ticket.service.ts — registered as mutation
+   *   `download-ticket-cancel-errors-source` in tests/regression-mutations.json.
+   */
+  it('releases a stream of another implementation without an error when the download is cancelled', async () => {
+    const { service } = setup();
+    // readable-stream 3 emits 'error' when destroyed with one, and archiver's README rethrows it in its handler
+    const destroyedWith: unknown[] = [];
+    const errors: unknown[] = [];
+    const zip = Object.assign(new Stream(), {
+      destroy(error?: Error) {
+        destroyedWith.push(error);
+        if (error) {
+          zip.emit('error', error);
+        }
+        zip.emit('close');
+      },
+    });
+    zip.on('error', (error: unknown) => errors.push(error));
+    service.registerProducer('zip', () => ({ body: zip as unknown as NodeJS.ReadableStream, filename: 'a.zip' }));
+    const issued = await issueAs({ id: MEMBER }, undefined, () => service.issue('zip'));
+    const content = await service.redeem(issued.token);
+    zip.emit('data', Buffer.from('PK'));
+
+    // What the route does when the client goes: it destroys the copy without an error
+    content.stream!.destroy();
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(destroyedWith).toEqual([undefined]);
+    expect(errors).toEqual([]);
   });
 
   /**

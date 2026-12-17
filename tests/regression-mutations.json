@@ -10624,6 +10624,138 @@
         "tests/download-ticket.e2e-spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "ai-mcp-tool-failure-as-success",
+      "defect": "12.19.3 \u2014 a tool that reported a failure (success: false, also the answer to arguments its schema refuses) came back over MCP as a successful result without isError.",
+      "file": "src/core/modules/ai/services/core-ai-mcp.service.ts",
+      "find": "      if (result && typeof result === 'object' && (result as AiToolResult).success === false) {\n        const message = (result as AiToolResult).message;\n        return this.errorResult(typeof message === 'string' && message ? message : `\"${name}\" reported a failure.`);\n      }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/ai-tool-authorize-everywhere.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-tenant-binding-any-role-global",
+      "defect": "12.19.3 \u2014 every role without the s_ prefix counted as global for the MCP tenant binding: a user with the ordinary user role was offered \"no tenant\" and their unbound grant never bound on refresh.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "      (role) => typeof role === 'string' && roleScopeRegistry.scopeOf(role) === RoleScope.GLOBAL,\n",
+      "replace": "      (role) => typeof role === 'string' && roleScopeRegistry.scopeOf(role) !== RoleScope.SYSTEM,\n",
+      "specs": [
+        "tests/unit/ai-mcp-tenant-binding.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-consent-tenant-field-unexported",
+      "defect": "12.19.3 \u2014 the consent page's tenant form field, its \"no tenant\" value and the choice type were not exported from the package root, so a project rendering its own consent page could not render the tenant choice.",
+      "file": "src/core/modules/ai/index.ts",
+      "find": "  MCP_OAUTH_CONSENT_TENANT_FIELD,\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-consent-options.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-foreign-stream-refused",
+      "defect": "12.19.3 \u2014 a producer's stream of another implementation (archiver's ZIP stream from readable-stream) is no instanceof Readable; the redeem refused it with 500.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "    } else if (isStreamLike(body)) {\n",
+      "replace": "    } else if (false as boolean) {\n",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-consent-tenant-placeholder-empty",
+      "defect": "12.19.3 \u2014 the tenant choice of the consent page showed an empty placeholder, so the field carried no text at all.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-oauth-consent.helper.ts",
+      "find": "<option value=\"\" disabled selected hidden>${escapeHtml(t.tenantChoose)}</option>",
+      "replace": "<option value=\"\" disabled selected hidden></option>",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-consent-options.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-consent-tenant-field-inline",
+      "defect": "12.19.3 \u2014 the tenant choice sat in the consent page's button row, squeezed next to Deny and Allow.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-oauth-consent.helper.ts",
+      "find": ".actions p.tenant{flex-basis:100%;margin:0 0 4px}\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-consent-options.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sent-response-ended-not-destroyed",
+      "defect": "12.19.3 \u2014 the framework's exception filters ended a response whose headers had left, so a broken chunked body reached the client as complete.",
+      "file": "src/core/common/helpers/client-gone.helper.ts",
+      "find": "if (!Object.hasOwn(raw, 'end')) {\n      raw.destroy();",
+      "replace": "if (!Object.hasOwn(raw, 'end')) {\n      raw.end();",
+      "specs": [
+        "tests/unit/abort-sent-response.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sent-response-replaced-end-cut-off",
+      "defect": "12.19.3 \u2014 a response whose end() a middleware replaced (compression) was destroyed at once, cutting off a complete response.",
+      "file": "src/core/common/helpers/client-gone.helper.ts",
+      "find": "if (!Object.hasOwn(raw, 'end')) {",
+      "replace": "if (true) {",
+      "specs": [
+        "tests/unit/abort-sent-response.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "database-outage-sent-response-ended",
+      "defect": "12.19.3 \u2014 DatabaseUnavailableFilter ended a streamed answer that broke on an outage, passing the truncated body off as complete.",
+      "file": "src/core/common/filters/database-unavailable.filter.ts",
+      "find": "      abortSentResponse(response);\n      return undefined;",
+      "replace": "      response.end?.();\n      return undefined;",
+      "specs": [
+        "tests/unit/abort-sent-response.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "cast-error-sent-response-ended",
+      "defect": "12.19.3 \u2014 MongooseCastErrorFilter ended a response whose headers had left, passing a partial body off as complete.",
+      "file": "src/core/common/filters/mongoose-cast-error.filter.ts",
+      "find": "      // Destroyed, not ended: ending would pass a partial body off as complete\n      abortSentResponse(response);",
+      "replace": "      // Destroyed, not ended: ending would pass a partial body off as complete\n      response.end();",
+      "specs": [
+        "tests/unit/abort-sent-response.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "http-exception-sent-response-rewritten",
+      "defect": "12.19.3 \u2014 HttpExceptionLogFilter wrote a status and body onto a response whose headers had left and threw ERR_HTTP_HEADERS_SENT.",
+      "file": "src/core/common/filters/http-exception-log.filter.ts",
+      "find": "    if (res.headersSent) {\n      abortSentResponse(res);\n      return undefined;\n    }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/abort-sent-response.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-ticket-cancel-errors-source",
+      "defect": "12.19.3 (review) \u2014 a cancelled download destroyed a producer stream of another implementation with an error (pipeline's ERR_STREAM_PREMATURE_CLOSE); archiver's documented throwing 'error' handler ended the process.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.service.ts",
+      "find": "    if (!ended) {\n      releasable.destroy?.();",
+      "replace": "    if (!ended) {\n      releasable.destroy?.(new Error('Premature close'));",
+      "specs": [
+        "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

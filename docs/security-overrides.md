@@ -48,6 +48,11 @@ and the GraphQL WebSocket server runs on that copy, so the `ws` dependency nest-
 Until GitHub's global advisory database lists the two advisories, `pnpm audit` reports nothing for the vulnerable
 version; do not read a green audit as "not affected".
 
+**Since 12.19.3** nest-server declares `ws` 8.23.3 (a bug-fix release; no advisory covers 8.23.2), and the entry moves
+with it, key and target: `'ws@>=8.0.0 <8.23.3': '8.23.3'`. An entry left at `8.23.2` holds `@nestjs/graphql`'s copy at
+8.23.2 next to the declared 8.23.3. Verified 2026-12-17 with three fresh resolves of nest-server's tree: a single
+`ws@8.23.3` with the new entry, `8.23.2` and `8.23.3` with the old one, `8.23.0` and `8.23.3` without any.
+
 **Status 12.12.0 to 12.15.4** (verified 2026-11-30): **the `ws` entry can go.** `@nestjs/graphql` 14.2.2, the version this
 framework declares since 12.12.0, exact-pins `ws` 8.23.0, which clears GHSA-37g9-w4hg-h9qr; a fresh resolve of
 nest-server's tree with and without the entry yields the same packages, a single `ws@8.23.0`, and the same audit. Raise
@@ -118,16 +123,17 @@ on 12.15.5 only the `ws` entry:
 overrides:
   # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (high): memory exhaustion and a process crash through crafted frames,
   # before any authentication. Patched in 8.23.2. @nestjs/graphql 14.2.2 exact-pins ws 8.23.0, and the GraphQL
-  # WebSocket server runs on that copy. Keep the target in LOCKSTEP with the ws version @lenne.tech/nest-server
-  # declares (8.23.2 since 12.15.5). Remove once @nestjs/graphql pins ws >= 8.23.2.
-  'ws@>=8.0.0 <8.23.2': '8.23.2'
+  # WebSocket server runs on that copy. Keep key and target in LOCKSTEP with the ws version @lenne.tech/nest-server
+  # declares (8.23.3 since 12.19.3, 8.23.2 since 12.15.5). Remove once @nestjs/graphql pins ws >= 8.23.2.
+  'ws@>=8.0.0 <8.23.3': '8.23.3'
   # GHSA-j5fj-rhc3-x72w (medium): cache-key collisions in `gql`. Patched in 2.13.0, the only fixed 2.x release.
   # @nestjs/graphql 14.2.2 exact-pins graphql-tag 2.12.7. Remove once @nestjs/graphql pins graphql-tag >= 2.13.0.
   'graphql-tag@>=2.0.0 <2.13.0': '2.13.0'
 ```
 
-On nest-server 12.9.4 to 12.11.x the same entry with `8.23.0` was needed for GHSA-37g9-w4hg-h9qr (see "Status 12.9.4
-to 12.11.x"); the entry above covers that advisory too.
+On nest-server 12.15.5 to 12.19.2 the `ws` entry is `'ws@>=8.0.0 <8.23.2': '8.23.2'`, the version those releases
+declare. On nest-server 12.9.4 to 12.11.x the same entry with `8.23.0` was needed for GHSA-37g9-w4hg-h9qr (see "Status
+12.9.4 to 12.11.x"); the entry above covers that advisory too.
 
 On nest-server **12.0.x** the two entries below are all it takes — a fresh resolve of nest-server 12.0.0's own tree
 with and without every other former entry audits identically. On **12.1.x** neither is needed once your `@nestjs/*`
@@ -217,7 +223,8 @@ tree to `2.0.11` even though nothing needed help any more.
 ### The `ws` target must stay in lockstep with the declared `ws` version
 
 This applies while a project carries a `ws` entry at all: on nest-server 11.x, on 12.9.4 to 12.11.x, and since
-12.15.5. `8.23.2` (since 12.15.5; `8.23.0` since 12.9.4, `8.22.0` since 12.0.0, `8.21.3` before) is not an arbitrary
+12.15.5. `8.23.3` (since 12.19.3; `8.23.2` since 12.15.5, `8.23.0` since 12.9.4, `8.22.0` since 12.0.0, `8.21.3`
+before) is not an arbitrary
 "latest patch" — it is the version
 `@lenne.tech/nest-server` declares as an ordinary **dependency**, so it is already in your tree whether
 or not you list `ws` yourself. The override target has to equal it.

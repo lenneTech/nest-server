@@ -28,6 +28,10 @@ import { CoreAiMcpOAuthService } from '../../src/core/modules/ai/services/core-a
 import { CoreAiMcpService } from '../../src/core/modules/ai/services/core-ai-mcp.service';
 import { createMcpOAuthMemoryConnection } from '../helpers/mcp-oauth-memory-connection';
 
+import type { Request, Response } from 'express';
+
+import type { BetterAuthTokenService } from '../../src/core/modules/better-auth/better-auth-token.service';
+
 const BASE_URL = 'https://api.example.com';
 const REDIRECT_URI = 'https://app.example.com/callback';
 const CODE_VERIFIER = 'mcp-tenant-binding-code-verifier-0123456789abcdefghijk';
@@ -43,7 +47,7 @@ function useConfig(mcp: Record<string, unknown> = {}, multiTenancy: unknown = { 
       baseUrl: BASE_URL,
       env: 'production',
       ...(multiTenancy ? { multiTenancy } : {}),
-    } as any,
+    },
     { reInit: true, warn: false },
   );
 }
@@ -69,7 +73,7 @@ function stubTenantResolver(): void {
 class McpTestModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply((req: any, _res: any, next: () => void) => {
+      .apply((req: Request & { user?: unknown }, _res: Response, next: () => void) => {
         // Stands in for the Better-Auth middleware
         const user = req.headers['x-test-user'];
         if (typeof user === 'string') {
@@ -90,12 +94,18 @@ async function boot(): Promise<void> {
   await app.init();
   // The users the token endpoint loads
   const db = app.get(getConnectionToken()).db;
-  await db.collection('users').insertOne({ _id: 'user-ada', roles: [] } as any);
-  await db.collection('users').insertOne({ _id: 'user-root', roles: ['admin'] } as any);
+  await db.collection('users').insertOne({ _id: 'user-ada', roles: [] });
+  await db.collection('users').insertOne({ _id: 'user-root', roles: ['admin'] });
+  await db.collection('users').insertOne({ _id: 'user-bea', roles: ['user'] });
+  await db.collection('users').insertOne({ _id: 'user-audit', roles: ['auditor'] });
 }
 
 const ada = { email: 'ada@example.com', id: 'user-ada', roles: [] };
 const root = { email: 'root@example.com', id: 'user-root', roles: ['admin'] };
+/** The ordinary role most accounts carry: no platform authority */
+const bea = { email: 'bea@example.com', id: 'user-bea', roles: ['user'] };
+/** A role the project declares platform-wide (`multiTenancy.globalOnlyRoles`) */
+const auditor = { email: 'audit@example.com', id: 'user-audit', roles: ['auditor'] };
 const signedIn = (who: object) => ({ 'x-test-user': JSON.stringify(who) });
 
 function formOf(html: string): Record<string, string> {
@@ -111,15 +121,18 @@ async function consentPage(who: object, query: Record<string, string> = {}) {
     .post('/register')
     .send({ client_name: 'MCP client', redirect_uris: [REDIRECT_URI], token_endpoint_auth_method: 'none' });
   const clientId: string = registered.body.client_id;
-  const page = await http().get('/authorize').set(signedIn(who)).query({
-    client_id: clientId,
-    code_challenge: CODE_CHALLENGE,
-    code_challenge_method: 'S256',
-    redirect_uri: REDIRECT_URI,
-    response_type: 'code',
-    state: 'state-1',
-    ...query,
-  });
+  const page = await http()
+    .get('/authorize')
+    .set(signedIn(who))
+    .query({
+      client_id: clientId,
+      code_challenge: CODE_CHALLENGE,
+      code_challenge_method: 'S256',
+      redirect_uri: REDIRECT_URI,
+      response_type: 'code',
+      state: 'state-1',
+      ...query,
+    });
   return { clientId, page };
 }
 
@@ -150,7 +163,7 @@ describe('MCP OAuth — tenant binding at the consent', () => {
     useConfig();
     memberships = { 'user-ada': ['tenant-a', 'tenant-b'], 'user-root': ['tenant-a'] };
     stubTenantResolver();
-    setBetterAuthTokenService({} as any);
+    setBetterAuthTokenService({} as BetterAuthTokenService);
   });
 
   afterEach(async () => {
@@ -158,7 +171,7 @@ describe('MCP OAuth — tenant binding at the consent', () => {
     setTenantContextResolver(undefined);
     await app?.close();
     app = undefined;
-    ConfigService.setConfig({} as any, { reInit: true, warn: false });
+    ConfigService.setConfig({}, { reInit: true, warn: false });
   });
 
   it('offers the own active memberships only, and binds the chosen one into both tokens', async () => {
@@ -186,7 +199,8 @@ describe('MCP OAuth — tenant binding at the consent', () => {
 
   it('refuses a tenant the page did not offer and shows the form again, issuing nothing', async () => {
     await boot();
-    const codes = () => app!.get(getConnectionToken()).db.collection('aiMcpOAuthCodes').docs as any[];
+    const codes = () =>
+      app!.get(getConnectionToken()).db.collection('aiMcpOAuthCodes').docs as Array<Record<string, unknown>>;
     const before = codes().length;
     for (const choice of ['tenant-c', '', undefined]) {
       const { answer } = await approve(ada, choice === undefined ? {} : { lt_mcp_tenant: choice });
@@ -217,12 +231,57 @@ describe('MCP OAuth — tenant binding at the consent', () => {
     expect(service().verifyAccessToken((await tokensFor(clientId, code)).access_token)?.tid).toBe('');
   });
 
+  /**
+   * @regression   12.19.3 — every role without the `s_` prefix counted as global: a user with the ordinary `user` role
+   *   was offered "no tenant", had to choose although they belong to one tenant only, and a refresh never bound their
+   *   unbound grant. A global role is one the framework resolves against `user.roles` in every tenant
+   *   (`RoleScope.GLOBAL`: ADMIN and `multiTenancy.globalOnlyRoles`).
+   * @seen-failing Make hasGlobalRole() in src/core/modules/ai/services/core-ai-mcp-oauth.service.ts count every role
+   *   without the `s_` prefix — registered as mutation `mcp-tenant-binding-any-role-global` in
+   *   tests/regression-mutations.json.
+   */
+  it('counts only a role with platform authority as global, not the ordinary user role', async () => {
+    const multiTenancy = { cacheTtlMs: 0, globalOnlyRoles: ['auditor'] };
+    useConfig({}, multiTenancy);
+    memberships['user-bea'] = ['tenant-a'];
+    memberships['user-audit'] = ['tenant-a'];
+    await boot();
+
+    // The ordinary role: bound to the only membership without asking, like a user without roles
+    const plain = await approve(bea);
+    expect(plain.page.text).not.toContain('~none');
+    expect(plain.page.text).toContain('Tenant: <strong>tenant-a</strong>');
+    const plainCode = new URL(plain.answer.headers.location).searchParams.get('code')!;
+    expect(service().verifyAccessToken((await tokensFor(plain.clientId, plainCode)).access_token)?.tid).toBe(
+      'tenant-a',
+    );
+
+    // A role the project declared platform-wide: "no tenant" is offered beside the membership
+    const declared = await consentPage(auditor);
+    expect(declared.page.text).toContain('<option value="~none">');
+
+    // An unbound grant of the ordinary role is bound on its next refresh
+    useConfig({ tenantBinding: false }, multiTenancy);
+    const unbound = await approve(bea);
+    const unboundCode = new URL(unbound.answer.headers.location).searchParams.get('code')!;
+    const tokens = await tokensFor(unbound.clientId, unboundCode);
+    expect(service().verifyAccessToken(tokens.access_token)?.tid).toBeUndefined();
+    useConfig({}, multiTenancy);
+    const refreshed = await http()
+      .post('/token')
+      .type('form')
+      .send({ client_id: unbound.clientId, grant_type: 'refresh_token', refresh_token: tokens.refresh_token });
+    expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
+    expect(service().verifyAccessToken(refreshed.body.access_token)?.tid).toBe('tenant-a');
+  });
+
   it('ends a refresh whose tenant the user can no longer enter, and revokes what it issued', async () => {
     await boot();
     const { answer, clientId } = await approve(ada, { lt_mcp_tenant: 'tenant-b' });
     const tokens = await tokensFor(clientId, new URL(answer.headers.location).searchParams.get('code')!);
 
-    const stored = () => app!.get(getConnectionToken()).db.collection('aiMcpOAuthRefreshTokens').docs as any[];
+    const stored = () =>
+      app!.get(getConnectionToken()).db.collection('aiMcpOAuthRefreshTokens').docs as Array<Record<string, unknown>>;
     const before = stored().length;
     memberships['user-ada'] = ['tenant-a'];
     const refused = await http()
@@ -257,9 +316,9 @@ describe('MCP OAuth — tenant binding at the consent', () => {
       return answer.body as { access_token: string; refresh_token: string };
     };
     const storedBinding = (token: string) =>
-      (app!.get(getConnectionToken()).db.collection('aiMcpOAuthRefreshTokens').docs as any[]).find(
-        (doc) => doc.token === token,
-      )?.boundTenant;
+      (
+        app!.get(getConnectionToken()).db.collection('aiMcpOAuthRefreshTokens').docs as Array<Record<string, unknown>>
+      ).find((doc) => doc.token === token)?.boundTenant;
 
     // Connected while the binding was off: unbound
     useConfig({ tenantBinding: false });

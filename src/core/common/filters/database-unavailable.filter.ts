@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, HttpException, Logger, ServiceUnavailableExceptio
 import { GraphQLError } from 'graphql';
 
 import { ErrorCode } from '../../modules/error-code/error-codes.js';
+import { abortSentResponse } from '../helpers/client-gone.helper.js';
 import { classifyDatabaseOutage, type DatabaseOutage } from '../helpers/database-outage.helper.js';
 import { HttpExceptionLogFilter } from './http-exception-log.filter.js';
 
@@ -82,8 +83,9 @@ export class DatabaseUnavailableFilter extends HttpExceptionLogFilter {
     // Masked like every other request line: a reset or invitation link carries its token in the path
     this.report(outage, exception, request ? this.requestTarget(request) : '- -');
     if (response?.headersSent) {
-      // A streamed answer that broke halfway: nothing can be said any more, the client sees the connection end
-      response.end?.();
+      // A streamed answer that broke halfway: nothing can be said any more. Destroyed, not ended, so the client sees
+      // the connection end rather than a shorter body passed off as complete
+      abortSentResponse(response);
       return undefined;
     }
     if (this.retrySafe(outage, request)) {
