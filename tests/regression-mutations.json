@@ -5251,17 +5251,12 @@
     },
     {
       "id": "sync-uuid-range-refused",
-      "defect": "DEV-3901 (offline sync phase 4) \u2014 Mongoose's UUID type refuses $gt/$gte/$lt/$lte, so the pull's keyset (syncAt, _id) could not be continued for a uuidv7 model on MongoDB: a page boundary inside one server millisecond answered 503.",
+      "defect": "DEV-3901 (offline sync phase 4) \u2014 Mongoose's UUID type refuses $gt/$gte/$lt/$lte up to 9.13.5, so the pull's keyset (syncAt, _id) could not be continued for a uuidv7 model on MongoDB: a page boundary inside one server millisecond answered 503. mongoose 9.13.6 casts them itself; the peer range still admits 9.13.0, which the unit case simulates.",
       "file": "src/core/common/persistence/mongo/sync-schema.plugin.ts",
       "find": "    allowUuidRanges(schema.path('_id'));\n",
       "replace": "",
       "specs": [
-        "tests/sync-contract.e2e-spec.ts"
-      ],
-      "driverSpecific": true,
-      "drivers": [
-        "mongodb",
-        "mongodb-rs"
+        "tests/unit/persistence-sync-model.spec.ts"
       ]
     },
     {

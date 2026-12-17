@@ -43,7 +43,7 @@
  *   pnpm run check:mutations -- --since=<ref>   only mutations touching files changed since <ref>
  *   pnpm run check:mutations -- --shard=2/4     this job's quarter of the selection (see SHARDING)
  *
- * `--no-infra` selects the 665 mutations whose specs are all unit specs — the unit runner has no
+ * `--no-infra` selects the 666 mutations whose specs are all unit specs — the unit runner has no
  * `globalSetup`, so those need no MongoDB and no test containers. It is a CAPABILITY filter, for a
  * machine that cannot start the infrastructure; it is not a "quick mode". When you are iterating on
  * one mutation, `--id=<id>` is both faster and more relevant.
