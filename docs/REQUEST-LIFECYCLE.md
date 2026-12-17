@@ -1339,6 +1339,13 @@ The third row is deliberate: that cast failure is a data or code defect, and ans
 error would hide it from monitoring. The Mongoose message never reaches the client — it names the
 model. Opt out with `security.mongooseCastErrorFilter: false`.
 
+**A response whose headers have left (12.19.3).** No status or body can follow it any more. This filter,
+`DatabaseUnavailableFilter` and `HttpExceptionLogFilter` close it through `abortSentResponse()`
+(`common/helpers/client-gone.helper.ts`), as NestJS 12.7 does in its own filter: a response that is still open
+is destroyed, so a stream that broke halfway does not reach the client as a complete, shorter body; one its
+writer has ended is left to finish; behind a middleware that replaces `end()` (`compression`) it gets 5 seconds
+to end first. Before, the first two ended it and the third threw `ERR_HTTP_HEADERS_SENT`.
+
 Mongoose throws `CastError` only while casting a **query or an update** — `findById`, filters,
 `findByIdAndUpdate` / `updateOne` (the path `CrudService.update()` takes). Two neighbours are not
 covered and stay a 500:
@@ -1359,7 +1366,7 @@ user got **401**, which every frontend reads as "signed out", and a sign-in answ
 |-------|--------------|
 | `classifyDatabaseOutage()` (`common/helpers/database-outage.helper.ts`) | recognises an outage by the database's own signature: MongoDB driver and Mongoose classes (by name, the libraries are optional), MongoDB server codes, PostgreSQL SQLSTATEs (57P01, 57P03, 08xxx, 53300), mysql2 codes, `pg`'s connection messages; walks `cause`, `driverError`, `originalError`. Says whether the operation can have run (`sent: 'unknown'`) or provably did not (`'no'`) |
 | `markDatabaseError()` | a bare socket error (`ECONNRESET`, `ECONNREFUSED`) counts only when it came out of a database connection: `guardPool()` marks what a PostgreSQL connection fails with, mysql2 flags its own as `fatal`. The same code from a project's own `fetch()` stays a 500 |
-| `DatabaseUnavailableFilter` | `@Catch(DatabaseOutageError)`, a class that answers `instanceof` with the classification, so the filter claims exactly these errors and every other filter keeps its own. REST: 503 with the `HttpExceptionLogFilter` body; `Retry-After: 5` for GET / HEAD / OPTIONS and for an operation that never reached the database, none for a write that may have run. GraphQL: a field error with `extensions.code: 'SERVICE_UNAVAILABLE'`, `status: 503` (@nestjs/apollo would map a 503 `HttpException` to `INTERNAL_SERVER_ERROR`). `'ai'` / `'mcp'`: the 503 is thrown. One log line per cause and ten seconds |
+| `DatabaseUnavailableFilter` | `@Catch(DatabaseOutageError)`, a class that answers `instanceof` with the classification, so the filter claims exactly these errors and every other filter keeps its own. REST: 503 with the `HttpExceptionLogFilter` body; `Retry-After: 5` for GET / HEAD / OPTIONS and for an operation that never reached the database, none for a write that may have run. GraphQL: a field error with `extensions.code: 'SERVICE_UNAVAILABLE'`, `status: 503` (@nestjs/apollo would map a 503 `HttpException` to `INTERNAL_SERVER_ERROR`). `'ai'` / `'mcp'`: the 503 is thrown. One log line per cause and ten seconds. A response whose headers have left is destroyed, not ended (12.19.3, `abortSentResponse()`) |
 | `rethrowDatabaseOutage()` | every catch block of the authentication path (Better-Auth middleware, token service, both role guards, `AuthGuard()`, the IAM controller and resolver, the user mapper, the legacy password check, and since 12.17.0 the `/ai/mcp` credential lookup and `CoreAiMcpOAuthService.loadUser()`) throws an outage again instead of answering "no user" |
 | `noteBetterAuthDatabaseOutage()` | a route Better-Auth serves itself catches the error in its own handler and answers 500; its logger is the only place that sees the error. Noted per request there, `sendBetterAuthResponse()` answers 503 instead |
 

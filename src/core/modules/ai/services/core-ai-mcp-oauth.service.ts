@@ -17,6 +17,7 @@ import { getTenantContextResolver } from '../../../common/services/core-tenant-c
 import { getApiTokenContext, hasApiTokenCredential } from '../../api-token/core-api-token.helpers.js';
 import { getBetterAuthSqlStore } from '../../better-auth/core-better-auth-sql.registry.js';
 import { getBetterAuthTokenService } from '../../better-auth/core-better-auth.registry.js';
+import { RoleScope, roleScopeRegistry } from '../../tenant/core-role-scope.registry.js';
 import {
   AI_MCP_OAUTH_CLIENT_MODEL,
   AI_MCP_OAUTH_CODE_MODEL,
@@ -328,11 +329,24 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
   ): Promise<IMcpOAuthConsentTenantChoice[]> {
     const ids = (await getTenantContextResolver()?.listActiveTenantIds?.(user)) ?? [];
     const choices: IMcpOAuthConsentTenantChoice[] = [...new Set(ids)].map((id) => ({ id, name: id }));
-    const globalRoles = (user.roles ?? []).filter((role) => typeof role === 'string' && !looksLikeSystemRole(role));
-    if (globalRoles.length) {
+    if (this.hasGlobalRole(user)) {
       choices.push({ id: '', name: '' });
     }
     return choices;
+  }
+
+  /**
+   * Whether the user holds a role with platform authority — what "a global role" means for the tenant binding: the
+   * consent page offers "no tenant" to such a user, and a refresh binds no unbound grant of theirs. A global role is one
+   * the framework resolves against `user.roles` in every tenant (`RoleScope.GLOBAL`): `RoleEnum.ADMIN` and the roles a
+   * project declares in `multiTenancy.globalOnlyRoles`. A role it does not know as global — the `user` role most
+   * accounts carry — is none (12.19.3: before, every role without the `s_` prefix counted, so every such user was
+   * offered "no tenant" and no grant of theirs was bound on refresh).
+   */
+  protected hasGlobalRole(user: { roles?: string[] }): boolean {
+    return (user.roles ?? []).some(
+      (role) => typeof role === 'string' && roleScopeRegistry.scopeOf(role) === RoleScope.GLOBAL,
+    );
   }
 
   /**
@@ -347,7 +361,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       return undefined;
     }
     const user = await this.loadUser(userId);
-    if (!user || user.roles.some((role) => typeof role === 'string' && !looksLikeSystemRole(role))) {
+    if (!user || this.hasGlobalRole(user)) {
       return undefined;
     }
     const ids = [...new Set((await getTenantContextResolver()?.listActiveTenantIds?.(user)) ?? [])].filter(

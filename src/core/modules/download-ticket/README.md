@@ -53,10 +53,11 @@ export class OfferDownloads implements OnModuleInit {
 }
 ```
 
-A producer answers `{ body, filename, contentType?, size? }`. `body` is a `Buffer`, a string, a `Readable` or a
-`StreamableFile`; a stream is piped and released when the client goes (`signal` in the context fires then). `null`
-answers 404. A thrown `HttpException` answers its status; any thrown error **gives the link back**, so the same link may
-be tried again until it expires.
+A producer answers `{ body, filename, contentType?, size? }`. `body` is a `Buffer`, a string, a `Readable`, a stream of
+another implementation (`readable-stream`, as archiver's ZIP stream, since 12.19.3) or a `StreamableFile`; a stream is
+piped and released when the client goes, without an error (`signal` in the context fires then). `null` answers 404. A thrown
+`HttpException` answers its status; any thrown error **gives the link back**, so the same link may be tried again until
+it expires.
 
 The context carries `payload`, `user` (loaded again, current roles, no secrets, `hasRole()`), `serviceOptions`
 (`{ currentUser: user }` for `CrudService` calls), `tenantId` / `tenantRole` (or `tenantIds`, see below), `signal` and

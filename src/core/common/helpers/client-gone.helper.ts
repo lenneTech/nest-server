@@ -93,3 +93,42 @@ export function clientGoneSignal(res: Response): AbortSignal {
   }
   return controller.signal;
 }
+
+/**
+ * Milliseconds a response whose `end()` a middleware replaced gets to finish before {@link abortSentResponse} destroys
+ * it — NestJS 12.7.1's value for the same case (`REPLACED_END_TIMEOUT` in `BaseExceptionFilter`).
+ */
+export const REPLACED_END_GRACE_MS = 5000;
+
+/**
+ * Closes a response whose headers have left already, the way NestJS 12.7.1's own exception filter does — for the
+ * framework's filters, which claim their errors before Nest's and so decide this themselves.
+ *
+ * Ending such a response passes the partial body off as complete: a chunked download that broke halfway reaches the
+ * client as a whole, shorter file. A response that is still open is therefore destroyed, and the client sees the
+ * connection end. One its writer has ended is left to finish. A middleware that replaces `end()` (`compression` until
+ * the body is compressed, `express-session` until the session is saved) may hold back the end of a complete response,
+ * so such a response is destroyed only if it has not ended within {@link REPLACED_END_GRACE_MS}. A response without
+ * `writableEnded` and `destroy()` (not a Node response) is ended, as Nest does.
+ */
+export function abortSentResponse(res: Response): void {
+  const raw = res as Response & { writableEnded?: boolean };
+  if (raw?.writableEnded === false && typeof raw.destroy === 'function') {
+    if (!Object.hasOwn(raw, 'end')) {
+      raw.destroy();
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!raw.writableEnded) {
+        raw.destroy();
+      }
+    }, REPLACED_END_GRACE_MS);
+    // No "close" follows if the client has left already
+    timer.unref?.();
+    raw.once?.('close', () => clearTimeout(timer));
+    return;
+  }
+  if (raw?.writableEnded !== true) {
+    raw?.end?.();
+  }
+}

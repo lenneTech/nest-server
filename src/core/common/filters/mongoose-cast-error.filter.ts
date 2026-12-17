@@ -11,6 +11,7 @@ import {
 import type { Error as MongooseError } from 'mongoose';
 
 import { ErrorCode } from '../../modules/error-code/error-codes.js';
+import { abortSentResponse } from '../helpers/client-gone.helper.js';
 import { optionalMongoPackages } from '../persistence/mongo/mongo-packages.js';
 import { QueryCastError } from '../persistence/sql/sql-errors.js';
 
@@ -275,7 +276,8 @@ export class MongooseCastErrorFilter implements ExceptionFilter {
     }
     const httpException = this.toHttpException(exception, origin);
     if (response.headersSent) {
-      response.end();
+      // Destroyed, not ended: ending would pass a partial body off as complete
+      abortSentResponse(response);
       return;
     }
     // Same wire shape as HttpExceptionLogFilter, so a client sees one error format for every 4xx
@@ -305,7 +307,7 @@ export class MongooseCastErrorFilter implements ExceptionFilter {
    */
   protected replyAsUnknownError(exception: Error, response: Response): void {
     if (response.headersSent) {
-      response.end();
+      abortSentResponse(response);
     } else {
       response
         .status(HttpStatus.INTERNAL_SERVER_ERROR)

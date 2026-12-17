@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { RoleEnum } from '../../src/core/common/enums/role.enum';
 import { ConfigService } from '../../src/core/common/services/config.service';
@@ -294,6 +295,50 @@ describe('MCP tools/call: authorize() and the confirmation gate', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain('not the owner');
     expect(executed).toEqual([]);
+  });
+
+  /**
+   * @regression   12.19.3 — a tool that reported a failure (`success: false`, also the answer to arguments its schema
+   *   refuses) came back over MCP as a successful result: `isError` was not set, so the client read the refusal as an
+   *   answer. The chat loop always treated it as a failed call.
+   * @seen-failing Drop the `success === false` check from mcpCallTool() in
+   *   src/core/modules/ai/services/core-ai-mcp.service.ts — registered as mutation `ai-mcp-tool-failure-as-success` in
+   *   tests/regression-mutations.json.
+   */
+  it('reports a tool failure and arguments its schema refuses as an error, not as a result', async () => {
+    const registry = new AiToolRegistry();
+    const executed: unknown[] = [];
+    registry.register({
+      description: 'reads a record',
+      execute: async (args) => {
+        executed.push(args);
+        return { data: { id: args.id }, success: true };
+      },
+      name: 'read_record',
+      parameters: z.object({ id: z.string().min(1) }),
+      roles: [RoleEnum.S_USER],
+    });
+    registry.register({
+      description: 'locks a record',
+      execute: async () => ({ message: 'The record is locked by someone else.', success: false }),
+      name: 'lock_record',
+      parameters: { properties: {}, type: 'object' },
+      roles: [RoleEnum.S_USER],
+    });
+    const mcp = new CoreAiMcpService(registry);
+
+    const invalid = await mcp.mcpCallTool(user, 'read_record', { id: 42 });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content[0].text).toContain('Invalid arguments');
+    expect(executed).toEqual([]);
+
+    const failed = await mcp.mcpCallTool(user, 'lock_record', {});
+    expect(failed.isError).toBe(true);
+    expect(failed.content[0].text).toBe('The record is locked by someone else.');
+
+    const valid = await mcp.mcpCallTool(user, 'read_record', { id: 'r1' });
+    expect(valid.isError).toBeFalsy();
+    expect(executed).toEqual([{ id: 'r1' }]);
   });
 
   /**

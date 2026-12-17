@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import { abortSentResponse } from '../helpers/client-gone.helper.js';
 import { ConfigService } from '../services/config.service.js';
 
 import type { HttpExceptionLogSetting, IHttpExceptionLogOptions } from '../interfaces/server-options.interface.js';
@@ -213,6 +214,12 @@ export class HttpExceptionLogFilter implements ExceptionFilter {
     // REST
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
+    // Headers already left (a handler on `@Res()` that a timeout interceptor gave up on): no status or body can follow,
+    // and writing them threw ERR_HTTP_HEADERS_SENT from inside this filter. Closed the way NestJS 12.7 closes it.
+    if (res.headersSent) {
+      abortSentResponse(res);
+      return undefined;
+    }
     const status = exception.getStatus();
     // The exception's own fields, minus what it carries for the log: `options` and the `cause` passed to it (an
     // internal error, a query, a connection string) must never reach the client. The shape the frontends read

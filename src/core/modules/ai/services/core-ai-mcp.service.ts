@@ -7,7 +7,7 @@ import {
   mcpConfirmationPolicy,
   toolRequiresConfirmation,
 } from '../helpers/ai-tool-authorization.helper.js';
-import { AiToolContext, IAiTool } from '../interfaces/ai-tool.interface.js';
+import { AiToolContext, type AiToolResult, IAiTool } from '../interfaces/ai-tool.interface.js';
 import { AiToolRegistry, AiToolUser } from '../tools/ai-tool.registry.js';
 import type { AiToolPolicyDecision } from './core-ai-tool-policy.service.js';
 import { CoreAiToolPolicyService } from './core-ai-tool-policy.service.js';
@@ -187,8 +187,8 @@ export class CoreAiMcpService {
 
   /**
    * Execute an MCP tool call with the user's permissions. Returns an MCP content
-   * result; unknown/forbidden tools, a refused `authorize()`, a missing confirmation and
-   * execution errors yield `isError: true`.
+   * result; unknown/forbidden tools, a refused `authorize()`, a missing confirmation,
+   * execution errors and a tool that reports a failure (`success: false`) yield `isError: true`.
    */
   async mcpCallTool(
     user: AiToolUser | null | undefined,
@@ -236,6 +236,12 @@ export class CoreAiMcpService {
 
     try {
       const result = await tool.execute(callArgs, tool.authorize ? { ...context, authorization } : context);
+      // A tool that reports a failure — `AiToolResult.success === false`, also the answer to arguments its schema refuses
+      // — is a failed call here too, as in the chat loop (12.19.3); before, the client read it as a successful result
+      if (result && typeof result === 'object' && (result as AiToolResult).success === false) {
+        const message = (result as AiToolResult).message;
+        return this.errorResult(typeof message === 'string' && message ? message : `"${name}" reported a failure.`);
+      }
       // The same filtering the chat loop applies: securityCheck() and no secret field reaches the client (12.10.0)
       return this.mcpResult(result, sanitizeToolResultForModel(result, user));
     } catch (err) {

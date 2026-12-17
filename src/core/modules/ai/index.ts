@@ -6,6 +6,8 @@ export * from './helpers/ai-mcp-oauth.helper.js';
 // own notice on the consent route goes through CoreAiMcpOAuthService.sendConsentNotice(), which applies them
 export {
   MCP_OAUTH_CONSENT_DECISION_FIELD,
+  MCP_OAUTH_CONSENT_NO_TENANT,
+  MCP_OAUTH_CONSENT_TENANT_FIELD,
   MCP_OAUTH_CONSENT_TOKEN_FIELD,
   mcpOAuthConsentLocale,
   renderMcpOAuthConsentNoticePage,
@@ -15,6 +17,7 @@ export type {
   IMcpOAuthConsentNotice,
   IMcpOAuthConsentNoticeView,
   IMcpOAuthConsentPageOptions,
+  IMcpOAuthConsentTenantChoice,
   IMcpOAuthConsentView,
   McpOAuthConsentLocale,
   McpOAuthConsentTexts,
