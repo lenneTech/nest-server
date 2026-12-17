@@ -5251,17 +5251,12 @@
     },
     {
       "id": "sync-uuid-range-refused",
-      "defect": "DEV-3901 (offline sync phase 4) \u2014 Mongoose's UUID type refuses $gt/$gte/$lt/$lte, so the pull's keyset (syncAt, _id) could not be continued for a uuidv7 model on MongoDB: a page boundary inside one server millisecond answered 503.",
+      "defect": "DEV-3901 (offline sync phase 4) \u2014 Mongoose's UUID type refuses $gt/$gte/$lt/$lte up to 9.13.5, so the pull's keyset (syncAt, _id) could not be continued for a uuidv7 model on MongoDB: a page boundary inside one server millisecond answered 503. mongoose 9.13.6 casts them itself; the peer range still admits 9.13.0, which the unit case simulates.",
       "file": "src/core/common/persistence/mongo/sync-schema.plugin.ts",
       "find": "    allowUuidRanges(schema.path('_id'));\n",
       "replace": "",
       "specs": [
-        "tests/sync-contract.e2e-spec.ts"
-      ],
-      "driverSpecific": true,
-      "drivers": [
-        "mongodb",
-        "mongodb-rs"
+        "tests/unit/persistence-sync-model.spec.ts"
       ]
     },
     {
@@ -10754,6 +10749,83 @@
       "replace": "    if (!ended) {\n      releasable.destroy?.(new Error('Premature close'));",
       "specs": [
         "tests/unit/download-ticket.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-skills-list-unfiltered",
+      "defect": "12.19.4 \u2014 skills/list must list only the skills whose roles the user satisfies; without the filter every user sees the workflows of every role.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-skills.helper.ts",
+      "find": "    return this.skills.filter((skill) => mayUse(skill.roles)).map((skill) => skill.entry);\n",
+      "replace": "    return this.skills.map((skill) => skill.entry);\n",
+      "specs": [
+        "tests/unit/ai-mcp-skills.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-skills-get-unfiltered",
+      "defect": "12.19.4 \u2014 skills/get must answer a skill the user may not use like an unknown URI; without the check its entry reaches anyone who knows the URI.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-skills.helper.ts",
+      "find": "    return skill && mayUse(skill.roles) ? skill.entry : undefined;\n",
+      "replace": "    return skill ? skill.entry : undefined;\n",
+      "specs": [
+        "tests/unit/ai-mcp-skills.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-skills-read-unfiltered",
+      "defect": "12.19.4 \u2014 resources/read of a skill file must check the roles of its skill; without it the instructions and references of an admin skill are one request away.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-skills.helper.ts",
+      "find": "    if (!file || !file.owners.some((owner) => mayUse(owner.roles))) {\n",
+      "replace": "    if (!file) {\n",
+      "specs": [
+        "tests/unit/ai-mcp-skills.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-skills-empty-roles-open",
+      "defect": "12.19.4 \u2014 a metadata.roles that names no role must stop the boot; read as \u201cnot set\u201d, a skill meant for few would go to everyone the default roles admit.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-skills.helper.ts",
+      "find": "  if (declared === undefined) {\n    return [...defaults];\n",
+      "replace": "  if (declared === undefined || declared === '') {\n    return [...defaults];\n",
+      "specs": [
+        "tests/unit/ai-mcp-skills.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-skills-source-ignores-user",
+      "defect": "12.19.4 \u2014 the skill source of a request must be bound to that request's user; a source that admits every role serves the admin skills to every member over the wire.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-modern.service.ts",
+      "find": "    return this.skillSet!.sourceFor((roles) => this.maySeeSkill(roles, user));\n",
+      "replace": "    return this.skillSet!.sourceFor(() => true);\n",
+      "specs": [
+        "tests/ai-mcp-skills.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-skills-nested-roles-unchecked",
+      "defect": "12.19.4 (review) \u2014 a skill inside another skill's folder is part of that skill's manifest; with different roles the boot must stop, or the outer skill's users read the inner skill's files.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-skills.helper.ts",
+      "find": "          if (!sameMcpSkillRoles(other.roles, skill.roles)) {\n",
+      "replace": "          if (false) {\n",
+      "specs": [
+        "tests/unit/ai-mcp-skills.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-skills-bom-stripped",
+      "defect": "12.19.4 (review) \u2014 a skill file with a UTF-8 byte-order mark must be served with it; stripped, the text no longer matches the manifest and verifying clients refuse the skill.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-skills.helper.ts",
+      "find": "      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(file.bytes);\n",
+      "replace": "      text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);\n",
+      "specs": [
+        "tests/unit/ai-mcp-skills.spec.ts"
       ],
       "driverSpecific": false
     }

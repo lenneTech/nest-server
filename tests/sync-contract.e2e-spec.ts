@@ -1555,11 +1555,9 @@ describe.each(SYNC_DRIVERS)('sync contract — %s (e2e)', (driver) => {
    * its final version. Separate application processes with skewed clocks were measured with the phase-2 prototypes
    * (plan §5); the clock of an application never stamps a change (DEV-3900, `sync-server-clock`).
    *
-   * @regression   DEV-3901 — Mongoose's UUID type refuses $gt, so a page boundary inside one server millisecond could not
-   *   be continued for a uuidv7 model on MongoDB (503).
-   * @seen-failing Drop the allowUuidRanges() call from applySyncSchema() in
-   *   src/core/common/persistence/mongo/sync-schema.plugin.ts — registered as mutation `sync-uuid-range-refused` in
-   *   tests/regression-mutations.json.
+   * On MongoDB a page boundary inside one server millisecond continues the keyset with `$gt` on the uuidv7 id
+   * (DEV-3901). mongoose 9.13.6 casts that itself, so this case cannot see the older mongoose versions the peer range
+   * still admits; the evidence for allowUuidRanges() is the unit case in tests/unit/persistence-sync-model.spec.ts.
    */
   syncIt(
     'pull-during-writes',

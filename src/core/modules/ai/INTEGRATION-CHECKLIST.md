@@ -214,7 +214,9 @@ yourself: the framework owns it, and your `@Tool()` methods are served by its en
 method or its class, otherwise it is left out (named at boot). Optional: `ai.mcp.serverCard`
 (public metadata at `<endpoint>/server-card`), `ai.mcp.sse: true` for 2024-11-05 HTTP+SSE clients. Optional since 12.19.0: `ai.mcp.tasks` (long
 tool calls answered as MCP tasks for clients that declare the extension; configure `redis` when more than one replica
-serves `/mcp`). MCP OAuth refresh tokens end after `ai.mcp.refreshTokenIdleDays` (30) days without use. On a deployed
+serves `/mcp`). Optional since 12.19.4: `ai.mcp.skills` (Agent Skills from a `skills/` folder, one folder per skill with a
+`SKILL.md`, roles per skill in `metadata.roles`) — copy the folder into the production image, `dist/` does not contain it,
+and a missing folder stops the boot. MCP OAuth refresh tokens end after `ai.mcp.refreshTokenIdleDays` (30) days without use. On a deployed
 stage set `ai.mcp.oauthSecret` or the AI encryption secret, or tools that need confirmation are refused for 2026
 clients.
 

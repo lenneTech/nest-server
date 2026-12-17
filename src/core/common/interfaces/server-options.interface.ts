@@ -2521,6 +2521,44 @@ export interface IAi {
          */
         resultTypes?: string | ('image' | 'resource' | 'structuredContent' | 'ui')[];
         /**
+         * Agent Skills over MCP — the Skills extension (`io.modelcontextprotocol/skills`, SEP-2640) on the 2026-07-28
+         * path (12.19.4). The server publishes the project's skills (a folder per skill with a `SKILL.md` and optional
+         * supporting files, in the Agent Skills format) next to its tools: workflows, checklists, playbooks that tell the
+         * model how to use them. Clients list them (`skills/list`), load one when needed (`skills/get`,
+         * `resources/read`) and verify every file against its published size and SHA-256 digest. The 2025 path has no
+         * skills.
+         *
+         * Rights: a skill names the roles it needs in its frontmatter, `metadata: { roles: "admin, support" }`
+         * (comma-separated — the format allows only strings under `metadata`); a skill without them needs `roles`. The
+         * roles are resolved like a tool's roles (global roles against `user.roles`, tenant roles against the
+         * membership of the request's tenant, the ADMIN bypass only where `multiTenancy.adminBypass` grants it). A user
+         * sees only the skills they may use, in every method; any other skill is answered like an unknown one.
+         *
+         * The folder is read once at boot and held in memory (at most 64 MiB). A missing folder, an invalid skill
+         * (frontmatter, a symlink, over 512 files or 16 MiB), a role list naming no role, or a skill inside another skill's
+         * folder with other roles (its files are part of the outer skill's manifest) stops the boot. The folder
+         * must be part of the production image: `dist/` alone does not contain it.
+         *
+         * Absent, `false` or `{ enabled: false }`: off. `true` / `{}`: the folder `skills` in the working directory,
+         * every user who may use MCP sees every skill without its own roles.
+         * @default undefined (off); when on: `dir` 'skills', `roles` ['s_user']
+         */
+        skills?:
+          | boolean
+          | {
+              /** The folder of skill folders, relative to the working directory or absolute. @default 'skills' */
+              dir?: string;
+              enabled?: boolean;
+              /** URI prefix: `'acme'` serves `skill://acme/<skill>/SKILL.md`. @default none (`skill://<skill>/…`) */
+              prefix?: string;
+              /**
+               * The roles a skill needs when its `SKILL.md` names none: an array or a comma-separated string. A
+               * value that names no role stops the boot.
+               * @default ['s_user'] (every user who may use MCP)
+               */
+              roles?: string | string[];
+            };
+        /**
          * Serve `/ai/mcp` without sessions: every POST builds its own server and transport for the
          * authenticated user and ends with the response, no `mcp-session-id` is issued, and GET /
          * DELETE answer 405. Any replica can answer any request, so no sticky sessions are needed

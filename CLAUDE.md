@@ -266,7 +266,8 @@ authenticates, then routes 2026 requests to `CoreAiMcpModernService` (`@nestjs/m
 tool call on both paths goes through `CoreAiMcpService.mcpCallTool()` — never add a gate on one path only.
 **12.19.0:** `ai.mcp.tasks` (opt-in) applies the Tasks extension to every 2026 server through the SDK's public seams;
 every task request is bound to the user AND tenant that created the task. MCP OAuth refresh tokens end after
-`ai.mcp.refreshTokenIdleDays` (30) days without use.
+`ai.mcp.refreshTokenIdleDays` (30) days without use. **12.19.4:** `ai.mcp.skills` (opt-in) serves the project's Agent
+Skills (SEP-2640) on the 2026 path; a skill reaches only users whose roles satisfy its `metadata.roles`, in every method.
 
 Reference tools live at `src/server/modules/ai/tools/` (find-users, get-user,
 delete-user, update-user-job-title) — these are framework test fixtures, NOT

@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "12.19.3",
+  "version": "12.19.4",
   "type": "module",
   "description": "Server framework in TypeScript on top of NestJS: GraphQL and REST APIs on MongoDB, PostgreSQL, MySQL or MariaDB, with authentication, field-level permissions, multi-tenancy, offline sync and an AI assistant.",
   "keywords": [
@@ -247,9 +247,9 @@
     }
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "3.1191.0",
-    "@aws-sdk/lib-storage": "3.1191.0",
-    "@aws-sdk/s3-request-presigner": "3.1191.0",
+    "@aws-sdk/client-s3": "3.1192.0",
+    "@aws-sdk/lib-storage": "3.1192.0",
+    "@aws-sdk/s3-request-presigner": "3.1192.0",
     "@better-auth/core": "1.7.30",
     "@better-auth/passkey": "1.7.30",
     "@compodoc/compodoc": "2.0.0",
@@ -277,7 +277,7 @@
     "@types/passport": "1.0.17",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
-    "ai": "7.1.7",
+    "ai": "7.1.9",
     "better-auth": "1.7.30",
     "bullmq": "6.7.15",
     "cross-env": "10.1.0",
@@ -295,7 +295,7 @@
     "pg": "8.23.1",
     "playwright-core": "1.66.0",
     "rimraf": "6.1.5",
-    "smtp-server": "3.21.12",
+    "smtp-server": "3.22.0",
     "tsx": "4.23.16",
     "tus-js-client": "4.3.1",
     "typeorm": "1.1.4",

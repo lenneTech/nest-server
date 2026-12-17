@@ -175,6 +175,49 @@ describe('synchronized models', () => {
       const Model = mongoose.model(`UuidNote${Date.now()}`, schema);
       expect(isUuidV7(String(new Model({ name: 'a' })._id))).toBe(true);
     });
+
+    /**
+     * @regression   DEV-3901 — Mongoose's UUID type refused $gt/$gte/$lt/$lte up to 9.13.5, so a pull's keyset
+     *   `(syncAt, _id)` could not be continued for a uuidv7 model on MongoDB: a page boundary inside one server
+     *   millisecond answered 503. mongoose 9.13.6 casts the four operators itself, so the e2e contract suite no longer
+     *   reaches the defect; the peer range (`>=9.13.0`) still admits the versions that refuse them, which this case
+     *   restores by removing the four handlers from the UUID type.
+     * @seen-failing Drop the allowUuidRanges() call from applySyncSchema() in
+     *   src/core/common/persistence/mongo/sync-schema.plugin.ts — registered as mutation `sync-uuid-range-refused` in
+     *   tests/regression-mutations.json.
+     */
+    it('lets a uuidv7 id take $gt/$gte/$lt/$lte on mongoose versions whose UUID type refuses them', () => {
+      const RANGE_OPERATORS = ['$gt', '$gte', '$lt', '$lte'] as const;
+      const handlers = (mongoose.Schema.Types.UUID.prototype as unknown as { $conditionalHandlers: object })
+        .$conditionalHandlers as Record<string, unknown>;
+      const saved = RANGE_OPERATORS.map((operator) => [operator, handlers[operator]] as const);
+      const id = generateUuidV7();
+      const rangeFilter = { _id: { $gt: id, $gte: id, $lt: id, $lte: id } };
+      try {
+        for (const operator of RANGE_OPERATORS) {
+          delete handlers[operator];
+        }
+
+        // The simulation is real: a plain UUID id refuses the operators, as on mongoose 9.13.0 to 9.13.5
+        const plainSchema = new mongoose.Schema({ _id: { type: 'UUID' }, name: String });
+        const Plain = mongoose.model(`PlainUuidNote${Date.now()}`, plainSchema);
+        expect(() => Plain.find(rangeFilter).cast()).toThrow(/Can't use \$(gt|gte|lt|lte) with UUID/);
+
+        const schema = notesSchema();
+        applySyncSchema(schema, { idFormat: 'uuidv7', scope: [] });
+        const Model = mongoose.model(`RangeUuidNote${Date.now()}`, schema);
+        const cast = Model.find(rangeFilter).cast() as { _id: Record<string, unknown> };
+        for (const operator of RANGE_OPERATORS) {
+          expect(String(cast._id[operator])).toBe(id);
+        }
+      } finally {
+        for (const [operator, handler] of saved) {
+          if (handler) {
+            handlers[operator] = handler;
+          }
+        }
+      }
+    });
   });
 
   describe('matchLiveInPipeline', () => {

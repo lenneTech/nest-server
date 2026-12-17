@@ -44,7 +44,49 @@ export interface ModernMcpPackages {
   server: McpServerPackage;
 }
 
+/**
+ * The members of `@modelcontextprotocol/server/ext/skills` (and `/ext/skills/node`) the framework uses for
+ * `ai.mcp.skills` (12.19.4). Structural like the types above; loaded only when skills are configured. The SDK brands
+ * its errors, so a `SkillsExtension` of one copy of the package works on a server of another.
+ */
+export interface McpSkillsPackage {
+  nodeSkillFiles(root: string): { list(dir: string): Promise<unknown[]>; read(path: string): Promise<Uint8Array> };
+  SkillsExtension: {
+    load(
+      files: unknown,
+      options?: {
+        onWarning?: (warning: { message: string; path: string }) => void;
+        prefix?: string;
+        strict?: boolean;
+      },
+    ): Promise<{ entries: readonly unknown[] }>;
+    new (options: {
+      baseUri?: string;
+      onWarning?: (warning: { message: string; path: string }) => void;
+      source: unknown;
+    }): { attach(mcp: unknown): void };
+  };
+}
+
 let loading: Promise<ModernMcpPackages> | undefined;
+let loadingSkills: Promise<McpSkillsPackage> | undefined;
+
+/** Loads the SDK's Skills extension once (12.19.4); rejects when it cannot be loaded. */
+export function loadMcpSkillsPackage(): Promise<McpSkillsPackage> {
+  if (!loadingSkills) {
+    loadingSkills = Promise.all([
+      import('@modelcontextprotocol/server/ext/skills'),
+      import('@modelcontextprotocol/server/ext/skills/node'),
+    ]).then(([skills, node]) => ({
+      nodeSkillFiles: (node as unknown as McpSkillsPackage).nodeSkillFiles,
+      SkillsExtension: (skills as unknown as McpSkillsPackage).SkillsExtension,
+    }));
+    loadingSkills.catch(() => {
+      loadingSkills = undefined;
+    });
+  }
+  return loadingSkills;
+}
 
 /** Loads both packages once; rejects when either cannot be loaded (the endpoint then serves the 2025 path only). */
 export function loadModernMcpPackages(): Promise<ModernMcpPackages> {
