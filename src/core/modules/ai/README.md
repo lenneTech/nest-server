@@ -825,6 +825,12 @@ token, retried, and never asked the user to sign in again. A refusal in your own
 needs the same: take the class from `this.loadOAuthErrors()` (e.g. `AccessDeniedError` when the user
 declines), never a plain `Error`.
 
+**Refresh tokens end after a period without use (11.49.0).** A refresh token unused for
+`ai.mcp.refreshTokenIdleDays` days (default 30) is refused with `invalid_grant` and deleted, so a
+connector that was uninstalled or a laptop that was lost stops issuing access tokens. Every refresh
+issues a new token, so a client in use never notices. `0` / `false` switch the limit off; an
+unreadable value keeps the default. See `migration-guides/11.48.x-to-11.49.x.md`.
+
 ## Tests
 
 - `tests/unit/ai.spec.ts` — crypto, registry role filtering, orchestrator loop,

@@ -35,8 +35,8 @@ const ROOT = join(__dirname, '../..');
  *   production tree voids it.
  * - GHSA-qxr8-q827-836c (glob, via @nestjs/cli), since 11.46.8: the same consumer and the same argument as
  *   GHSA-3g3m-2fjr-6pw4, fixed only in glob 14.0.6.
- * - GHSA-c6wh-w8c3-cv3g (glob, via @nestjs/cli), since 11.46.11: the same consumer and the same argument, fixed only
- *   in glob 14.0.6.
+ * - GHSA-c6wh-w8c3-cv3g (glob, via @nestjs/cli) had an entry here from 11.46.11 until 11.49.0: GitHub narrowed its
+ *   range on 2026-12-21 to glob 14 below 14.0.6, which leaves the CLI's 13.0.6 out, so entry and guard left together.
  * - GHSA-g3hv-75wg-m249 (minimatch): reaches production through exactly ONE path, ts-morph's `@ts-morph/common`,
  *   which the Permissions module's scanner uses with globs the developer writes. The argument is "no request input
  *   reaches the matcher", and it holds only for that path, so any other production parent voids it (`prodVia`).
@@ -82,7 +82,6 @@ const ROOT = join(__dirname, '../..');
 const DEV_ONLY_SUPPRESSIONS: { ghsa: string; pkg: string; prodVia?: string; vulnerableInProd: RegExp }[] = [
   { ghsa: 'GHSA-3g3m-2fjr-6pw4', pkg: 'glob', vulnerableInProd: /glob@/ },
   { ghsa: 'GHSA-qxr8-q827-836c', pkg: 'glob', vulnerableInProd: /glob@/ },
-  { ghsa: 'GHSA-c6wh-w8c3-cv3g', pkg: 'glob', vulnerableInProd: /glob@/ },
   { ghsa: 'GHSA-g3hv-75wg-m249', pkg: 'minimatch', prodVia: '@ts-morph/common', vulnerableInProd: /minimatch@/ },
   // GHSA-c859 (minimatch <= 11.0.7, since 2026-12-02): the same production path as GHSA-g3hv, nothing else.
   { ghsa: 'GHSA-c859-jr93-m5j4', pkg: 'minimatch', prodVia: '@ts-morph/common', vulnerableInProd: /minimatch@/ },

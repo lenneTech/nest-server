@@ -2486,7 +2486,7 @@
       "id": "mcp-oauth-refresh-refusal-plain-error",
       "defect": "11.42.16 and earlier — exchangeRefreshToken() refused an unknown, rotated or foreign refresh token with a plain Error('invalid_grant'). The SDK's token handler answers every error that is not one of its own OAuthError classes as 500 server_error. MCP clients discard their stored tokens only on invalid_grant, so Claude Code kept the dead token, retried the refresh on every start under a cross-process lock and never marked the server as needing a new sign-in; the servers ended in CONNECT_TIMEOUT.",
       "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
-      "find": "          throw new InvalidGrantError('Refresh token is invalid, already used or issued to another client');",
+      "find": "          throw new InvalidGrantError('Refresh token is invalid, expired, already used or issued to another client');",
       "replace": "          throw new Error('invalid_grant');",
       "specs": [
         "tests/unit/ai-mcp-oauth-token-errors.spec.ts"
@@ -4993,6 +4993,61 @@
       "replace": "export function clientGoneSignal(res: Response): AbortSignal {\n  return downloadAbortSignal(res);\n  const controller = new AbortController();\n",
       "specs": [
         "tests/unit/ai-run-abort.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-idle-unchecked",
+      "defect": "11.49.0 \u2014 an MCP OAuth refresh token never expired, so a token a client stopped using kept issuing access tokens for good.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    if (this.isRefreshTokenIdle(value)) {\n",
+      "replace": "    if (false) {\n",
+      "specs": [
+        "tests/unit/ai-mcp-refresh-token-idle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-idle-invalid-unlimited",
+      "defect": "11.49.0 (Family C) \u2014 an unreadable ai.mcp.refreshTokenIdleDays (a typo, an empty variable) must fall back to the default, never switch the expiry of a credential off.",
+      "file": "src/core/modules/ai/helpers/ai-mcp-refresh-token.helper.ts",
+      "find": "    return { ...fallback, invalid: true };\n",
+      "replace": "    return { idleMs: 0, invalid: true };\n",
+      "specs": [
+        "tests/unit/ai-mcp-refresh-token-idle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-idle-no-timestamp-valid",
+      "defect": "11.49.0 \u2014 a refresh token without a readable timestamp must count as idle; read as fresh, exactly the tokens nobody can date would stay valid for good.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    return !Number.isFinite(issued) || Date.now() - issued > idleMs;\n",
+      "replace": "    return Number.isFinite(issued) && Date.now() - issued > idleMs;\n",
+      "specs": [
+        "tests/unit/ai-mcp-refresh-token-idle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-idle-blank-env-unlimited",
+      "defect": "11.49.0 \u2014 the 11.x NSC__ reader turns an empty value into 0, the explicit opt-out: a blank NSC__AI__MCP__REFRESH_TOKEN_IDLE_DAYS switched the refresh-token expiry off without a warning.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    const blank = typeof raw === 'string' && raw.trim() === '';\n",
+      "replace": "    const blank = false && typeof raw === 'string';\n",
+      "specs": [
+        "tests/unit/ai-mcp-refresh-token-idle.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-prune-removes-live-tokens",
+      "defect": "11.49.0 \u2014 the idle prune deletes refresh tokens in bulk on a client registration; a cutoff in the future would delete every live token, signing every MCP connector out.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    const cutoff = new Date(Date.now() - idleMs);\n",
+      "replace": "    const cutoff = new Date(Date.now() + idleMs);\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-client-prune.spec.ts"
       ],
       "driverSpecific": false
     }
