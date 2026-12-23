@@ -496,9 +496,10 @@ describe('UnifiedField Enum Auto-Detection (e2e)', () => {
       // is not straightforward without a full NestJS bootstrap
     });
 
-    it('should document that registerEnumType alone does NOT auto-detect in unit tests', () => {
-      // Note: registerEnumType only populates TypeMetadataStorage during NestJS bootstrap,
-      // not in unit tests. Use registerEnum for auto-detection in both contexts.
+    it('names an enum registered with registerEnumType alone, once the document reads the name (12.20.0)', () => {
+      // registerEnumType records the enum lazily (@nestjs/graphql 14), so the name is unknown while the decorator runs.
+      // UnifiedField looks it up again when @nestjs/swagger reads `enumName` — in createDocument(), here directly.
+      // Until 12.20.0 this test asserted `undefined`: the defect, documented as a limitation.
       registerEnumType(StatusEnum, {
         name: 'StatusEnum',
       });
@@ -513,9 +514,8 @@ describe('UnifiedField Enum Auto-Detection (e2e)', () => {
 
       const swaggerMetadata = Reflect.getMetadata('swagger/apiModelProperties', TestModel.prototype, 'status');
 
-      // enumName will NOT be auto-detected because TypeMetadataStorage is not populated in unit tests
-      expect(swaggerMetadata.enumName).toBeUndefined();
-      expect(swaggerMetadata.enum).toEqual(['active', 'inactive', 'pending']); // But the enum values are still set
+      expect(swaggerMetadata.enumName).toBe('StatusEnum');
+      expect(swaggerMetadata.enum).toEqual(['active', 'inactive', 'pending']);
     });
   });
 

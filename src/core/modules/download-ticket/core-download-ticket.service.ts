@@ -44,6 +44,10 @@ import {
   DOWNLOAD_TICKET_TOKEN_PATTERN,
 } from './core-download-ticket.constants.js';
 import type { CoreDownloadTicket } from './core-download-ticket.models.js';
+import {
+  resolveDownloadTicketInvalidLinkPage,
+  type ResolvedDownloadTicketInvalidLinkPage,
+} from './core-download-ticket-page.helper.js';
 
 /**
  * The tenant scope a ticket keeps from the issuing request (see {@link CoreDownloadTicketService.issuingScope}): one
@@ -148,6 +152,8 @@ export interface DownloadTicketModuleOptions {
 
 /** The numbers of `downloadTickets`, each invalid value replaced by its default */
 export interface ResolvedDownloadTicketSettings {
+  /** The HTML page for an invalid link (`invalidLinkPage`, 12.20.0) */
+  invalidLinkPage: ResolvedDownloadTicketInvalidLinkPage;
   maxTtlMinutes: number;
   ttlMinutes: number;
 }
@@ -163,6 +169,7 @@ function positiveOr(value: unknown, fallback: number): number {
 export function resolveDownloadTicketSettings(config: IDownloadTickets = {}): ResolvedDownloadTicketSettings {
   const maxTtlMinutes = positiveOr(config.maxTtlMinutes, DOWNLOAD_TICKET_DEFAULTS.maxTtlMinutes);
   return {
+    invalidLinkPage: resolveDownloadTicketInvalidLinkPage(config.invalidLinkPage),
     maxTtlMinutes,
     ttlMinutes: Math.min(positiveOr(config.ttlMinutes, DOWNLOAD_TICKET_DEFAULTS.ttlMinutes), maxTtlMinutes),
   };
@@ -242,6 +249,17 @@ export class CoreDownloadTicketService implements OnModuleInit {
         );
       }
     }
+    for (const problem of this.settings.invalidLinkPage.problems) {
+      this.logger.warn(problem);
+    }
+  }
+
+  /**
+   * The HTML page a browser gets for an invalid link (`downloadTickets.invalidLinkPage`), as read at construction:
+   * on or off, texts per language, the default language and the project's CSS. Read by the redeem route
+   */
+  get invalidLinkPage(): ResolvedDownloadTicketInvalidLinkPage {
+    return this.settings.invalidLinkPage;
   }
 
   // ===================================================================================================================

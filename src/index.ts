@@ -289,6 +289,7 @@ export * from './core/modules/hub/index.js';
 // =====================================================================================================================
 
 export * from './core/modules/download-ticket/core-download-ticket.constants.js';
+export * from './core/modules/download-ticket/core-download-ticket-page.helper.js';
 export * from './core/modules/download-ticket/core-download-ticket.controller.js';
 export * from './core/modules/download-ticket/core-download-ticket.models.js';
 export * from './core/modules/download-ticket/core-download-ticket.module.js';

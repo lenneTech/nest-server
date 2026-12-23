@@ -823,16 +823,16 @@ export class CoreBetterAuthEmailVerificationService {
    * Requests with a VALID token for one address per {@link resendByTokenWindowSeconds}, counted under the address the
    * token names: the sealed and the plain form of a link, and every other link for that address, share the counter
    */
-  protected readonly resendByTokenMaxPerToken = 3;
+  protected readonly resendByTokenMaxPerToken: number = 3;
 
   /**
    * Requests with an INVALID token one client address may make per {@link resendByTokenWindowSeconds}. Valid tokens
    * are not counted here: behind a reverse proxy without `trustProxy` every client has the proxy's address, and a
    * bucket shared by everyone would let one anonymous caller lock the resend for all users with ten junk requests.
    */
-  protected readonly resendByTokenMaxPerIp = 10;
+  protected readonly resendByTokenMaxPerIp: number = 10;
 
-  protected readonly resendByTokenWindowSeconds = 3600;
+  protected readonly resendByTokenWindowSeconds: number = 3600;
 
   /**
    * Keys each resend counter store holds before new keys fold into its shared overflow buckets (see

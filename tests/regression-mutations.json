@@ -10828,6 +10828,138 @@
         "tests/unit/ai-mcp-skills.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "jwt-algorithm-from-token-header",
+      "defect": "SEC-27, before 12.20.0 — verifyJwksToken() imported the stored key under the algorithm the TOKEN named and called jwtVerify() without an allow list: the token chose how it was checked, so a key stored for RS256 accepted a PS256 token.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "      const algorithm = jwkAlgorithm(keyRecord, publicKey, this.getJwksOptions().keyPairConfig?.alg);",
+      "replace": "      const algorithm = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString()).alg;",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-hs256-without-issuer",
+      "defect": "SEC-27, before 12.20.0 — verifyHs256Token() checked neither issuer nor audience, so a token signed with the secret for another purpose or another API was accepted.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "        algorithms: ['HS256'],\n        audience: baseUrl,\n        issuer: baseUrl,",
+      "replace": "        algorithms: ['HS256'],",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-retired-key-accepted",
+      "defect": "SEC-27, before 12.20.0 — the verifier ignored `expiresAt` of a signing key: /iam/jwks stopped publishing a rotated key after its grace period while the API kept accepting its tokens.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "      if (isRetiredJwk(keyRecord, this.getJwksOptions().gracePeriod)) {",
+      "replace": "      if (false) {",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-rotation-skips-existing-key",
+      "defect": "SEC-27 — Better-Auth stamps `expiresAt` only on keys it mints while rotationInterval is set and signs with a key without one forever, so switching the rotation on for an existing deployment rotated nothing.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "    if (!adapter || !interval) {",
+      "replace": "    if (adapter) {",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-rotation-not-started-at-boot",
+      "defect": "SEC-27 — the wiring of the rotation start: without the call at boot the signing key an existing deployment holds never gets an expiry, and `betterAuth.jwt.jwks.rotationInterval` rotates nothing.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "    await this.startJwksRotation();\n",
+      "replace": "",
+      "specs": [
+        "tests/better-auth-jwt-key-rotation.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-rotation-only-at-boot",
+      "defect": "SEC-27 — with the upkeep at boot only, an old replica still without the rotation mints a key without an expiry during a rolling deployment, and the new replicas sign with it until the next restart.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "    this.jwksSweep = scheduleExpirySweep('iam-jwks', maintain, { logger: this.logger });\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-retired-keys-pile-up",
+      "defect": "SEC-27 — Better-Auth reads at most 100 rows of `jwks`. With nothing deleting retired keys, 100 expired ones hide the live key: every JWT mints a new key, and /iam/jwks publishes none of them.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "      await this.deleteRetiredJwks();\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-page-texts-unescaped",
+      "defect": "12.20.0 \u2014 the page for an invalid download link shows texts from configuration; unescaped, a text with markup would put HTML into a page on the API's origin.",
+      "file": "src/core/modules/download-ticket/core-download-ticket-page.helper.ts",
+      "find": "function escapeHtml(value: string): string {\n  return value\n",
+      "replace": "function escapeHtml(value: string): string {\n  return value;\n  void value\n",
+      "specs": [
+        "tests/unit/download-ticket-page.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "download-page-for-json-clients",
+      "defect": "12.20.0 \u2014 only a request that prefers HTML gets the page for an invalid download link; an app, fetch() or curl (Accept: */*) parses the JSON #LTNS_0504 and would get a document it cannot read.",
+      "file": "src/core/modules/download-ticket/core-download-ticket.controller.ts",
+      "find": "    return typeof req.accepts === 'function' && req.accepts(['application/json', 'text/html']) === 'text/html';\n",
+      "replace": "    return true;\n",
+      "specs": [
+        "tests/unit/download-ticket-page.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "enum-name-not-deferred",
+      "defect": "12.20.0 \u2014 registerEnumType() of @nestjs/graphql 14 registers an enum lazily, so its name was unknown when @UnifiedField() ran: from 12.0.0 to 12.19.x it became an inline enum in the OpenAPI document and generated clients lost their enum objects.",
+      "file": "src/core/common/decorators/unified-field.decorator.ts",
+      "find": "      deferEnumName(target, propertyKey, deferredEnum);\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/unified-field-late-enum-name.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "enum-name-lazy-registrations-not-loaded",
+      "defect": "12.20.0 \u2014 without a GraphQL schema build (graphQl: false) nothing loads the lazy registerEnumType() registrations, so the late lookup must run them itself or the enum stays inline.",
+      "file": "src/core/common/decorators/unified-field.decorator.ts",
+      "find": "    ).GqlLazyMetadataStorageHost?.load?.([], { skipFieldLazyMetadata: true });\n",
+      "replace": "    ).GqlLazyMetadataStorageHost;\n",
+      "specs": [
+        "tests/unit/unified-field-late-enum-name.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-rotation-upkeep-not-repeated",
+      "defect": "SEC-27 \u2014 the JWKS upkeep must repeat every 15 minutes, not only run at boot: a key an old replica mints without an expiry during a rolling deployment would otherwise sign on every replica until the next restart.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "    this.jwksSweep = scheduleExpirySweep('iam-jwks', maintain, { logger: this.logger });\n",
+      "replace": "    await maintain();\n",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

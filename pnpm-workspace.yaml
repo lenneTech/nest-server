@@ -57,17 +57,13 @@ auditConfig:
     GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + nodemon@3.1.14 cannot use 11.0.1'
     GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 + nodemon@3.1.14 cannot use 11.0.8'
 
-peerDependencyRules:
-  # vis-network (via @compodoc/compodoc) declares peers compodoc never installs; without this,
-  # `pnpm peers check` reports four missing peers on every run.
-  ignoreMissing:
-    - '@egjs/hammerjs'
-    - 'keycharm'
-    - 'vis-data'
-    - 'vis-util'
-
-# Security overrides — ONLY entries that change the resolved tree. Empty from 12.1.0 to 12.9.3; i18next 26 since
-# 12.10.0 (below). ws 8 -> 8.23.0 (GHSA-37g9-w4hg-h9qr, 12.9.4 to 12.11.3) left in 12.12.0: @nestjs/graphql 14.2.2
+# Security overrides — ONLY entries that change the resolved tree. Empty from 12.1.0 to 12.9.3; i18next 26 from 12.10.0
+# to 12.19.4. @compodoc/compodoc left in 12.20.0 (owner decision 2026-12-23: only the local `pnpm run docs` used it, no
+# CI ran it, its output was published nowhere; SpectaQL and Swagger stay), and with it every entry that existed only
+# for compodoc's tree: the overrides for i18next, css-what and parse5 (and domutils / dom-serializer, added and removed
+# in the same 12.20.0 maintenance together with a domutils patch), plus `peerDependencyRules.ignoreMissing` for
+# vis-network's peers. A fresh resolve without them (2026-12-23) contains none of these packages, `pnpm audit` and
+# `pnpm peers check` are clean. ws 8 -> 8.23.0 (GHSA-37g9-w4hg-h9qr, 12.9.4 to 12.11.3) left in 12.12.0: @nestjs/graphql 14.2.2
 # exact-pins ws 8.23.0 itself; two fresh resolves with and without the entry gave the identical package set and the
 # same audit (verified 2026-11-30); back since 12.15.5 for two newer advisories (below). minimatch 11 -> 11.0.9
 # (12.10.0 to 12.10.1) left in 12.11.0: @nestjs/cli 12.0.15 exact-pins 11.0.9 itself; two fresh resolves with and
@@ -90,25 +86,6 @@ peerDependencyRules:
 # Targets are FIXED versions inside the requested major, and key and target move together — see
 # .claude/rules/package-management.md ("Override Targets MUST Be Fixed Versions", "Overrides AGE").
 overrides:
-  # GHSA-5jr9-983r-c8x4 (high, ReDoS in the nesting regexp via an unclosed $t( in interpolated values, patched 26.4.4)
-  # and GHSA-6jcc-5g8w-32mx (medium, patched 26.3.4): @compodoc/compodoc 2.0.0 (newest) exact-pins i18next 26.3.3 for
-  # its own UI strings. Dev tooling only (`pnpm run docs`). Target is the oldest 26.x that clears both. GHSA-6jcc is in
-  # GitHub's global database since 2026-11-23 (`pnpm audit` reports it without this entry); GHSA-5jr9 is still a
-  # repository advisory only. GHSA-q76c-gcvw-89x9 (high, process exit on a language code named after an inherited
-  # property) is fixed only in 27.1.3, a new major, and is still repository-only: once the global database lists it,
-  # decide it like GHSA-g3hv (auditConfig). Remove once compodoc pins >= 26.4.4. Verified 2026-11-30 (fresh resolve
-  # without the entry: i18next 26.3.3, audit reports GHSA-6jcc).
-  # 2026-12-01: raised 26.4.4 -> 26.7.2, key with it, as nest-server-starter did for 12.12.1. No new advisory covers
-  # 26.4.4, but the oldest-that-clears target held a generated project that hoists the starter's file and asks `^26` three
-  # minors back. 26.7.2 (published 2026-11-05) is the newest 26.x; 26.4.5 to 26.7.2 are fix-only releases. GHSA-q76c
-  # (`< 27.1.3`) still covers it, same assessment as above.
-  # 2026-12-16: GHSA-8wxj-2q28-5gvw (medium, i18next < 27.2.13, patched 27.2.13; published 2026-12-15 as a repository
-  # advisory, not in GitHub's global database on 2026-12-16, so `pnpm audit` does not report it): a value that throws
-  # inside a `t()` call with its own interpolation options leaves them on the interpolator shared with all clones, and
-  # later translations are no longer HTML-escaped. It covers 26.7.2 as well; 26.7.2 is still the newest 26.x. Same
-  # reach and same trigger as GHSA-q76c: compodoc translates its own UI strings when `pnpm run docs` runs, no request
-  # reaches it; decide it like GHSA-g3hv once the global database lists it.
-  'i18next@>=26.0.0 <26.7.2': '26.7.2'
   # GHSA-3924-r96c-gp9w (low, minimatch >= 11.0.6 <= 11.0.9, patched 11.0.10; in GitHub's global database since
   # 2026-12-04 21:52 UTC, `pnpm audit` reports it since then): @nestjs/cli 12.0.15 (dev tooling) and @ts-morph/common
   # (via ts-morph and @nestjs/graphql) resolve 11.0.9. Only triggerable with attacker-controlled options carrying
@@ -128,13 +105,13 @@ overrides:
   # release back. 11.0.13 (published 2026-12-12 22:12 UTC, past minimumReleaseAge, SLSA provenance) keeps literal
   # brackets when merging brace alternatives and adds @isaacs/nonrecursive-glob-match (same author, no dependencies).
   # @nestjs/cli 12.0.15 (newest) still exact-pins 11.0.9.
-  'minimatch@>=11.0.0 <11.0.13': '11.0.13'
-  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (moderate, css-what >= 3.0.0 < 8.1.0, patched 8.1.0;
-  # in GitHub's global database since 2026-12-10 00:04 UTC): reached only through @compodoc/compodoc 2.0.0 > cheerio >
-  # cheerio-select / css-select, which ask ^6.1.0 — dev tooling, no 6.x fix exists. Target 8.1.0 (published
-  # 2026-12-02), a new major: ESM-only, which Node >= 20.19 loads from CommonJS, and `compodoc -p tsconfig.json` builds
-  # the documentation with it (verified 2026-12-10). Remove once cheerio-select / css-select ask >= 8.1.0 themselves.
-  'css-what@<8.1.0': '8.1.0'
+  # 2026-12-23 (nest-server 12.20.0): raised 11.0.13 -> 11.0.21, key with it. GHSA-x3pc-7mcg-p4r2 (medium, >= 11.0.8
+  # < 11.0.14, patched 11.0.14: the cache weight ignores the row expansion of `optimizationLevel: 2`, about 50 MB kept
+  # per 144-byte pattern; a repository advisory only on 2026-12-23) covers 11.0.13. 11.0.21 (published 2026-12-21
+  # 19:19 UTC, past minimumReleaseAge, SLSA provenance) is the newest 11.0.x that cleared it; 11.0.14 to 11.0.21 are
+  # fix-only releases, no new dependency. Same reach as above: matcher options an attacker controls, which no consumer
+  # here passes. @nestjs/cli 12.0.15 still exact-pins 11.0.9.
+  'minimatch@>=11.0.0 <11.0.21': '11.0.21'
   # GHSA-rx28-c24h-x234 (high: an incomplete message sent in fragments keeps a large backing buffer alive per fragment,
   # memory exhaustion) and GHSA-w7p6-25gg-jppr (high: timed frames trigger an uncaught TypeError that ends the process),
   # both ws >= 8.0.0 < 8.23.2, patched 8.23.2 (published 2026-12-09 20:45 UTC); repository advisories only, not in
@@ -147,7 +124,13 @@ overrides:
   # covers 8.23.2; 8.23.3 (published 2026-12-16 10:50 UTC) is a bug-fix release of the handshake and extension
   # negotiation. The old key would have held @nestjs/graphql's copy at 8.23.2 next to the declared 8.23.3, two ws copies
   # in the tree; with both moved, one ws resolves. @nestjs/graphql 14.2.2 (newest) still exact-pins 8.23.0.
-  'ws@>=8.0.0 <8.23.3': '8.23.3'
+  # 2026-12-23 (nest-server 12.20.0): raised 8.23.3 -> 8.23.4, key with it, together with the declared `ws`.
+  # GHSA-25qv-j4h4-x525 (high: crafted frames block the event loop) and GHSA-8862-65x6-997w (high: decompression goes on
+  # after the payload limit was exceeded; needs `perMessageDeflate`), both ws >= 8.0.0 < 8.23.4, patched 8.23.4
+  # (published 2026-12-18 17:26 UTC); repository advisories only on 2026-12-23. Reachable before authentication through
+  # the WebSocket upgrade, like the two above. @nestjs/graphql 14.3.0 (published 2026-12-22) exact-pins ws 8.23.1, so
+  # the entry stays after that bump too.
+  'ws@>=8.0.0 <8.23.4': '8.23.4'
   # GHSA-j5fj-rhc3-x72w (medium, graphql-tag < 2.13.0, patched 2.13.0, published 2026-12-10; a repository advisory only,
   # not in GitHub's global database on 2026-12-11, so `pnpm audit` does not report it): `gql` builds its cache key by
   # collapsing whitespace, commas and newlines, inside string literals and comments too, so a document parsed first
@@ -168,4 +151,13 @@ minimumReleaseAge: 1440
 # Exact versions exempted from the hold-back. `pnpm audit --fix` writes a security fix here so it can
 # be installed the same day. Keep it empty otherwise: every entry names one exact version and goes dead
 # the moment that version stops resolving.
-minimumReleaseAgeExclude: []
+#
+# nodemailer@10.6.11 (2026-12-23, nest-server 12.20.0): GHSA-ppgq-hq5v-jvjg (high, nodemailer >= 9.0.6 <= 10.6.10,
+# patched 10.6.11; a repository advisory only): an angle-addr with an unclosed comment, `<a@attacker.example(@company.
+# example`, sends the envelope to the first domain while a check of the text after the last `@` sees the second.
+# nodemailer is an exact runtime pin, so a project gets the fix only through this package. 10.6.11 was published
+# 2026-12-22 11:00 UTC by GitHub Actions (trusted publishing, SLSA provenance) with this fix alone. Dead from
+# 2026-12-23 11:00 UTC on: remove it then, the lockfile keeps 10.6.11.
+minimumReleaseAgeExclude:
+  - 'nodemailer@10.6.11'
+

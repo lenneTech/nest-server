@@ -272,6 +272,27 @@ describe('download tickets (e2e)', () => {
     await request(app.getHttpServer()).get(next.path).expect(200);
   });
 
+  it('shows a browser a page instead of JSON, the same for a used and an unknown link', async () => {
+    const link = await issue(member, 'whoami');
+    await request(app.getHttpServer()).get(link.path).expect(200);
+
+    for (const path of [link.path, `/downloads/${'b'.repeat(43)}`]) {
+      const page = await request(app.getHttpServer())
+        .get(path)
+        .set('Accept', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8')
+        .set('Accept-Language', 'de-DE,de;q=0.9,en;q=0.8')
+        .expect(404);
+      expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
+      expect(page.headers['cache-control']).toBe('no-store');
+      expect(page.headers['content-security-policy']).toMatch(/^default-src 'none'; style-src 'nonce-/);
+      expect(page.text).toContain('<html lang="de">');
+      expect(page.text).toContain('<h1>Link nicht mehr gültig</h1>');
+    }
+    // An app, fetch() or curl keeps the JSON
+    const json = await request(app.getHttpServer()).get(link.path).set('Accept', '*/*').expect(404);
+    expect(json.body.message).toContain('#LTNS_0504');
+  });
+
   it('refuses a link past its expiry that the database still holds', async () => {
     const link = await issue(member, 'whoami');
     await store.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 60_000) } });

@@ -105,6 +105,56 @@ new one per request.
 `GET /<path>/<token>` (default `/downloads/<token>`), public (`S_EVERYONE`, `@SkipTenantCheck()`), refused for API
 tokens like every route without `@ApiTokenScopes()`.
 
+### The page for an invalid link (12.20.0)
+
+A person who opens an unknown, used, expired or no longer authorized link in the browser gets a small HTML page ("Link
+nicht mehr gültig" / "Link no longer valid") instead of the JSON 404 `#LTNS_0504`. It is shown only when the request
+prefers `text/html` over JSON, which a browser opening a link does; `fetch()`, curl and apps send `Accept: */*` and keep
+the JSON. The status stays 404 and the page is the same for every refusal, so it tells nobody more than the JSON does.
+It is never cached, cannot be framed and loads nothing (CSP `default-src 'none'`); every text is escaped.
+
+The language follows `Accept-Language`. German and English are built in; `invalidLinkPage.texts` replaces texts per
+language and adds languages, `defaultLocale` answers a request whose language the page does not have:
+
+```typescript
+downloadTickets: {
+  invalidLinkPage: {
+    defaultLocale: 'de',
+    styles: 'body { font-family: "Inter", sans-serif } h1 { color: #0b5cad }',
+    texts: {
+      de: { hint: 'Bitte fordern Sie den Download im Portal neu an.' }, // only what changes
+      fr: { hint: 'Demandez à nouveau le téléchargement.', message: 'Ce lien ne fonctionne plus.', title: 'Lien expiré' },
+    },
+  },
+},
+```
+
+`invalidLinkPage: false` keeps the JSON. A value it cannot read (a number as text, an unknown key, a tag like `german`)
+is ignored with a warning at boot and never stops a download.
+
+A page of your own — a template, your branding, a link back to the app — goes into a controller (see Extending):
+
+```typescript
+@Controller('downloads')
+export class DownloadTicketController extends CoreDownloadTicketController {
+  constructor(
+    service: CoreDownloadTicketService,
+    private readonly templates: TemplateService,
+  ) {
+    super(service);
+  }
+
+  protected override async sendInvalidLinkPage(req: Request, res: Response): Promise<void> {
+    const locale = this.invalidLinkPageLocale(req); // 'de', 'en' or a language from texts
+    const html = await this.templates.renderTemplate('download-expired', { locale });
+    res.status(404).set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/html; charset=utf-8' }).send(html);
+  }
+}
+```
+
+Keep the 404, `Cache-Control: no-store` and one page for every refusal. `answersWithInvalidLinkPage(error, req)` decides
+whether the page is answered at all.
+
 ## Storage
 
 The framework model `CoreDownloadTicket` — collection `downloadTickets` on MongoDB, table `download_tickets` on SQL —
@@ -113,11 +163,12 @@ link is deleted at once.
 
 ## Configuration
 
-| Key             | Default       |                                                             |
-| --------------- | ------------- | ----------------------------------------------------------- |
-| `ttlMinutes`    | `15`          | lifetime of a link; at most `maxTtlMinutes`                 |
-| `maxTtlMinutes` | `1440`        | the longest lifetime `issue(…, { ttlMinutes })` may ask for |
-| `path`          | `'downloads'` | route prefix of the redeem route, below the global prefix   |
+| Key               | Default       |                                                                                                           |
+| ----------------- | ------------- | --------------------------------------------------------------------------------------------------------- |
+| `ttlMinutes`      | `15`          | lifetime of a link; at most `maxTtlMinutes`                                                               |
+| `maxTtlMinutes`   | `1440`        | the longest lifetime `issue(…, { ttlMinutes })` may ask for                                               |
+| `path`            | `'downloads'` | route prefix of the redeem route, below the global prefix                                                 |
+| `invalidLinkPage` | `true`        | HTML page for an invalid link (browsers only): `false`, or `{ texts, defaultLocale, styles }` — see above |
 
 An invalid lifetime (0, negative, not a number) falls back to its default, never to "unlimited".
 
@@ -125,10 +176,12 @@ An invalid lifetime (0, negative, not a number) falls back to its default, never
 
 `CoreModule.forRoot(env, { downloadTickets: { service, controller } })` — `service` extends `CoreDownloadTicketService`
 (`mayRedeem(user, ticket)` for an account lock, `loadUser(id)` for another user store, `ticketUrl(path)` behind a proxy
-that strips a path prefix), `controller` extends `CoreDownloadTicketController` (`send()` for other response headers).
+that strips a path prefix), `controller` extends `CoreDownloadTicketController` (`send()` for other response headers,
+`sendInvalidLinkPage()` for a page of your own).
 
 ## Tests
 
 `tests/unit/download-ticket.spec.ts` (issue, single use, expiry, user and tenant at redeem, API tokens, release on
-failure) and `tests/download-ticket.e2e-spec.ts` (the assembled stack on MongoDB and PostgreSQL: the public route, its
+failure), `tests/unit/download-ticket-page.spec.ts` (the page: configuration, escaping, which client gets it, languages)
+and `tests/download-ticket.e2e-spec.ts` (the assembled stack on MongoDB and PostgreSQL: the public route, its
 headers, `HEAD`, another session, a removed membership, a purged tenant).
