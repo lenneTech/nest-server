@@ -1,13 +1,5 @@
 import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
-import {
-  DynamicModule,
-  Global,
-  Logger,
-  MiddlewareConsumer,
-  Module,
-  NestModule,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { DynamicModule, Global, Logger, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE, DiscoveryModule } from '@nestjs/core';
 import { GraphQLModule } from '@nestjs/graphql';
 import type { Context } from 'graphql-ws';
@@ -260,12 +252,16 @@ export class CoreModule implements NestModule {
     // Check if autoRegister: false for IAM-only mode (project imports its own BetterAuth module)
     const rawBetterAuth = options?.betterAuth;
     const isAutoRegisterDisabledEarly = typeof rawBetterAuth === 'object' && rawBetterAuth?.autoRegister === false;
+    // Better-Auth switched off: nobody provides CoreBetterAuthService, so a driver factory that injects it cannot be
+    // resolved and the application would not start
+    const isBetterAuthDisabledEarly =
+      rawBetterAuth === false || (typeof rawBetterAuth === 'object' && rawBetterAuth?.enabled === false);
 
     // Build GraphQL driver configuration based on auth mode (only if GraphQL is enabled)
     let graphQlDriverConfig = {};
     if (isGraphQlEnabled) {
       graphQlDriverConfig = isIamOnlyMode
-        ? isAutoRegisterDisabledEarly
+        ? isAutoRegisterDisabledEarly || isBetterAuthDisabledEarly
           ? this.buildLazyIamGraphQlDriver(cors, options)
           : this.buildIamOnlyGraphQlDriver(cors, options)
         : this.buildLegacyGraphQlDriver(AuthService, AuthModule, cors, options);
@@ -663,6 +659,17 @@ export class CoreModule implements NestModule {
       }
     }
 
+    // SECURITY: the roles guard comes with Better-Auth or the legacy Auth module. Without both nothing reads @Roles(), and
+    // every route is public however it is declared (with multiTenancy, CoreTenantGuard still reads it). A project may
+    // register its own APP_GUARD, so this warns.
+    if (isIamOnlyMode && !isBetterAuthEnabled) {
+      coreModuleLogger.warn(
+        'CoreModule: neither Better-Auth nor the legacy Auth module is active, so no built-in guard enforces @Roles(): ' +
+          'every route and GraphQL operation is PUBLIC unless you registered your own APP_GUARD that reads @Roles(). ' +
+          'With multiTenancy, CoreTenantGuard still checks it.',
+      );
+    }
+
     // SECURITY: the Hub's ADMIN gate is enforced by the app-wide roles guard, which is registered by
     // BetterAuth (IAM mode) or the legacy Auth module. When the Hub is enabled and gated but NEITHER is
     // active, nothing enforces its @Roles(ADMIN) metadata — the whole cockpit, INCLUDING destructive
@@ -906,13 +913,14 @@ export class CoreModule implements NestModule {
   }
 
   /**
-   * Build a lazy GraphQL driver for IAM-only mode with autoRegister: false.
+   * Build a lazy GraphQL driver for IAM-only mode with autoRegister: false, or with Better-Auth switched off.
    *
-   * When autoRegister: false, CoreBetterAuthModule is NOT imported by CoreModule,
+   * In both cases CoreBetterAuthModule is NOT imported by CoreModule,
    * so we cannot use `imports` or `inject` to get BetterAuth services.
    * Instead, we resolve them lazily via static getters on CoreBetterAuthModule.
    * This is safe because `onConnect` is only called when a WebSocket connection is made,
-   * which happens after all modules are initialized.
+   * which happens after all modules are initialized. Without Better-Auth nobody can be authenticated: every handshake
+   * is refused with 4401 unless `graphQl.enableSubscriptionAuth` is `false`.
    */
   private static buildLazyIamGraphQlDriver(cors: false | object, options: Partial<IServerOptions>) {
     // This method is only called when graphQl !== false, extract config with type narrowing
@@ -952,7 +960,7 @@ export class CoreModule implements NestModule {
                     const userMapper = CoreBetterAuthModule.getUserMapperInstance();
 
                     if (!betterAuthService || !userMapper) {
-                      throw new UnauthorizedException('BetterAuth not initialized');
+                      return refuseWsHandshake(extra.socket, 'Authentication is not available');
                     }
 
                     const headers = CoreModule.getHeaderFromArray(extra.request?.rawHeaders);

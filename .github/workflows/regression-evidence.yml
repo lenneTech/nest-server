@@ -24,9 +24,9 @@ on:
       shards:
         description: 'Parallel jobs the selection is split across (1 for a single --id)'
         required: false
-        default: '4'
+        default: '5'
         type: choice
-        options: [ '1', '2', '4', '6', '8' ]
+        options: [ '1', '2', '4', '5', '6', '8' ]
 
 jobs:
   # Turns the `shards` input into the matrix list AND the count `--shard` names, from one value, so

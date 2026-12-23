@@ -205,13 +205,13 @@ jobs:
   # Remove any of the three and this becomes a job nobody reads.
   #
   # SHARDED (DEV-3910): one runner took 53 min for 442 mutations in 12.1.1, almost all of it vitest's
-  # cold start per mutation. Four parallel shards split the SAME full run (`--shard=i/4`, every
+  # cold start per mutation. Five parallel shards split the SAME full run (`--shard=i/5`, every
   # mutation in exactly one shard, pinned by tests/unit/mutation-sharding.spec.ts) — nothing is
   # cached or skipped. `fail-fast: false` is load-bearing: GitHub cancels the other matrix jobs when
   # one fails, which would throw away their verdicts. Raise the shard count (matrix AND `--shard`)
   # once the slowest shard exceeds 30 minutes; the spec keeps the two in step.
   regression-evidence:
-    name: Regression evidence (non-blocking, shard ${{ matrix.shard }}/4)
+    name: Regression evidence (non-blocking, shard ${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     # No `needs:` — this is the point. It starts with the publish job, not after it.
     strategy:
@@ -219,7 +219,7 @@ jobs:
       matrix:
         node-version: [ 24.x ]
         mongodb-version: [ '7.0' ]
-        shard: [ 1, 2, 3, 4 ]
+        shard: [ 1, 2, 3, 4, 5 ]
     env:
       REDIS_CONTAINER: evidence-redis-${{ matrix.shard }}
       RUSTFS_CONTAINER: evidence-rustfs-${{ matrix.shard }}
@@ -255,7 +255,7 @@ jobs:
 
       - name: Regression evidence (mutation check)
         id: evidence
-        run: pnpm run check:mutations -- --shard=${{ matrix.shard }}/4
+        run: pnpm run check:mutations -- --shard=${{ matrix.shard }}/5
 
       - name: Remove test infrastructure
         if: always()
