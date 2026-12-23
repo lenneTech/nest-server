@@ -10960,6 +10960,17 @@
         "tests/unit/better-auth-jwt-key-rotation.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-prune-removes-live-tokens",
+      "defect": "12.19.0 \u2014 the idle prune deletes refresh tokens in bulk on a client registration; a cutoff in the future would delete every live token, signing every MCP connector out.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    const cutoff = new Date(Date.now() - idleMs);\n",
+      "replace": "    const cutoff = new Date(Date.now() + idleMs);\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-client-prune.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }
