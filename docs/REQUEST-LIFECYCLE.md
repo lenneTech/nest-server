@@ -62,7 +62,7 @@ Modern OAuth-compatible authentication with plugin architecture:
 |---------|-------------|
 | **Session Management** | Secure session-based auth with automatic token rotation |
 | **JWT Tokens** | Stateless API authentication (plugin) |
-| **2FA / TOTP** | Two-factor authentication (plugin) |
+| **2FA / TOTP** | Two-factor authentication (plugin): authenticator app (`twoFactor.totp`, on), and since 12.20.1 sign-in codes by e-mail (`twoFactor.otp`, off unless configured), mailed by `CoreBetterAuthEmailVerificationService.sendTwoFactorOtpEmail()` from the plugin's `sendOTP`, stored encrypted, withheld from users with an authenticator app and from locked accounts; enabling it creates the two-factor record Better-Auth keeps its account lockout and backup codes on (`twoFactorOtpRecordPlugin()`), so both apply to e-mail-only users |
 | **Passkey / WebAuthn** | Passwordless authentication (plugin). A client without cookies gets a `challengeId`: `CoreBetterAuthApiMiddleware` reads the challenge token from the cookie Better-Auth sets (named by the instance: `iam.better-auth-passkey` by default), stores the mapping in the database and injects the cookie again on verify |
 | **Social Login** | OAuth providers: Google, GitHub, Apple, Discord, etc. (plugin) |
 | **Email Verification** | Configurable email verification flow |

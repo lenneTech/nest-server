@@ -197,6 +197,7 @@ export class CoreBetterAuthResolver {
       signUpEnabled: this.betterAuthService.isSignUpEnabled(),
       socialProviders: this.betterAuthService.getEnabledSocialProviders(),
       twoFactor: this.betterAuthService.isTwoFactorEnabled(),
+      twoFactorMethods: this.betterAuthService.getTwoFactorMethods(),
     };
   }
 

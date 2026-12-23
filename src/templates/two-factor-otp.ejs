@@ -1,0 +1,4 @@
+<h1>Hello <%= name %>,</h1>
+<p>here is the code to finish signing in: <strong><%= code %></strong></p>
+<% if (typeof expiresInMinutes !== 'undefined' && Number(expiresInMinutes) > 0) { %><p>The code is valid for <%= Number(expiresInMinutes) %> minutes. Never share it.</p><% } %>
+<p>If you did not try to sign in, someone else knows your password: change it now.</p>

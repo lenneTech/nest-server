@@ -10960,6 +10960,237 @@
         "tests/unit/better-auth-jwt-key-rotation.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "mcp-refresh-token-prune-removes-live-tokens",
+      "defect": "12.19.0 \u2014 the idle prune deletes refresh tokens in bulk on a client registration; a cutoff in the future would delete every live token, signing every MCP connector out.",
+      "file": "src/core/modules/ai/services/core-ai-mcp-oauth.service.ts",
+      "find": "    const cutoff = new Date(Date.now() - idleMs);\n",
+      "replace": "    const cutoff = new Date(Date.now() + idleMs);\n",
+      "specs": [
+        "tests/unit/ai-mcp-oauth-client-prune.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-default-on",
+      "defect": "12.20.1 \u2014 e-mail codes are opt-in: a project that configures nothing must keep the two-factor plugin it had, authenticator app only.",
+      "file": "src/core/modules/better-auth/core-better-auth-two-factor.helper.ts",
+      "find": "function resolveOtp(value: unknown, problems: string[]): null | ResolvedTwoFactorOtp {\n  if (value === undefined || value === null || value === false) {\n    return null;\n  }\n",
+      "replace": "function resolveOtp(value: unknown, problems: string[]): null | ResolvedTwoFactorOtp {\n  if (value === null || value === false) {\n    return null;\n  }\n  value ??= true;\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-short-code-accepted",
+      "defect": "12.20.1 \u2014 a code shorter than six digits is a weaker second factor than the default; an unreadable length must take the default, never a shorter code.",
+      "file": "src/core/modules/better-auth/core-better-auth-two-factor.helper.ts",
+      "find": "    value >= OTP_DIGITS_RANGE.min &&\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-methods-name-otp-for-totp-users",
+      "defect": "12.20.1 \u2014 Better-Auth offers the e-mail code to every user with 2FA; for a user with an authenticator app it would replace the app by the mailbox, which also receives the password reset.",
+      "file": "src/core/modules/better-auth/core-better-auth-two-factor.helper.ts",
+      "find": "  if (resolved.otp && !resolved.otp.offerToTotpUsers && resolved.totp && named.includes('totp')) {\n",
+      "replace": "  if (false) {\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-sent-to-totp-users",
+      "defect": "12.20.1 \u2014 send-otp must mail no code to a user with a verified authenticator app unless offerToTotpUsers: the mailbox alone would then pass the second factor.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "      if (isOtpWithheldFromTotpUser(resolved, !!record && record.verified !== false)) {\n",
+      "replace": "      if (false) {\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-totp-switch-ignored",
+      "defect": "12.20.1 \u2014 totp: false must reach Better-Auth as totpOptions.disable, or the authenticator app stays available while the configuration says it is off.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "  if (!resolved.totp) {\n    options.totpOptions = { disable: true };\n  }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-no-method-boots",
+      "defect": "12.20.1 \u2014 the authenticator app off and no e-mail codes leaves every user with 2FA with backup codes alone; the boot must stop instead.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "  if (!resolved.totp && !otp) {\n",
+      "replace": "  if (false) {\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-rate-limit-not-strict",
+      "defect": "12.20.1 \u2014 send-otp mails a code and verify-otp checks one; both belong on the halved limit of betterAuth.rateLimit like sign-in.",
+      "file": "src/core/modules/better-auth/core-better-auth-rate-limiter.service.ts",
+      "find": "    '/two-factor/send-otp',\n    '/two-factor/verify-otp',\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-stored-plain",
+      "defect": "12.20.1 \u2014 Better-Auth stores the two-factor code in plain text unless told otherwise, and a hash of six digits is reversed by trying all million; a database read would hand out every pending code.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "    storeOTP: 'encrypted',\n",
+      "replace": "    storeOTP: 'plain',\n",
+      "specs": [
+        "tests/better-auth-two-factor-otp.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-store-option-plain",
+      "defect": "12.20.1 \u2014 the two-factor plugin must be constructed with storeOTP 'encrypted'; Better-Auth's default stores the code in plain text (the stored value itself is pinned by mutation two-factor-otp-stored-plain).",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "    storeOTP: 'encrypted',\n",
+      "replace": "    storeOTP: 'plain',\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-sign-in-methods-unfiltered",
+      "defect": "12.20.1 \u2014 the sign-in response must name totp alone for a user with an authenticator app; Better-Auth's own list offers the e-mail code to everyone.",
+      "file": "src/core/modules/better-auth/core-better-auth.controller.ts",
+      "find": "      return presentTwoFactorMethods(body?.twoFactorMethods, this.betterAuthService.getTwoFactorSettings());\n",
+      "replace": "      return body?.twoFactorMethods as string[];\n",
+      "specs": [
+        "tests/better-auth-two-factor-otp.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "iam-graphql-driver-registers-better-auth-twice",
+      "defect": "12.20.1 \u2014 the IAM-only GraphQL driver imported the @Global() CoreBetterAuthModule class a second time; Nest created a second module instance whose configure() registered every Better-Auth middleware again, so betterAuth.rateLimit counted each request on the controller's routes twice.",
+      "file": "src/core.module.ts",
+      "find": "      inject: [CoreBetterAuthService, CoreBetterAuthUserMapper],\n",
+      "replace": "      imports: [CoreBetterAuthModule],\n      inject: [CoreBetterAuthService, CoreBetterAuthUserMapper],\n",
+      "specs": [
+        "tests/better-auth-single-registration.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-backup-codes-shorter-accepted",
+      "defect": "12.20.1 \u2014 backup codes shorter than Better-Auth's default are easier to guess; a smaller configured length must take the default.",
+      "file": "src/core/modules/better-auth/core-better-auth-two-factor.helper.ts",
+      "find": "const BACKUP_CODE_RANGES = { amount: { max: 50, min: 10 }, length: { max: 32, min: 10 } } as const;\n",
+      "replace": "const BACKUP_CODE_RANGES = { amount: { max: 50, min: 10 }, length: { max: 32, min: 1 } } as const;\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-lockout-off-for-unreadable-enabled",
+      "defect": "12.20.1 \u2014 the account lockout stays on unless switched off with false; an unreadable enabled (a string from NEST_SERVER_CONFIG) must not switch it off.",
+      "file": "src/core/modules/better-auth/core-better-auth-two-factor.helper.ts",
+      "find": "    enabled: value.enabled !== false,\n",
+      "replace": "    enabled: value.enabled === true,\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-mailed-while-locked",
+      "defect": "12.20.1 \u2014 send-otp itself checks no account lockout, so every request during a lock mailed the user a code; the mail is withheld while the record is locked.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "  return new Date(record.lockedUntil).getTime() > Date.now();\n",
+      "replace": "  return false;\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-record-not-repaired",
+      "defect": "12.20.1 \u2014 a user with 2FA by e-mail code but no two-factor record had no account lockout; the record is created before the next code is mailed.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "      if (!record && user.twoFactorEnabled === true) {\n",
+      "replace": "      if (false) {\n",
+      "specs": [
+        "tests/unit/better-auth-two-factor-otp.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-missing-record-kept",
+      "defect": "12.20.1 \u2014 a user who enabled the e-mail code before 12.20.1 has no two-factor record; the next send-otp must create it so lockout and a later authenticator app work.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "      if (!record && user.twoFactorEnabled === true) {\n",
+      "replace": "      if (false) {\n",
+      "specs": [
+        "tests/better-auth-two-factor-otp.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-enable-without-record",
+      "defect": "12.20.1 \u2014 better-auth 1.7 keeps no two-factor record for a user who enables method 'otp', and its account lockout and backup codes live on that record; enabling must create it and answer with backup codes.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "            if (await twoFactorRecordOf(ctx, userId)) {\n",
+      "replace": "            if (true) {\n",
+      "specs": [
+        "tests/better-auth-two-factor-otp.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-record-not-unique",
+      "defect": "12.20.1 review \u2014 parallel send-otp requests of a user without a two-factor record each created one; the account lockout counts per record, so an attacker with the password got ten attempts per record (measured on PostgreSQL: 30 instead of 10).",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "    id: userId,\n",
+      "replace": "",
+      "specs": [
+        "tests/better-auth-two-factor-otp.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-lockout-not-enforced",
+      "defect": "12.20.1 \u2014 ten failed codes in a row must lock an e-mail-only account; without the lockout only the attempts per code and the rate limits bound guessing.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "    accountLockout: { ...resolved.accountLockout },\n",
+      "replace": "    accountLockout: { ...resolved.accountLockout, enabled: false },\n",
+      "specs": [
+        "tests/better-auth-two-factor-otp.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "two-factor-otp-replaces-app-record",
+      "defect": "12.20.1 \u2014 a user with an authenticator app who enables the e-mail code must keep the app's record and backup codes; a second, unverified record makes the sign-in offer the mailbox instead of the app.",
+      "file": "src/core/modules/better-auth/better-auth.config.ts",
+      "find": "            if (await twoFactorRecordOf(ctx, userId)) {\n",
+      "replace": "            if (false) {\n",
+      "specs": [
+        "tests/better-auth-two-factor-otp.e2e-spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

@@ -5,7 +5,7 @@
  * This module supports:
  * - Email/Password authentication
  * - JWT tokens for API clients
- * - Two-Factor Authentication (TOTP)
+ * - Two-Factor Authentication (TOTP, and codes by e-mail since 12.20.1)
  * - Passkey/WebAuthn authentication
  * - Social Login (Google, GitHub, Apple)
  * - Rate limiting for brute-force protection
@@ -44,6 +44,7 @@ export * from './core-better-auth-rate-limiter.service.js';
 export * from './core-better-auth-signing-secret.helper.js';
 export * from './core-better-auth-signup-validator.service.js';
 export * from './core-better-auth-token.helper.js';
+export * from './core-better-auth-two-factor.helper.js';
 export * from './core-better-auth-user.mapper.js';
 export * from './core-better-auth-web.helper.js';
 export * from './core-better-auth.constants.js';

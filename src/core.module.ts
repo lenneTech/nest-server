@@ -834,7 +834,10 @@ export class CoreModule implements NestModule {
     // This method is only called when graphQl !== false, extract config with type narrowing
     const graphQlOpts = typeof options?.graphQl === 'object' ? options.graphQl : undefined;
     return {
-      imports: [CoreBetterAuthModule],
+      // No `imports: [CoreBetterAuthModule]`: the module is @Global(), so its providers reach this factory as they are,
+      // and importing the CLASS again made Nest create a second instance of it whose configure() registered every
+      // Better-Auth middleware a second time — among them the rate limiter, which counted each
+      // request on the controller's routes twice (12.20.1)
       inject: [CoreBetterAuthService, CoreBetterAuthUserMapper],
       useFactory: async (betterAuthService: CoreBetterAuthService, userMapper: CoreBetterAuthUserMapper) =>
         Object.assign(
