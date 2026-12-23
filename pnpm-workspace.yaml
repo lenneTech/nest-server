@@ -14,7 +14,6 @@ allowBuilds:
   '@swc/core': true
   'esbuild': true
   '@nestjs/core': true
-  '@compodoc/compodoc': true
   '@apollo/protobufjs': true
   '@scarf/scarf': false
   # Optional native accelerator for msgpackr (via bullmq); pure-JS fallback works fine.
@@ -114,33 +113,22 @@ auditConfig:
     # `minimatch(path, pattern)`; glob 13.0.6 re-exports `escape`, and @nestjs/cli 11, its only parent, never calls it).
     # fork-ts-checker-webpack-plugin's minimatch 3.1.5 lies below the range.
     - GHSA-c859-jr93-m5j4
-    # GHSA-c6wh-w8c3-cv3g (glob <= 14.0.5, moderate: an absolute `ignore` pattern is bypassed when `root`/`cwd` contains
-    # braces), since 11.46.11; in GitHub's global database since 2026-12-04 21:47 UTC. Same case as GHSA-qxr8: fixed only
-    # in glob 14.0.6, and @nestjs/cli 11.0.24 (the newest 11.x) pins glob 13.0.6 exactly. The CLI's glob matches the
-    # developer's own build patterns, never request input.
-    # 2026-12-08 (11.46.14): rimraf's glob 14 copy lifted 14.0.7 -> 14.0.8 by a lockfile refresh (no override: a fresh
-    # resolve with and without the overrides block takes 14.0.8) for GHSA-hp5p-9wvv-f553 (low, >= 14.0.6 < 14.0.8).
-    # 2026-12-10 (11.46.15): lifted 14.0.8 -> 14.0.9 the same way for GHSA-c2rc-mfgr-7g6v (low, < 14.0.9). Both are glob's
-    # repository advisories, and neither covers the CLI's 13.0.6.
-    # 2026-12-14 (11.48.2): rimraf 6.1.5 moved to glob ^15.0.3 (15.0.3 resolved), outside every glob range in this list,
-    # so glob 14 left the tree. The CLI's exact 13.0.6 is still the only affected copy.
-    - GHSA-c6wh-w8c3-cv3g
+    # GHSA-c6wh-w8c3-cv3g (glob, moderate: an absolute `ignore` pattern is bypassed when `root`/`cwd` contains braces) was
+    # listed here from 11.46.11 until 11.49.0, for the exact glob 13.0.6 of @nestjs/cli 11.0.24. GitHub narrowed its range
+    # on 2026-12-21 from `<= 14.0.5` to `>= 14.0.0, < 14.0.6`, and no glob 14 is in the tree (rimraf 6.1.6 resolves glob
+    # 15.0.9), so the entry hid nothing and `check:overrides` reported it as RE-TEST. Removed together with its
+    # declaration and its scope guard (tests/unit/audit-suppression-scope.spec.ts); verified 2026-12-23. If the range
+    # ever reaches 13.0.6 again, `pnpm audit` turns red, which is the signal to re-argue the entry.
   unusableFixConsumers:
     GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
     GHSA-3g3m-2fjr-6pw4: '@nestjs/cli@11.0.24 cannot use 13.0.7, 14.0.2'
     GHSA-qxr8-q827-836c: '@nestjs/cli@11.0.24 cannot use 14.0.6'
     GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.8'
-    GHSA-c6wh-w8c3-cv3g: '@nestjs/cli@11.0.24 cannot use 14.0.6'
 
 peerDependencyRules:
   allowedVersions:
     '@apollo/server': '5'
     '@types/express': '5'
-  ignoreMissing:
-    - '@egjs/hammerjs'
-    - 'keycharm'
-    - 'vis-data'
-    - 'vis-util'
 
 # Security overrides: force vulnerable transitive deps onto patched versions.
 #
@@ -207,6 +195,24 @@ peerDependencyRules:
 #   other entry resolves identically with and without the block, postcss 8.5.35 and minimatch 11.0.13 included, so no
 #   entry holds a package below a fresh resolve. Still not raised, both decided on 2026-12-12: js-yaml 5.x (inert here,
 #   @nestjs/swagger 11.4.8 exact-pins 5.5.0 outside the key) and i18next (compodoc's exact 26.3.3 is the only requester).
+#   2026-12-23 (11.49.0): @compodoc/compodoc left (owner decision 2026-12-23, as in 12.20.0: only the local `pnpm run
+#   docs` used it, no workflow ran it, its output was published nowhere; SpectaQL stays), and with it every entry that
+#   existed only for its tree: the overrides for css-what, i18next and undici, `allowBuilds['@compodoc/compodoc']` and
+#   `peerDependencyRules.ignoreMissing` for vis-network's peers. Its cheerio chain had also pulled GHSA-wp8c-jm64-5g84
+#   (parse5, high) and six domutils advisories (two high, in GitHub's global database since 2026-12-22), which no version
+#   cheerio accepts fixes; 12.20.0 found that keeping compodoc green needs cross-major overrides for parse5, domutils and
+#   dom-serializer plus a domutils patch. Proof, two fresh resolves without compodoc (with and without this block):
+#   css-what and i18next leave the tree; undici remains only as the direct dependency, 7.30.5 either way, with nothing
+#   depending on it, so its entry (written for the compodoc > cheerio path) was inert; `pnpm audit` and `pnpm peers check`
+#   are clean.
+#   Same day, re-verified with two fresh resolves after raising ws (8.23.4 / 7.5.16), minimatch 11 (11.0.21) and hono
+#   (4.13.28) for new advisories, and three downgrade locks the first pair showed, each held one release behind a resolve
+#   without the block (no advisory): browserslist 4.29.6 -> 4.30.0, brace-expansion 5.1.4 -> 5.1.6, ip-address 10.7.7 ->
+#   10.7.8; '@nestjs/cli>webpack' 5.113.0 -> 5.114.2 by its own rule (newest 5.x). LOAD-BEARING now: without the block
+#   @graphql-tools/utils 12.0.0, ws 8.21.3, graphql-tag 2.12.6 and webpack 5.106.2 return, and minimatch 9.0.9 with
+#   brace-expansion 2.1.8. Every other entry resolves identically with and without the block, hono 4.13.28 included (the
+#   SDK's `^4.11.4` reaches it unaided), so no entry holds a package below a fresh resolve. Still not raised: js-yaml 5.x
+#   (inert, as decided on 2026-12-12).
 #
 # DOWNGRADE-LOCK is the failure mode to hunt for here, and the 2026-08-22 run found three of them
 # (axios, ip-address, hono). A key is matched against the REQUESTED RANGE, not the resolved
@@ -326,8 +332,10 @@ overrides:
   # nest-server-starter.
   # Target raised 4.29.4 -> 4.29.6 on 2026-12-07 (11.46.13 maintenance run): two fresh resolves showed the
   # entry holding browserslist at 4.29.4 while a resolve without the block picks 4.29.6 (no new advisory).
+  # Target raised 4.29.6 -> 4.30.0 on 2026-12-23 (11.49.0 maintenance run): the same lock again, shown by two fresh
+  # resolves (4.30.0, published 2026-12-20, without the block; no new advisory).
   # Remove once webpack requests >=4.28.7 itself.
-  'browserslist@<4.28.7': '4.29.6'
+  'browserslist@<4.28.7': '4.30.0'
   # Peer conflict, build-time only: @nestjs/cli 11.0.24 (newest 11.x) EXACT-pins webpack 5.106.2,
   # while webpack's terser-webpack-plugin resolves schema-utils 4.8.x, which declares
   # `peerDependencies.webpack: ^5.112.0` (new in 4.8.0, published 2026-10-18). A lockfile that still
@@ -338,7 +346,9 @@ overrides:
   # 2026-12-14 (11.48.2): raised 5.112.0 -> 5.113.0 (published 2026-11-19), the newest 5.x, as nest-server-starter's
   # release/11.x carries it since 11.47.1. No advisory covers 5.112.0; the entry replaces the CLI's exact pin, so its
   # target is simply the webpack the CLI runs, and the starter's rule for it is "newest 5.x".
-  '@nestjs/cli>webpack': '5.113.0'
+  # 2026-12-23 (11.49.0): raised 5.113.0 -> 5.114.2 (published 2026-12-21), the newest 5.x past minimumReleaseAge, by the
+  # same rule. No advisory covers 5.113.0; `pnpm peers check` decides this entry.
+  '@nestjs/cli>webpack': '5.114.2'
   # Security: ws — GHSA-37g9-w4hg-h9qr (high, published 2026-11-12): memory-exhaustion DoS through unbounded
   #   automatic pong replies — a client floods ping frames without reading, before any authentication.
   #   Patched in 8.23.0 and 7.5.14. The GraphQL WebSocket server runs on @nestjs/graphql's own ws, and
@@ -349,9 +359,15 @@ overrides:
   #   buffers) and GHSA-w7p6-25gg-jppr (high, DoS via an uncaught TypeError while parsing frames) cover
   #   `>=8.0.0 <8.23.2` and `>=7.0.0 <7.5.15`, patched 8.23.2 / 7.5.15 (published 2026-12-09). Both are ws's repository
   #   advisories, not yet in GitHub's global database, so `pnpm audit` does not report them.
-  'ws@>=8.0.0 <8.23.2': '8.23.2'
+  # 2026-12-23 (11.49.0): both entries raised again, key and target together, 8.23.2 -> 8.23.4 and 7.5.15 -> 7.5.16, with
+  #   the declared `ws` (8.23.2 -> 8.23.4), as on the 12.x line (12.20.0). GHSA-25qv-j4h4-x525 (high: crafted frames block
+  #   the event loop) and GHSA-8862-65x6-997w (high: decompression goes on after the payload limit was exceeded; needs
+  #   `perMessageDeflate`) cover `>=8.0.0 <8.23.4` and `>=7.0.0 <7.5.16`, patched 8.23.4 / 7.5.16 (published 2026-12-18).
+  #   Both are ws's repository advisories, not in GitHub's global database on 2026-12-23. Reachable before
+  #   authentication through the WebSocket upgrade. @nestjs/graphql 13.4.5 (newest 13.x) still exact-pins ws 8.21.3.
+  'ws@>=8.0.0 <8.23.4': '8.23.4'
   # The 7.x copy comes from @nestjs/graphql 13 > subscriptions-transport-ws (legacy transport), same advisories.
-  'ws@>=7.0.0 <7.5.15': '7.5.15'
+  'ws@>=7.0.0 <7.5.16': '7.5.16'
   # GHSA-j5fj-rhc3-x72w (medium, graphql-tag < 2.13.0, patched 2.13.0, published 2026-12-10; a repository advisory only,
   # not in GitHub's global database on 2026-12-11, so `pnpm audit` does not report it): `gql` builds its cache key by
   # collapsing whitespace, commas and newlines, inside string literals and comments too, so a document parsed first
@@ -396,7 +412,9 @@ overrides:
   # minimatch 10.2.6 / 11.0.10 resolve 5.1.2 without the block, the entry held them at 5.0.13 (no new advisory).
   # 2026-12-08 (11.46.14): raised 5.1.2 -> 5.1.4, key with it. The same lock again: a fresh resolve without the block
   # takes 5.1.4 (5.1.3 keeps expanding after a brace group that cannot expand, 5.1.4 is a speed-up; no advisory).
-  'brace-expansion@>=5.0.0 <5.1.4': '5.1.4'
+  # 2026-12-23 (11.49.0): raised 5.1.4 -> 5.1.6, key with it. The same lock again: minimatch 10.2.6 / 11.0.21 resolve 5.1.6
+  # (published 2026-12-17) in a fresh resolve without the block, the entry held them at 5.1.4 (no advisory).
+  'brace-expansion@>=5.0.0 <5.1.6': '5.1.6'
   # The 2.x line no longer resolves at all since the minimatch lift below removed its only parent.
   # Kept anyway, and deliberately: it is not inert because the dependency was fixed, but because
   # ANOTHER override happens to hide it. Drop the minimatch entry and 2.x returns immediately, so
@@ -438,14 +456,14 @@ overrides:
 # downgrade-lock shape. rimraf 6.1.5 moved to glob 15.0.3 (`^11.0.12`), which the new key matches as well. 11.0.13
 # (published 2026-12-12 22:12 UTC, SLSA provenance) adds one dependency, @isaacs/nonrecursive-glob-match 1.1.0, from the
 # same maintainer.
-  'minimatch@>=11.0.0 <11.0.13': '11.0.13'
-  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (moderate, css-what >= 3.0.0 < 8.1.0, patched 8.1.0;
-  # in GitHub's global database since 2026-12-10 00:04 UTC): reached only through @compodoc/compodoc 2.0.0 > cheerio >
-  # cheerio-select / css-select, which ask ^6.1.0 — dev tooling, no 6.x fix exists. Target 8.1.0 (published
-  # 2026-12-02), a new major: ESM-only, which Node >= 20.19 loads from CommonJS, and `compodoc -p tsconfig.json` builds
-  # the documentation with it (verified 2026-12-10). Remove once cheerio-select / css-select ask >= 8.1.0 themselves.
-  'css-what@<8.1.0': '8.1.0'
-  # Security: js-yaml quadratic CPU consumption via YAML merge-key chains (GHSA-52cp-r559-cp3m, high, patched >=4.3.0) - dev only, transitive via @compodoc/compodoc>cosmiconfig and @nestjs/cli>fork-ts-checker-webpack-plugin>cosmiconfig
+  # 2026-12-23 (11.49.0): raised 11.0.13 -> 11.0.21, key with it, as on the 12.x line (12.20.0). GHSA-x3pc-7mcg-p4r2
+  # (medium, minimatch >= 11.0.8 < 11.0.14, patched 11.0.14: the cache weight ignores the row expansion of
+  # `optimizationLevel: 2`, about 50 MB kept per 144-byte pattern; a repository advisory only on 2026-12-23) covers 11.0.13,
+  # on the production path ts-morph > @ts-morph/common and on rimraf > glob 15. 11.0.21 (published 2026-12-21 19:19 UTC,
+  # SLSA provenance) is the newest 11.0.x past minimumReleaseAge; it adds no dependency (@isaacs/nonrecursive-glob-match
+  # moves to ^1.1.8). Reachable only with matcher options an attacker controls, which no consumer here passes.
+  'minimatch@>=11.0.0 <11.0.21': '11.0.21'
+  # Security: js-yaml quadratic CPU consumption via YAML merge-key chains (GHSA-52cp-r559-cp3m, high, patched >=4.3.0) - dev only, transitive via @nestjs/cli>fork-ts-checker-webpack-plugin>cosmiconfig (and @compodoc/compodoc>cosmiconfig until 11.49.0)
   # Inert today. Remove once cosmiconfig requests >=4.3.0.
   # Target raised 4.3.1 -> 4.3.2 on 2026-09-14, key upper bound with it: GHSA-2883-xcg3-v3hh (high,
   # maxTotalMergeKeys does not bound CPU use, patched >=4.3.2) covers 4.3.1, so the old entry had
@@ -497,8 +515,8 @@ overrides:
   # not inert, it is a lock; raise the existing one rather than stacking a new one beside it.
   # RUNTIME, not build-time - the difference from the browserslist entry below. It arrives through
   # `@modelcontextprotocol/sdk`, a direct `dependency` (not an optional peer), so every consumer of
-  # this package carries it in the production tree. @compodoc/compodoc pulls a second copy at build
-  # time; both are covered.
+  # this package carries it in the production tree. Until 11.49.0 @compodoc/compodoc pulled a second
+  # copy at build time.
   # Target was 3.1.6, not the newer 3.1.7, while 3.1.7 sat inside the `minimumReleaseAge` window.
   # Raised 3.1.6 -> 3.1.8 on 2026-09-26, key upper bound with it: 3.1.8 (2026-09-15) is well past
   # the hold-back, and a clean resolve picks it - the old target had become a hold-back.
@@ -521,8 +539,10 @@ overrides:
   # newest, still requests `^10.2.0`, so the removal condition below is not met yet.
   # Target raised 10.7.4 -> 10.7.7 on 2026-12-07 (11.46.13 maintenance run), key with it: two fresh resolves
   # showed the hold-back again (10.7.7 without the block; no new advisory).
+  # Target raised 10.7.7 -> 10.7.8 on 2026-12-23 (11.49.0 maintenance run), key with it: the same hold-back (10.7.8,
+  # published 2026-12-21, without the block; no new advisory).
   # Remove once express-rate-limit requests >=10.3.1.
-  'ip-address@<10.7.7': '10.7.7'
+  'ip-address@<10.7.8': '10.7.8'
   # Security: TWO advisories on the 3.x line — predictable output with a non-integer size
   # (patched >=3.3.17) and, since 2026-08, custom generators looping indefinitely when size
   # is zero (high, patched >=3.3.18). The target is the LATER of the two; a 3.3.17 target
@@ -551,24 +571,6 @@ overrides:
 # monorepo that hoists this file). The new key matches vite's range and pins 8.5.35 (published 2026-12-11 16:43 UTC,
 # SLSA provenance), the newest 8.x: tokenizer and `!important` parsing fixes, source-map-js ^1.3.0.
   'postcss@<8.5.35': '8.5.35'
-  # Security: undici request smuggling / header handling (moderate, patched >=7.29.0). Since 11.42.0
-  # undici is also a direct RUNTIME dependency (outbound-url.helper), pinned at 7.30.2 in package.json;
-  # this entry only holds the transitive @compodoc/compodoc>cheerio>undici path at the patched line.
-  # Remove once cheerio requests >=7.29.0.
-  # Target raised 7.29.0 -> 7.30.0 on 2026-09-26, key with it: a clean resolve picks 7.30.0, so the
-  # entry had become a hold-back. 7.30.0 was published 2026-09-25 07:15 UTC, i.e. it had only just
-  # cleared the 1440-minute hold-back when this was written.
-  # Target raised 7.30.0 -> 7.30.1 on 2026-10-17 (pre-11.42.15 maintenance run), key with it, in
-  # lockstep with the direct dependency: 7.30.1 is a security release (GHSA-qrxm-fqhp-jwvm,
-  # GHSA-2m5v-pch6-74hx, GHSA-4w7w-5xrc-9h26, GHSA-xjj6-f33q-929c high; GHSA-55wc-3pg8-jfw6,
-  # GHSA-f72v-6w45-q472, GHSA-4qv8-2p9j-2685, GHSA-9fm3-97px-rjf6 medium — published as repository
-  # advisories on 2026-10-15, not yet in the global database, so `pnpm audit` cannot report them).
-  # cheerio's `^7.19.0` intersected the old key, so the entry pinned the vulnerable 7.30.0.
-  # Target raised 7.30.1 -> 7.30.2 on 2026-11-11, key with it: 11.46.2 moved the direct dependency to the
-  # 7.30.2 security release but left this entry, which then held the dev-only cheerio path at 7.30.1 —
-  # the "floor overtaken" case of .claude/rules/package-management.md. It never reached the package.
-  # Target raised 7.30.2 -> 7.30.5 on 2026-12-04 (11.46.10), key with it: 13 advisories of that day cover 7.30.2.
-  'undici@>=7.0.0 <7.30.5': '7.30.5'
   # Security: hono path handling + body-limit bypass (moderate + low, patched >=4.12.34) - transitive
   # via @modelcontextprotocol/sdk>hono and >@hono/node-server>hono. Floored at >=4.0.0 so the entry
   # stays a patch bump inside major 4 and cannot drag a future 5.x across a major.
@@ -600,7 +602,14 @@ overrides:
   # 2026-12-13 (11.48.0): raised 4.13.24 -> 4.13.26, key with it: GHSA-fchq-xxfc-3c5m (low, hono < 4.13.26, a hono
   # repository advisory of 2026-12-12, not yet in GitHub's global database) covers the old target; it concerns the AWS
   # Lambda adapters, which the framework does not use. Without the raise the entry would pin hono below the fix.
-  'hono@>=4.0.0 <4.13.26': '4.13.26'
+  # 2026-12-23 (11.49.0): raised 4.13.26 -> 4.13.28, key with it, as on the 12.x line (12.20.0). Hono repository
+  # advisories, none in GitHub's global database on 2026-12-23, cover the old target: GHSA-mw99-gmf7-9h45 (high: a HEAD
+  # request does not cancel the response body) and GHSA-c3fr-c59r-vjqg (medium, hono/jsx/dom/server), patched 4.13.28
+  # (published 2026-12-22 09:21 UTC, SLSA provenance, past minimumReleaseAge since 2026-12-23 09:21 UTC); GHSA-35wx-x9pq-979x,
+  # GHSA-j3r2-rrfw-mq2r, GHSA-w7f3-43qv-6mx9, GHSA-4g8q-x826-x59j and GHSA-wc4m-2pcm-27j4 (medium: `app.mount()`,
+  # `validator()`, the routers), patched 4.13.27. The SDK's `^4.11.4` intersects the key, so the entry pins 4.13.28, the
+  # newest 4.x.
+  'hono@>=4.0.0 <4.13.28': '4.13.28'
   # Security: body-parser DoS on malformed urlencoded input (GHSA-v422-hmwv-36x6, low, patched >=2.3.0) - transitive via @apollo/server, @as-integrations/express5 and express itself (22 paths)
   # Inert today. Remove once express / @apollo/server request >=2.3.0.
   # 2026-10-29 (11.43.4): raised 2.3.0 -> 2.4.0 for GHSA-27r3-jxmh-p828 (high, patched >=2.4.0): the old
@@ -636,16 +645,6 @@ overrides:
   # (memory leak) and well above the 2.0.5 that fixes GHSA-frvp-7c67-39w9 (static-file path
   # traversal). Keeping it would have held the package at 2.0.11 for no benefit. The old comment's
   # "regresses to 1.19.14" is stale - that was true while the SDK declared ^1.19.9 alone.
-  # Security: i18next — GHSA-6jcc-5g8w-32mx (medium, patched 26.3.4; in GitHub's global database since 2026-11-23, so
-  #   `pnpm audit` reports it) and GHSA-5jr9-983r-c8x4 (high, ReDoS in the nesting regexp, patched 26.4.4):
-  #   @compodoc/compodoc 2.0.0 (newest) exact-pins i18next 26.3.3 for its own UI strings. Dev tooling only
-  #   (`pnpm run docs`). Target is the oldest 26.x that clears both, as on the current line since 12.10.0. Remove once
-  #   compodoc pins >= 26.4.4. Verified 2026-11-25.
-  # 2026-12-11 (11.46.15): GHSA-q76c-gcvw-89x9 (high, process exit on a language code named after an inherited property,
-  #   published 2026-11-16) covers `< 27.1.3` and is fixed only in 27.1.3, a new major; still a repository advisory only.
-  #   compodoc serves no requests here. Once the global database lists it, decide it like GHSA-g3hv (auditConfig), as on
-  #   the 12.x line. The target holds nothing back: compodoc's exact 26.3.3 is the only requester.
-  'i18next@>=26.0.0 <26.4.4': '26.4.4'
 
 # Supply-chain hold-back: do not resolve a version published less than a day ago, so a compromised
 # release has time to be detected and unpublished before it can enter this lockfile.
@@ -681,13 +680,14 @@ minimumReleaseAge: 1440
 # 2026-09-23, past the hold-back), so nothing resolves 11.2.1 any more.
 # Cleared 2026-12-04: nodemailer@10.4.1 went inert on 2026-11-11.
 # Cleared 2026-12-06: undici@7.30.5 went inert on 2026-12-05 (past the hold-back).
+# Cleared 2026-12-23 (11.49.0): nodemailer@10.6.7 (GHSA-2rr7-3r8j-j22f, GHSA-7j7x-qp4q-rwj3) went inert on 2026-12-14.
 minimumReleaseAgeExclude:
-  # nodemailer 10.6.6 -> 10.6.7 (runtime dependency: EmailService, every mail of the framework and its projects).
-  # nodemailer published two advisories on 2026-12-13 covering <= 10.6.6, fixed only in 10.6.7 (released the same day):
-  # GHSA-2rr7-3r8j-j22f (high, addressparser: a trailing "@domain" after whitespace becomes the display name, so
-  # `user@evil.com @company.com` is delivered to evil.com while a domain check approves company.com) and
-  # GHSA-7j7x-qp4q-rwj3 (medium, comments around dots in the local part). Repository advisories, not yet in GitHub's
-  # global database, so `pnpm audit` does not report them. Provenance checked 2026-12-13: SLSA v1 attestation, built by
-  # nodemailer/nodemailer .github/workflows/release.yaml on a GitHub-hosted runner. Dead from 2026-12-14 17:30 UTC
-  # (10.6.7 then clears the window itself): remove it then.
-  - 'nodemailer@10.6.7'
+  # nodemailer 10.6.7 -> 10.6.11 (runtime dependency: EmailService, every mail of the framework and its projects), as on
+  # the 12.x line (12.20.0). GHSA-ppgq-hq5v-jvjg (high, nodemailer >= 9.0.6 <= 10.6.10, patched only in 10.6.11): an
+  # angle-addr with an unclosed comment, `<a@attacker.example(@company.example`, sends the envelope to the first domain
+  # while a check of the text after the last `@` sees the second. 10.6.8 and 10.6.9 fixed GHSA-88gx-fmgj-xx9h (high, a
+  # second angle-addr escapes the second-`@` guard), GHSA-wwx8-gmvg-m95h, GHSA-f2c2-38w6-2hm2 and GHSA-x4pp-6hmm-9gm8
+  # (medium, addressparser and domain normalization). Repository advisories, not in GitHub's global database on
+  # 2026-12-23, so `pnpm audit` does not report them. 10.6.11 was published 2026-12-22 11:00 UTC with an SLSA v1
+  # provenance attestation. Dead from 2026-12-23 11:00 UTC (10.6.11 then clears the window itself): remove it then.
+  - 'nodemailer@10.6.11'

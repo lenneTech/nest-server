@@ -2192,6 +2192,19 @@ export interface IAi {
          */
         oauthLoginUrl?: string;
         oauthSecret?: string;
+        /**
+         * How many days an MCP OAuth refresh token may lie unused before the token endpoint refuses it with
+         * `invalid_grant` and the client signs in again (11.49.0). Every refresh issues a new token, so the clock
+         * restarts with each use; a connection that keeps refreshing never notices. Before 11.49.0 a refresh token
+         * never expired, so one a client stopped using (an uninstalled connector, a lost laptop) kept working for good.
+         *
+         * `0` or `false`: no limit, the explicit opt-out. Any other value that is not a positive number of days (a
+         * negative number, `NaN`, an empty string, a word) is reported once and the default applies — never "no limit".
+         * A numeric string (`NSC__AI__MCP__REFRESH_TOKEN_IDLE_DAYS=14`) is read as a number. Expired tokens are deleted
+         * when they are presented and in the background, at most hourly, when a client registers.
+         * @default 30
+         */
+        refreshTokenIdleDays?: number | false;
       };
 
   /** Rate limiting for prompts. */

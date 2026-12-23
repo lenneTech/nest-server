@@ -18,6 +18,7 @@ import {
   renderMcpOAuthConsentPage,
 } from '../helpers/ai-mcp-oauth-consent.helper';
 import { getMountedMcpOAuth } from '../helpers/ai-mcp-oauth.registry';
+import { resolveMcpRefreshTokenIdleLifetime } from '../helpers/ai-mcp-refresh-token.helper';
 
 /**
  * Stored OAuth client (dynamically registered).
@@ -295,10 +296,83 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
       return;
     }
     this.lastAbandonedClientPrune = now;
-    // Fire and forget: the catch below handles every failure, so this promise never rejects
-    void this.pruneAbandonedClients().catch((error) =>
-      this.logger.debug(`Pruning abandoned MCP OAuth clients failed: ${(error as Error)?.message}`),
+    // Fire and forget: the chain ends in a catch, so this promise never rejects. Idle refresh tokens go first, so the
+    // registrations they kept alive can go in the same run
+    void this.pruneIdleRefreshTokens()
+      .then(() => this.pruneAbandonedClients())
+      .catch((error) => this.logger.debug(`Pruning abandoned MCP OAuth clients failed: ${(error as Error)?.message}`));
+  }
+
+  /** Whether {@link refreshTokenIdleMs} already reported an unreadable `ai.mcp.refreshTokenIdleDays` */
+  protected warnedInvalidRefreshTokenIdleDays = false;
+
+  /**
+   * How long an MCP OAuth refresh token may lie unused before it is refused (11.49.0, `ai.mcp.refreshTokenIdleDays`,
+   * default 30 days); `0` for no limit. An unreadable value is reported once and the default applies — never "unlimited".
+   */
+  protected refreshTokenIdleMs(): number {
+    // 11.x's NSC__ reader turns an empty value into 0 (12.11.0 changed that only on the 12.x line), and 0 is the explicit
+    // opt-out: a blank NSC__AI__MCP__REFRESH_TOKEN_IDLE_DAYS (an unset variable in a compose file) would switch the
+    // expiry of a credential off. A blank variable is therefore read as unreadable, so the default applies
+    const raw = process.env.NSC__AI__MCP__REFRESH_TOKEN_IDLE_DAYS;
+    const blank = typeof raw === 'string' && raw.trim() === '';
+    const { idleMs, invalid } = resolveMcpRefreshTokenIdleLifetime(
+      blank ? '' : ConfigService.get<unknown>('ai.mcp.refreshTokenIdleDays'),
     );
+    if (invalid && !this.warnedInvalidRefreshTokenIdleDays) {
+      this.warnedInvalidRefreshTokenIdleDays = true;
+      this.logger.warn(
+        'ai.mcp.refreshTokenIdleDays is not a number of days (or 0 / false for no limit); the default applies.',
+      );
+    }
+    return idleMs;
+  }
+
+  /**
+   * Whether a stored refresh token has been unused for longer than {@link refreshTokenIdleMs}. Every exchange issues a
+   * new token, so its `createdAt` is the grant's last use. A token without a readable timestamp counts as idle: "no
+   * timestamp" must never read as "valid for good".
+   */
+  protected isRefreshTokenIdle(record: { createdAt?: unknown }): boolean {
+    const idleMs = this.refreshTokenIdleMs();
+    if (!idleMs) {
+      return false;
+    }
+    const created = record?.createdAt;
+    const issued =
+      created instanceof Date ? created.getTime() : typeof created === 'string' ? Date.parse(created) : Number.NaN;
+    return !Number.isFinite(issued) || Date.now() - issued > idleMs;
+  }
+
+  /**
+   * Removes refresh tokens unused for longer than {@link refreshTokenIdleMs} (11.49.0), at most
+   * {@link abandonedClientBatchSize} per run. The token endpoint refuses them anyway; this keeps the store small and
+   * lets {@link pruneAbandonedClients} remove the registrations they kept. Returns how many were removed.
+   */
+  async pruneIdleRefreshTokens(): Promise<number> {
+    const idleMs = this.refreshTokenIdleMs();
+    if (!idleMs) {
+      return 0;
+    }
+    const cutoff = new Date(Date.now() - idleMs);
+    const stale = await this.db()
+      .collection(this.refreshCollection)
+      .find({ createdAt: { $lt: cutoff } }, { projection: { token: 1 } })
+      .limit(this.abandonedClientBatchSize)
+      .toArray();
+    const tokens = stale
+      .map((doc: Record<string, unknown>) => doc.token)
+      .filter((token): token is string => typeof token === 'string' && token.length > 0);
+    if (!tokens.length) {
+      return 0;
+    }
+    const { deletedCount } = await this.db()
+      .collection(this.refreshCollection)
+      .deleteMany({ createdAt: { $lt: cutoff }, token: { $in: tokens } });
+    if (deletedCount) {
+      this.logger.debug(`Removed ${deletedCount} MCP OAuth refresh token(s) unused for longer than the idle lifetime`);
+    }
+    return deletedCount;
   }
 
   /**
@@ -448,6 +522,11 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
     if (!value) {
       return null;
     }
+    // An idle grant ends (11.49.0, `ai.mcp.refreshTokenIdleDays`): the find above already deleted it, so the stale
+    // token cannot be tried again, and the client signs in anew
+    if (this.isRefreshTokenIdle(value)) {
+      return null;
+    }
     const newToken = await this.issueRefreshToken(value.userId, value.clientId);
     return { clientId: value.clientId, newToken, userId: value.userId };
   }
@@ -537,7 +616,7 @@ export class CoreAiMcpOAuthService implements OnModuleInit {
           // invalid_grant is the one answer on which an MCP client discards its stored tokens and asks
           // the user to sign in again — see loadOAuthErrors().
           const { InvalidGrantError } = await this.loadOAuthErrors();
-          throw new InvalidGrantError('Refresh token is invalid, already used or issued to another client');
+          throw new InvalidGrantError('Refresh token is invalid, expired, already used or issued to another client');
         }
         return {
           access_token: this.signAccessToken(rotated.userId, rotated.clientId, accessTtlSeconds),

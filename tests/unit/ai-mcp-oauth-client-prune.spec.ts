@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { ConfigService } from '../../src/core/common/services/config.service';
 import { CoreAiMcpOAuthService } from '../../src/core/modules/ai/services/core-ai-mcp-oauth.service';
 
 /**
@@ -22,7 +23,11 @@ function collection(docs: Doc[]) {
     deleteMany: async (query: Doc) => {
       const before = docs.length;
       for (let i = docs.length - 1; i >= 0; i--) {
-        if (inList(docs[i].client_id, query.client_id) && lt(docs[i].createdAt, query.createdAt)) {
+        if (
+          inList(docs[i].client_id, query.client_id) &&
+          inList(docs[i].token, query.token) &&
+          lt(docs[i].createdAt, query.createdAt)
+        ) {
           docs.splice(i, 1);
         }
       }
@@ -87,5 +92,33 @@ describe('MCP OAuth: abandoned client registrations', () => {
     await svc.registerClient({ client_id: 'new-2', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] } as any);
     await new Promise((resolve) => setImmediate(resolve));
     expect(data.aiMcpOAuthClients.map((c) => c.client_id)).toContain('abandoned-2');
+  });
+
+  /**
+   * @regression   11.49.0 — the idle prune deletes refresh tokens in bulk; a wrong cutoff (a date in the future) would
+   *   delete every live token at the next registration, and every MCP connector would have to sign in again.
+   * @seen-failing Compute the cutoff as now + the idle lifetime in pruneIdleRefreshTokens() in
+   *   src/core/modules/ai/services/core-ai-mcp-oauth.service.ts — registered as mutation
+   *   `mcp-refresh-token-prune-removes-live-tokens` in tests/regression-mutations.json.
+   */
+  it('removes only refresh tokens unused for longer than the idle lifetime, and none without a limit', async () => {
+    const previous = ConfigService.configFastButReadOnly;
+    try {
+      const { data, svc } = service();
+      data.aiMcpOAuthRefreshTokens.push(
+        { clientId: 'c-idle', createdAt: ago(31 * DAY), token: 'idle', userId: 'u1' },
+        { clientId: 'c-live', createdAt: ago(29 * DAY), token: 'live', userId: 'u1' },
+        { clientId: 'c-fresh', createdAt: ago(60_000), token: 'fresh', userId: 'u2' },
+      );
+      expect(await svc.pruneIdleRefreshTokens()).toBe(1);
+      expect(data.aiMcpOAuthRefreshTokens.map((t) => t.token)).toEqual(['live', 'fresh']);
+
+      ConfigService.setConfig({ ai: { mcp: { refreshTokenIdleDays: 0 } } } as any, { reInit: true, warn: false });
+      data.aiMcpOAuthRefreshTokens.push({ clientId: 'c-old', createdAt: ago(400 * DAY), token: 'old', userId: 'u3' });
+      expect(await svc.pruneIdleRefreshTokens()).toBe(0);
+      expect(data.aiMcpOAuthRefreshTokens).toHaveLength(3);
+    } finally {
+      ConfigService.setConfig((previous ?? {}) as any, { reInit: true, warn: false });
+    }
   });
 });

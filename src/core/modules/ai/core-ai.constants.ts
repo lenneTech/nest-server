@@ -90,3 +90,7 @@ export const AI_TOOL_GRANT_MODEL = 'AiToolGrant';
 export const AI_TOOL_POLICY_CLASS = 'AI_TOOL_POLICY_CLASS';
 /** Mongoose injection token. */
 export const AI_TOOL_POLICY_MODEL = 'AiToolPolicy';
+
+// ---- mcp oauth ----
+/** Default of `ai.mcp.refreshTokenIdleDays` (11.49.0): days a refresh token may lie unused before it is refused. */
+export const AI_MCP_REFRESH_TOKEN_IDLE_DAYS = 30;
