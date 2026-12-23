@@ -663,11 +663,11 @@ describe('CoreDownloadTicketService', () => {
   });
 
   it('holds a lifetime to maxTtlMinutes and reads an invalid one as the default, never as unlimited', async () => {
-    expect(resolveDownloadTicketSettings({ maxTtlMinutes: 0, ttlMinutes: -5 })).toEqual({
+    expect(resolveDownloadTicketSettings({ maxTtlMinutes: 0, ttlMinutes: -5 })).toMatchObject({
       maxTtlMinutes: 1440,
       ttlMinutes: 15,
     });
-    expect(resolveDownloadTicketSettings({ maxTtlMinutes: 10, ttlMinutes: 60 })).toEqual({
+    expect(resolveDownloadTicketSettings({ maxTtlMinutes: 10, ttlMinutes: 60 })).toMatchObject({
       maxTtlMinutes: 10,
       ttlMinutes: 10,
     });

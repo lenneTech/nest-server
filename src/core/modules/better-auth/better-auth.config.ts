@@ -18,6 +18,7 @@ import { IBetterAuth, ICookiesConfig, ICorsConfig } from '../../common/interface
 import { ConfigService } from '../../common/services/config.service.js';
 import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper.js';
 import { withSqlStorage } from './better-auth-sql.helper.js';
+import { assertJwksRotation } from './core-better-auth-jwks.helper.js';
 import { isBetterAuthJwtEnabled } from './core-better-auth-jwt-default.helper.js';
 import { jwtSessionEnded } from './core-better-auth-jwt-session.cache.js';
 import { noteBetterAuthDatabaseOutage } from './core-better-auth-outage.helper.js';
@@ -1161,8 +1162,11 @@ function buildPlugins(
   // isBetterAuthJwtEnabled())
   if (jwtEnabled) {
     const jwtConfig = typeof config.jwt === 'object' ? config.jwt : {};
+    assertJwksRotation(jwtConfig.jwks);
     plugins.push(
       jwt({
+        // Rotation of the signing key (12.20.0), only when the project asks for it
+        ...(jwtConfig.jwks && { jwks: jwtConfig.jwks }),
         jwt: {
           // The id of the session the JWT is issued from (12.11.0): verifyJwtToken() accepts the JWT only while that
           // session lives (core-better-auth-jwt-session.cache.ts). The rest of the payload is Better-Auth's default,

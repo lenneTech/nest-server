@@ -21,6 +21,8 @@ import { CoreBetterAuthService } from '../../src/core/modules/better-auth/core-b
  * writing for the rest of its lifetime (measured: 14 min 57 s of 15), and so did a copy of it.
  */
 
+/** Issuer and audience of the API's own JWTs, required of HS256 tokens too (12.20.0) */
+const BASE_URL = 'https://api.example.test';
 const SECRET = 'a-very-long-secret-that-is-at-least-32-characters-long-for-testing';
 const USER = '64b7f0c2a1b2c3d4e5f60718';
 const OTHER_USER = '64b7f0c2a1b2c3d4e5f60799';
@@ -58,7 +60,7 @@ function serviceOver(sessions: Map<string, StoredSession>) {
         },
         options: {},
       }),
-      options: {},
+      options: { baseURL: BASE_URL },
     } as any,
     null as any,
     { jwt: true, secret: SECRET } as any,
@@ -71,6 +73,8 @@ async function jwtFor(sub: string, sid: null | string): Promise<string> {
   return new SignJWT(sid === null ? {} : { sid })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(sub)
+    .setIssuer(BASE_URL)
+    .setAudience(BASE_URL)
     .setIssuedAt()
     .setExpirationTime('5m')
     .sign(new TextEncoder().encode(SECRET));

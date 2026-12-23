@@ -45,6 +45,7 @@ import {
 } from './core-better-auth-openapi.helper.js';
 import type { IBetterAuthOpenApiDocument, IBetterAuthRuntime } from './core-better-auth-openapi.helper.js';
 import { cachedJwtSession, cachedJwtSessionRecord, rememberJwtSession } from './core-better-auth-jwt-session.cache.js';
+import { DEFAULT_JWKS_GRACE_PERIOD, isRetiredJwk, jwkAlgorithm } from './core-better-auth-jwks.helper.js';
 import { isBetterAuthJwtEnabled } from './core-better-auth-jwt-default.helper.js';
 import { takeBetterAuthDatabaseOutage } from './core-better-auth-outage.helper.js';
 import {
@@ -111,6 +112,32 @@ export interface SessionResult {
  */
 export { BETTER_AUTH_CONFIG, BETTER_AUTH_COOKIE_DOMAIN } from './core-better-auth.constants.js';
 
+/** A signing key row as the JWKS upkeep reads it from Better-Auth's `jwks` model */
+interface JwksRow {
+  createdAt?: Date | string;
+  expiresAt?: Date | string | null;
+  id: string;
+}
+
+/** The part of Better-Auth's database adapter the JWKS upkeep uses (12.20.0) */
+interface JwksAdapter {
+  deleteMany(args: { model: 'jwks'; where: { field: string; operator?: string; value: unknown }[] }): Promise<unknown>;
+  findMany(args: {
+    model: 'jwks';
+    sortBy?: { direction: 'asc' | 'desc'; field: string };
+  }): Promise<JwksRow[] | null | undefined>;
+  update(args: {
+    model: 'jwks';
+    update: Record<string, unknown>;
+    where: { field: string; value: unknown }[];
+  }): Promise<unknown>;
+}
+
+/** The options of Better-Auth's JWT plugin the framework reads */
+interface JwtPluginOptions {
+  adapter?: { getJwks?: unknown };
+  jwks?: { gracePeriod?: number; keyPairConfig?: { alg?: string }; rotationInterval?: number };
+}
 /**
  * CoreBetterAuthService provides a NestJS-friendly wrapper around the better-auth instance.
  *
@@ -138,6 +165,9 @@ export { BETTER_AUTH_CONFIG, BETTER_AUTH_COOKIE_DOMAIN } from './core-better-aut
 export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDestroy, OnModuleInit {
   private readonly logger = new Logger(CoreBetterAuthService.name);
   protected expirySweep?: ExpirySweep;
+
+  /** Upkeep of the JWT signing keys while they rotate, see startJwksRotation() */
+  protected jwksSweep?: ExpirySweep;
   private readonly config: IBetterAuth;
   private openApiSchema: IBetterAuthOpenApiDocument | undefined;
   private unavailableOperations: Set<string> | undefined;
@@ -203,6 +233,82 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
     this.startExpirySweep();
     await this.warnUndecidedClientIp();
     await this.checkStoredSecretsDecrypt();
+    await this.startJwksRotation();
+  }
+
+  /**
+   * Keeps the rotation of the JWT signing key going (12.20.0), at boot and then every 15 minutes: deletes the keys whose
+   * grace period is over and gives keys without an expiry one. Does nothing without a rotation interval or with a key
+   * store of the project's own (`adapter.getJwks`). A failure is a warning: the current key keeps signing.
+   *
+   * Not only at boot, for two reasons. During a rolling deployment an old replica, still without the rotation, mints a
+   * key WITHOUT an expiry as soon as the old one expires, and the new replicas would sign with it from then on. And
+   * Better-Auth reads at most 100 keys: with 100 expired ones left lying it finds no live key and mints one per JWT.
+   */
+  protected async startJwksRotation(): Promise<void> {
+    if (!this.isEnabled() || !this.getJwksOptions().rotationInterval || this.jwksSweep) {
+      return;
+    }
+    const maintain = async () => {
+      await this.deleteRetiredJwks();
+      await this.expireJwksWithoutExpiry();
+    };
+    try {
+      await maintain();
+    } catch (error) {
+      this.logger.warn(
+        'The rotation of the JWT signing key could not be started, the current key keeps signing: ' +
+          (error instanceof Error ? error.message : 'Unknown error'),
+      );
+    }
+    this.jwksSweep = scheduleExpirySweep('iam-jwks', maintain, { logger: this.logger });
+  }
+
+  /** Better-Auth's adapter while it holds the signing keys itself, else `undefined` */
+  private async jwksAdapter(): Promise<JwksAdapter | undefined> {
+    const context = await (this.getInstance() as { $context?: Promise<{ adapter?: JwksAdapter }> } | null)?.$context;
+    return this.getJwtPluginOptions()?.adapter?.getJwks ? undefined : context?.adapter;
+  }
+
+  /** Deletes the signing keys whose grace period is over: they verify nothing any more */
+  protected async deleteRetiredJwks(): Promise<void> {
+    const adapter = await this.jwksAdapter();
+    const value = new Date(Date.now() - (this.getJwksOptions().gracePeriod ?? DEFAULT_JWKS_GRACE_PERIOD) * 1000);
+    await adapter?.deleteMany({ model: 'jwks', where: [{ field: 'expiresAt', operator: 'lte', value }] });
+  }
+
+  /**
+   * Gives signing keys without an expiry one: creation plus interval, at the earliest now. Better-Auth stamps
+   * `expiresAt` only on keys it mints while the rotation is on and signs with a key without one forever. At the earliest
+   * now, because the grace period counts from the expiry: a date in the past could refuse JWTs that are still valid.
+   */
+  protected async expireJwksWithoutExpiry(): Promise<void> {
+    const adapter = await this.jwksAdapter();
+    const interval = this.getJwksOptions().rotationInterval;
+    if (!adapter || !interval) {
+      return;
+    }
+    const now = Date.now();
+    const rows: JwksRow[] =
+      (await adapter.findMany({ model: 'jwks', sortBy: { direction: 'desc', field: 'createdAt' } })) ?? [];
+    for (const row of rows.filter((candidate) => !candidate?.expiresAt)) {
+      const created = new Date(row.createdAt).getTime();
+      const expiresAt = new Date(Math.max(now, (Number.isNaN(created) ? now : created) + interval * 1000));
+      await adapter.update({ model: 'jwks', update: { expiresAt }, where: [{ field: 'id', value: row.id }] });
+      this.logger.log(`JWT signing key ${row.id} had no expiry and now expires ${expiresAt.toISOString()}`);
+    }
+  }
+
+  /** The options the JWT plugin runs with — also when the project registered the plugin itself */
+  private getJwtPluginOptions(): JwtPluginOptions | undefined {
+    const plugins = (
+      this.getInstance() as { options?: { plugins?: { id?: string; options?: JwtPluginOptions }[] } } | null
+    )?.options?.plugins;
+    return plugins?.find((plugin) => plugin?.id === 'jwt')?.options;
+  }
+
+  private getJwksOptions(): NonNullable<JwtPluginOptions['jwks']> {
+    return this.getJwtPluginOptions()?.jwks ?? {};
   }
 
   /**
@@ -322,6 +428,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
   async onModuleDestroy(): Promise<void> {
     // Before the data sources close their connections (onApplicationShutdown)
     await this.expirySweep?.stop();
+    await this.jwksSweep?.stop();
   }
 
   /**
@@ -1702,7 +1809,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
         payload = await this.verifyHs256Token(token);
       } else if (kid) {
         // For asymmetric algorithms (EdDSA, RS256, ES256), use JWKS — from MongoDB or the SQL source, whichever holds them
-        payload = await this.verifyJwksToken(token, kid, alg, context);
+        payload = await this.verifyJwksToken(token, kid, context);
       } else {
         this.logger.debug(`JWT verification: unsupported algorithm=${alg} or missing kid`);
         return null;
@@ -1847,7 +1954,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
   }
 
   /**
-   * Verifies an HS256 JWT token using the BetterAuth secret
+   * Verifies an HS256 JWT token using the BetterAuth secret, for this API's issuer and audience only (12.20.0)
    */
   private async verifyHs256Token(token: string): Promise<null | {
     [key: string]: any;
@@ -1866,7 +1973,12 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
       const secretKey = new TextEncoder().encode(secret);
 
       // Verify the token
-      const { payload } = await jwtVerify(token, secretKey);
+      const baseUrl = this.getBaseUrl();
+      const { payload } = await jwtVerify(token, secretKey, {
+        algorithms: ['HS256'],
+        audience: baseUrl,
+        issuer: baseUrl,
+      });
 
       if (!payload.sub) {
         this.logger.debug('JWT payload missing sub claim');
@@ -1881,12 +1993,12 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
   }
 
   /**
-   * Verifies a JWT token using JWKS public keys from the database
+   * Verifies a JWT token using JWKS public keys from the database. The stored key names the algorithm, never the token,
+   * and a key whose grace period is over verifies nothing (12.20.0).
    */
   private async verifyJwksToken(
     token: string,
     kid: string,
-    alg: string,
     context?: JwtVerificationContext,
   ): Promise<null | {
     [key: string]: any;
@@ -1924,14 +2036,25 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
         return null;
       }
 
+      // /iam/jwks no longer publishes this key either
+      if (isRetiredJwk(keyRecord, this.getJwksOptions().gracePeriod)) {
+        this.reportRejectedJwt('unknown signing key', token, context, kid);
+        return null;
+      }
+
       // Parse the public key and import it
       const publicKey = JSON.parse(keyRecord.publicKey);
-      const algorithm = alg || keyRecord.alg || 'EdDSA';
+      const algorithm = jwkAlgorithm(keyRecord, publicKey, this.getJwksOptions().keyPairConfig?.alg);
+      if (!algorithm) {
+        this.logger.debug('JWKS key names no algorithm');
+        return null;
+      }
       const key = await importJWK(publicKey, algorithm);
 
       // Verify the JWT - issuer and audience default to baseUrl in Better-Auth
       const baseUrl = this.getBaseUrl();
       const { payload } = await jwtVerify(token, key, {
+        algorithms: [algorithm],
         audience: baseUrl,
         issuer: baseUrl,
       });
@@ -1949,7 +2072,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
         this.reportRejectedJwt('issuer or audience mismatch', token, context);
         return null;
       }
-      if (error instanceof joseErrors.JWSSignatureVerificationFailed) {
+      if (error instanceof joseErrors.JWSSignatureVerificationFailed || error instanceof joseErrors.JOSEAlgNotAllowed) {
         this.reportRejectedJwt('invalid signature', token, context, kid);
         return null;
       }

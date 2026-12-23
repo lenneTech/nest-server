@@ -513,6 +513,9 @@ export default {
     jwt: {
       expiresIn: '30m', // Default: '15m'
       // enabled: false,  // Uncomment to disable JWT
+      // Rotation of the signing key, in seconds (12.20.0, off by default). Keys from before the rotation get an
+      // expiry at boot; a rotated key verifies its JWTs until the grace period is over.
+      // jwks: { rotationInterval: 30 * 24 * 60 * 60, gracePeriod: 2 * 24 * 60 * 60 },
     },
 
     // Two-Factor Authentication - ENABLED BY DEFAULT

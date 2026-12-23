@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-17 (v12.19.4)
+> Auto-generated from source code as of 2026-12-17 (v12.20.0)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -269,6 +269,7 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
 
   - `enabled?`: `boolean` (default: `true when the object is given (an unset betterAuth.jwt is on only while cookies are off)`) — Whether JWT plugin is enabled. An object without `enabled: false` switches the plugin on.
   - `expiresIn?`: `string` (default: `'15m'`) — JWT expiration time
+  - `jwks?`: `{ gracePeriod?: number; rotationInterval?: number; }` — Rotation of the key the JWTs are signed with (12.20.0). Without it one key signs until somebody replaces it.
 
 ### IBetterAuthEmailVerificationConfig
 

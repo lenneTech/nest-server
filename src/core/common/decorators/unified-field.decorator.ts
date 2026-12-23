@@ -504,6 +504,8 @@ export function UnifiedField(opts: UnifiedFieldOptions = {}): PropertyDecorator 
     }
 
     // Set enum options
+    /** An enum whose name is not known yet: looked up again when the OpenAPI document is built (deferEnumName) */
+    let deferredEnum: object | undefined;
     if (normalizedEnum && normalizedEnum.enum) {
       swaggerOpts.enum = normalizedEnum.enum;
 
@@ -527,6 +529,13 @@ export function UnifiedField(opts: UnifiedFieldOptions = {}): PropertyDecorator 
         const autoDetectedName = getEnumName(normalizedEnum.enum);
         if (autoDetectedName) {
           swaggerOpts.enumName = autoDetectedName;
+        } else if (
+          typeof normalizedEnum.enum === 'object' &&
+          normalizedEnum.enum !== null &&
+          !Array.isArray(normalizedEnum.enum)
+        ) {
+          // A list of values has no name to find; an enum object may be registered lazily (registerEnumType())
+          deferredEnum = normalizedEnum.enum;
         }
       }
     }
@@ -568,6 +577,9 @@ export function UnifiedField(opts: UnifiedFieldOptions = {}): PropertyDecorator 
 
     // Swagger decorator
     ApiProperty(swaggerOpts)(target, propertyKey);
+    if (deferredEnum) {
+      deferEnumName(target, propertyKey, deferredEnum);
+    }
 
     // Conditional validation
     if (opts.validateIf) {
@@ -708,6 +720,75 @@ function getEnumName(enumObj: any): string | undefined {
   }
 
   return undefined;
+}
+
+/** Where `@ApiProperty()` keeps a property's options (`DECORATORS.API_MODEL_PROPERTIES` of `@nestjs/swagger`, a package
+ * whose `exports` map lists only its root, so the constant cannot be imported) */
+const SWAGGER_PROPERTY_METADATA = 'swagger/apiModelProperties';
+
+/** Enum names found late, per enum object */
+const lateEnumNames = new WeakMap<object, string>();
+
+/**
+ * Look the name of a field's enum up again when the OpenAPI document is built (12.20.0).
+ *
+ * `registerEnumType()` of `@nestjs/graphql` 14 records the enum LAZILY: the name reaches `TypeMetadataStorage` only
+ * when the GraphQL schema is built, after every decorator ran. {@link getEnumName} therefore found nothing for such an
+ * enum, and from 12.0.0 to 12.19.x it became an inline enum in the document — a client generated from it (hey-api)
+ * lost its `export const XEnum`, also for the framework's own `SortOrderEnum` and `ComparisonOperatorEnum`.
+ *
+ * `enumName` of the stored `@ApiProperty()` options becomes a getter, which `@nestjs/swagger` reads in
+ * `createDocument()`. That usually runs before the GraphQL schema is built (`main.ts` calls `setupSwagger()` before
+ * `listen()`), and without GraphQL (`graphQl: false`) no schema is built at all: the getter then runs the target-less
+ * registrations still waiting in `@nestjs/graphql`'s lazy storage itself. Each of them runs once, so the schema build
+ * finds them done and works as before. An enum no registration names stays inline, as before.
+ */
+function deferEnumName(target: object, propertyKey: string | symbol, enumObj: object): void {
+  const metadata = Reflect.getOwnMetadata(SWAGGER_PROPERTY_METADATA, target, propertyKey);
+  if (!metadata || typeof metadata !== 'object' || Object.getOwnPropertyDescriptor(metadata, 'enumName')) {
+    return;
+  }
+  Object.defineProperty(metadata, 'enumName', {
+    configurable: true,
+    enumerable: true,
+    get: () => lateEnumName(enumObj),
+  });
+}
+
+/** The name `registerEnum()` or `registerEnumType()` gave an enum, once known; `undefined` while none did */
+function lateEnumName(enumObj: object): string | undefined {
+  const known = lateEnumNames.get(enumObj) ?? registeredEnumName(enumObj);
+  if (known) {
+    lateEnumNames.set(enumObj, known);
+    return known;
+  }
+  // No schema built yet (the document comes before listen()) or none at all (GraphQL off): run the registrations
+  // @nestjs/graphql still holds. Its storage is a global singleton; each entry runs once, and without targets only the
+  // target-less ones (enums, unions, type metadata) run
+  try {
+    (
+      globalThis as { GqlLazyMetadataStorageHost?: { load?: (types: unknown[], options: object) => void } }
+    ).GqlLazyMetadataStorageHost?.load?.([], { skipFieldLazyMetadata: true });
+  } catch {
+    return undefined;
+  }
+  const name = registeredEnumName(enumObj);
+  if (name) {
+    lateEnumNames.set(enumObj, name);
+  }
+  return name;
+}
+
+/** The name from `registerEnum()` or from GraphQL's enum metadata (`registerEnumType()`) */
+function registeredEnumName(enumObj: object): string | undefined {
+  if (enumNameRegistry.has(enumObj)) {
+    return enumNameRegistry.get(enumObj);
+  }
+  try {
+    return TypeMetadataStorage.getEnumsMetadata().find((metadata) => metadata.ref === enumObj)?.name || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

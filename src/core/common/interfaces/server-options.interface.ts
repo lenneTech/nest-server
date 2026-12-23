@@ -718,6 +718,26 @@ export interface IBetterAuthJwtConfig {
    * @default '15m'
    */
   expiresIn?: string;
+
+  /**
+   * Rotation of the key the JWTs are signed with (12.20.0). Without it one key signs until somebody replaces it.
+   */
+  jwks?: {
+    /**
+     * Seconds a rotated key still verifies the JWTs it signed. Must be longer than the longest lifetime of a JWT
+     * (`expiresIn`), or clients are signed out before their JWT expires.
+     * @default 2592000 (30 days, Better-Auth's default)
+     */
+    gracePeriod?: number;
+
+    /**
+     * Seconds after which the signing key is replaced; Better-Auth mints the new key with the first JWT it signs
+     * afterwards. Keys without an expiry get one at boot and every 15 minutes, and retired keys are deleted. The boot
+     * stops when gracePeriod / rotationInterval exceeds 50, because Better-Auth reads at most 100 keys.
+     * @default undefined (no rotation)
+     */
+    rotationInterval?: number;
+  };
 }
 
 /**
@@ -4872,6 +4892,46 @@ export interface IDownloadTickets {
    * @default true (when the object is present)
    */
   enabled?: boolean;
+
+  /**
+   * The HTML page a browser gets for a link that does not work (any more): unknown, used, expired or no longer
+   * authorized. Shown instead of the JSON 404 `#LTNS_0504` when the request prefers `text/html` over JSON (a person who
+   * opened the link); `fetch()`, curl and apps send `Accept: *` + `/*` and keep the JSON. Same status (404) and the same
+   * page for every refusal, so it tells nobody more than the JSON does.
+   *
+   * The language follows the request's `Accept-Language`; German and English are built in. `false` keeps the JSON.
+   * A value that cannot be read is ignored with a warning at boot, never stops a download. For a page of your own
+   * (template, branding, a link back to the app) override `sendInvalidLinkPage()` in a controller extending
+   * `CoreDownloadTicketController` and register it with `CoreModule.forRoot(env, { downloadTickets: { controller } })`.
+   *
+   * @default true
+   * @since 12.20.0
+   */
+  invalidLinkPage?:
+    | boolean
+    | {
+        /**
+         * The language for a request whose `Accept-Language` matches none of the languages the page has texts for
+         * (`de`, `en` and every key of `texts`).
+         * @default 'en'
+         */
+        defaultLocale?: string;
+        /** @default true (when the object is present) */
+        enabled?: boolean;
+        /**
+         * CSS appended after the built-in styles (colours, font). It cannot leave its `<style>` element, and the page's
+         * CSP loads nothing from elsewhere. Set it from code or configuration, never from user input.
+         */
+        styles?: string;
+        /**
+         * Texts per language tag (`de`, `en`, `fr`, `pt-br`), merged over the built-in German and English ones — a
+         * project changes only what it needs (its form of address). A new language takes the texts it leaves out from
+         * `defaultLocale`. Escaped on the page.
+         *
+         * @example { de: { hint: 'Bitte fordern Sie den Download im Portal neu an.' }, fr: { title: 'Lien expiré', message: '…', hint: '…' } }
+         */
+        texts?: Record<string, { hint?: string; message?: string; title?: string }>;
+      };
 
   /**
    * The longest lifetime a caller may ask for with `issue(…, { ttlMinutes })`, in minutes. An invalid value (0,

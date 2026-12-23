@@ -24,6 +24,19 @@ used to **exact-pin**, to a vulnerable version:
 | `@graphql-tools/utils` | [GHSA-7mx3-vvmw-hjmv](https://github.com/advisories/GHSA-7mx3-vvmw-hjmv) — high: prototype pollution in `mergeDeep`, which runs while the GraphQL schema is assembled. Covers `<=12.0.0`, patched `>=12.0.1` (added 2026-10-06); [GHSA-c4qx-w738-7hr3](https://github.com/advisories/GHSA-c4qx-w738-7hr3) — high: prototype pollution in `mergeIncrementalResult` via non-primitive path segments. Covers `>=10.10.1 <=12.0.1`, patched `>=12.0.2` (published 2026-10-22) | `@nestjs/graphql` declares utils as an **exact pin**: 13.4.5 — the newest 13.x — `12.0.0`, and 14.0.3, the version this framework declares since 12.0.0, `12.0.1`. 12.0.1 clears the first advisory and is covered by the second, so **this entry is load-bearing on 13.x and on 14.0.x**. 14.1.0, the version this framework declares since 12.1.0, pins `12.1.0`, which clears both: there the entry is inert. `@apollo/server` reaches utils too, through `@graphql-tools/schema` / `merge` — and in a lockfile that still holds schema 10.0.x (resolved before 2026-08-12), as **utils 11.x**: vulnerable too, with no 11.x fix, and outside the override key. Lift it with `pnpm update --depth Infinity @graphql-tools/schema @graphql-tools/merge`; the current releases request utils `^12.1.0`, which needs Node >=22.15 — the framework's own floor since 11.42.10 |
 | `multer` | [GHSA-wc9g-mqfw-jrwm](https://github.com/advisories/GHSA-wc9g-mqfw-jrwm), [GHSA-535w-7cp7-47q4](https://github.com/advisories/GHSA-535w-7cp7-47q4), [GHSA-qfvm-cv95-jqjf](https://github.com/advisories/GHSA-qfvm-cv95-jqjf) — high: DoS via crafted multipart input; [GHSA-qvfw-j98x-7q72](https://github.com/advisories/GHSA-qvfw-j98x-7q72) — low: file size limit bypass. Patched `>=2.3.0`; [GHSA-q7qp-rjg7-q26m](https://github.com/advisories/GHSA-q7qp-rjg7-q26m) — high: DoS via a pending asynchronous `fileFilter` after request teardown. Covers `>=2.0.0 <2.5.0`, patched `>=2.5.0` (published 2026-10-22) | `@nestjs/platform-express` declares multer as an **exact pin**: up to 11.2.5 `2.2.0`, 11.2.6 / 11.2.7 `2.4.0`, and so does 12.2.0, the version this framework declared in 12.0.x. 2.4.0 is covered by GHSA-q7qp-rjg7-q26m, so **this entry is load-bearing up to @nestjs/platform-express 12.2.0**. 12.3.2, the version this framework declares since 12.1.0, pins `2.5.0`: there the entry is inert. A direct `multer` dependency does not move the pin: you get both copies, and FileInterceptor uses the vulnerable one |
 
+**Status since 12.20.0** (verified 2026-12-23): **raise the `ws` entry to 8.23.4**, key and target. Two more
+advisories published by the ws maintainers on 2026-12-18, both high and reachable before any authentication through the
+GraphQL WebSocket upgrade: [GHSA-25qv-j4h4-x525](https://github.com/websockets/ws/security/advisories/GHSA-25qv-j4h4-x525)
+(crafted frames block the event loop) and
+[GHSA-8862-65x6-997w](https://github.com/websockets/ws/security/advisories/GHSA-8862-65x6-997w) (decompression goes on
+after the payload limit was exceeded; only with `perMessageDeflate`, which is off by default). Both cover
+`>=8.0.0 <8.23.4` (and `>=7.0.0 <7.5.16`), patched in `ws` 8.23.4, the version nest-server declares since 12.20.0.
+`@nestjs/graphql` 14.2.2 exact-pins `8.23.0`, and 14.3.0 (published 2026-12-22) `8.23.1`; both are covered, so the entry
+stays after a move to 14.3.0 too. Replace your entry with the one from "The fix" below. Verified with three fresh
+resolves of nest-server's tree: a single `ws@8.23.4` with the new entry, `8.23.3` next to `8.23.4` with the old one,
+`8.23.0` next to `8.23.4` without any. Until GitHub's global advisory database lists the two advisories, `pnpm audit`
+reports nothing for the vulnerable versions. The `graphql-tag` entry stays unchanged: 14.3.0 still pins `2.12.7`.
+
 **Status since 12.16.0** (verified 2026-12-11): **`graphql-tag` needs an entry**, next to the `ws` entry of 12.15.5.
 [GHSA-j5fj-rhc3-x72w](https://github.com/apollographql/graphql-tag/security/advisories/GHSA-j5fj-rhc3-x72w) (medium,
 published by the graphql-tag maintainers on 2026-12-10): `gql` builds its cache key by collapsing whitespace, commas
@@ -116,23 +129,25 @@ entries. None of them is optional in practice.
 Add this to your project's `pnpm-workspace.yaml` (pnpm 11+; in pnpm 10 and earlier it lives under
 `pnpm.overrides` in `package.json`).
 
-**Since nest-server 12.16.0** these two entries are needed (see "Status since 12.16.0" and "Status since 12.15.5");
-on 12.15.5 only the `ws` entry:
+**Since nest-server 12.16.0** these two entries are needed (see "Status since 12.20.0", "Status since 12.16.0" and
+"Status since 12.15.5"); on 12.15.5 only the `ws` entry:
 
 ```yaml
 overrides:
-  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (high): memory exhaustion and a process crash through crafted frames,
-  # before any authentication. Patched in 8.23.2. @nestjs/graphql 14.2.2 exact-pins ws 8.23.0, and the GraphQL
-  # WebSocket server runs on that copy. Keep key and target in LOCKSTEP with the ws version @lenne.tech/nest-server
-  # declares (8.23.3 since 12.19.3, 8.23.2 since 12.15.5). Remove once @nestjs/graphql pins ws >= 8.23.2.
-  'ws@>=8.0.0 <8.23.3': '8.23.3'
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (high, patched 8.23.2) and GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w (high,
+  # patched 8.23.4): memory exhaustion, a process crash and a blocked event loop through crafted frames, before any
+  # authentication. @nestjs/graphql exact-pins ws (8.23.0 in 14.2.2, 8.23.1 in 14.3.0), and the GraphQL WebSocket
+  # server runs on that copy. Keep key and target in LOCKSTEP with the ws version @lenne.tech/nest-server declares
+  # (8.23.4 since 12.20.0, 8.23.3 since 12.19.3, 8.23.2 since 12.15.5). Remove once @nestjs/graphql pins ws >= 8.23.4.
+  'ws@>=8.0.0 <8.23.4': '8.23.4'
   # GHSA-j5fj-rhc3-x72w (medium): cache-key collisions in `gql`. Patched in 2.13.0, the only fixed 2.x release.
   # @nestjs/graphql 14.2.2 exact-pins graphql-tag 2.12.7. Remove once @nestjs/graphql pins graphql-tag >= 2.13.0.
   'graphql-tag@>=2.0.0 <2.13.0': '2.13.0'
 ```
 
-On nest-server 12.15.5 to 12.19.2 the `ws` entry is `'ws@>=8.0.0 <8.23.2': '8.23.2'`, the version those releases
-declare. On nest-server 12.9.4 to 12.11.x the same entry with `8.23.0` was needed for GHSA-37g9-w4hg-h9qr (see "Status
+On nest-server 12.15.5 to 12.19.2 the `ws` entry is `'ws@>=8.0.0 <8.23.2': '8.23.2'`, on 12.19.3 to 12.19.4
+`'ws@>=8.0.0 <8.23.3': '8.23.3'`, the version those releases declare; both leave GHSA-25qv-j4h4-x525 and
+GHSA-8862-65x6-997w open. On nest-server 12.9.4 to 12.11.x the same entry with `8.23.0` was needed for GHSA-37g9-w4hg-h9qr (see "Status
 12.9.4 to 12.11.x"); the entry above covers that advisory too.
 
 On nest-server **12.0.x** the two entries below are all it takes — a fresh resolve of nest-server 12.0.0's own tree
@@ -182,12 +197,24 @@ way, and remove the entries once your consumers move to minimatch 11 / glob 14.
 
 `@nestjs/cli` 12.0.15, the newest release, exact-pins minimatch `11.0.9`, which
 [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (low, in GitHub's global database) covers.
-nest-server carries `'minimatch@>=11.0.0 <11.0.13': '11.0.13'` for that copy (target 11.0.10 in 12.14.0, 11.0.11 in
-12.15.4, 11.0.12 in 12.15.5, 11.0.13 since 12.17.2). Every other requester (`@ts-morph/common`, `glob`) asks `^11` and
-resolves the newest 11.0.x on its own. A project with `@nestjs/cli` as a devDependency (nest-server-starter carries the
-same entry) needs it too. If you copied it from an earlier migration guide, raise key and target together: a key below
-the newest 11.0.x matches those `^11` ranges and holds them back. Remove the entry once `@nestjs/cli` pins minimatch
-11.0.12 or newer, the first release no advisory covers.
+nest-server carries `'minimatch@>=11.0.0 <11.0.21': '11.0.21'` for that copy (target 11.0.10 in 12.14.0, 11.0.11 in
+12.15.4, 11.0.12 in 12.15.5, 11.0.13 in 12.17.2, 11.0.21 since 12.20.0). Since 12.20.0 the target also clears
+[GHSA-x3pc-7mcg-p4r2](https://github.com/isaacs/minimatch/security/advisories/GHSA-x3pc-7mcg-p4r2) (medium, `>=11.0.8
+<11.0.14`, a repository advisory only on 2026-12-23: the cache weight ignores the row expansion of
+`optimizationLevel: 2`), which covers the 11.0.13 of the previous entry. Every other requester (`@ts-morph/common`,
+`glob`) asks `^11` and resolves the newest 11.0.x on its own. A project with `@nestjs/cli` as a devDependency
+(nest-server-starter carries the same entry) needs it too. If you copied it from an earlier migration guide, raise key
+and target together: a key below the newest 11.0.x matches those `^11` ranges and holds them back. Remove the entry once
+`@nestjs/cli` pins minimatch 11.0.14 or newer, the first release no advisory covers.
+
+### Dev tooling: compodoc (removed in 12.20.0)
+
+Projects generated from nest-server-starter carry `i18next` and `css-what` entries that exist only for
+`@compodoc/compodoc`'s tree. nest-server dropped compodoc in 12.20.0, and the starter drops it too: since 2026-12-22 its
+cheerio chain also pulls six `domutils` advisories and a `parse5` advisory with no fix in the versions cheerio accepts.
+If your project never runs `pnpm run docs` with compodoc, remove `@compodoc/compodoc` and the entries that exist only
+for it (`i18next`, `css-what`, the `peerDependencyRules.ignoreMissing` list for vis-network's peers). Keep an entry that
+`pnpm why` still shows another consumer for.
 
 ### Only on nest-server 11.x: `ws` and `js-yaml`
 
@@ -223,8 +250,8 @@ tree to `2.0.11` even though nothing needed help any more.
 ### The `ws` target must stay in lockstep with the declared `ws` version
 
 This applies while a project carries a `ws` entry at all: on nest-server 11.x, on 12.9.4 to 12.11.x, and since
-12.15.5. `8.23.3` (since 12.19.3; `8.23.2` since 12.15.5, `8.23.0` since 12.9.4, `8.22.0` since 12.0.0, `8.21.3`
-before) is not an arbitrary
+12.15.5. `8.23.4` (since 12.20.0; `8.23.3` since 12.19.3, `8.23.2` since 12.15.5, `8.23.0` since 12.9.4, `8.22.0`
+since 12.0.0, `8.21.3` before) is not an arbitrary
 "latest patch" — it is the version
 `@lenne.tech/nest-server` declares as an ordinary **dependency**, so it is already in your tree whether
 or not you list `ws` yourself. The override target has to equal it.
