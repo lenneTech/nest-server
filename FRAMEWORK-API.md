@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-17 (v12.20.0)
+> Auto-generated from source code as of 2026-12-23 (v12.20.1)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -262,8 +262,12 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
 
 ### IBetterAuthTwoFactorConfig
 
+  - `accountLockout?`: `boolean | IBetterAuthTwoFactorAccountLockoutConfig` (default: `{ enabled: true, maxFailedAttempts: 10, durationSeconds: 900 }`) — Account lockout after failed second factors (12.20.1), Better-Auth's own: consecutive failed verifications during
   - `appName?`: `string` (default: `'Nest Server'`) — App name shown in authenticator apps.
+  - `backupCodes?`: `IBetterAuthTwoFactorBackupCodesConfig` (default: `{ amount: 10, length: 10 }`) — Backup codes (12.20.1): how many a user gets and how long each is, for the authenticator app and the e-mail code
   - `enabled?`: `boolean` (default: `true (enabled by default when BetterAuth is active)`) — Whether 2FA is enabled.
+  - `otp?`: `boolean | IBetterAuthTwoFactorOtpConfig` (default: `undefined (off)`) — Sign-in codes by e-mail as a second factor, off unless configured (12.20.1).
+  - `totp?`: `boolean | { enabled?: boolean; }` (default: `true`) — Codes from an authenticator app (TOTP), on unless switched off (12.20.1).
 
 ### IBetterAuthJwtConfig
 
@@ -292,7 +296,7 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
   - `maxEntries?`: `number` (default: `10000`) — Maximum number of distinct counters this limiter may hold — the bound on the keyspace a
   - `message?`: `string` — Custom message when rate limit is exceeded
   - `skipEndpoints?`: `string[]` — Endpoints to skip rate limiting entirely, matched as whole path segments.
-  - `strictEndpoints?`: `string[]` — Endpoints to apply stricter rate limiting (e.g., sign-in, sign-up)
+  - `strictEndpoints?`: `string[]` — Endpoints to apply stricter rate limiting (e.g., sign-in, sign-up), matched as whole path segments.
   - `windowSeconds?`: `number` — Time window in seconds
 
 ### IBetterAuthSignUpChecksConfig

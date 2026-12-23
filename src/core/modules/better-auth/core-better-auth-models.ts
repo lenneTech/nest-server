@@ -148,4 +148,10 @@ export class CoreBetterAuthFeaturesModel {
 
   @Field(() => Boolean, { description: 'Whether 2FA is enabled' })
   twoFactor: boolean;
+
+  @Field(() => [String], {
+    description: 'The second factors the server offers: otp (codes by e-mail), totp (authenticator app)',
+    nullable: true,
+  })
+  twoFactorMethods?: string[];
 }

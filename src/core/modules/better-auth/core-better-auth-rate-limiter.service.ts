@@ -67,6 +67,9 @@ const DEFAULT_CONFIG: Required<IBetterAuthRateLimit> = {
     '/forgot-password',
     '/reset-password',
     '/change-password',
+    // Two-factor codes by e-mail (12.20.1): send-otp mails a code, verify-otp checks one
+    '/two-factor/send-otp',
+    '/two-factor/verify-otp',
   ],
   windowSeconds: 60,
 };

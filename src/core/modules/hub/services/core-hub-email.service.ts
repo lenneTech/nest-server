@@ -12,7 +12,10 @@ import { callerDirectory } from '../../../common/helpers/module-location.helper.
 /** Sample data used to render an email template preview. Values are illustrative, never real user data. */
 const SAMPLE_PAYLOAD: Record<string, unknown> = {
   appName: 'Nest Server',
+  // The two-factor code mail (12.20.1)
+  code: '123456',
   email: 'jane.doe@example.com',
+  expiresInMinutes: 3,
   firstName: 'Jane',
   lastName: 'Doe',
   link: 'https://example.com/verify?token=SAMPLE',

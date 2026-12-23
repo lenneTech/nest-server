@@ -20,7 +20,8 @@ import {
 import { ErrorCode } from '../error-code/error-codes.js';
 import { EmailService } from '../../common/services/email.service.js';
 import { TemplateService } from '../../common/services/template.service.js';
-import { AuthEmailCallbackOptions, formatProjectName } from './better-auth.config.js';
+import { AuthEmailCallbackOptions, formatProjectName, TwoFactorOtpEmailOptions } from './better-auth.config.js';
+import { resolveTwoFactorMethods } from './core-better-auth-two-factor.helper.js';
 import { openVerificationToken } from './core-better-auth-verification-link.helper.js';
 import { callerDirectory } from '../../common/helpers/module-location.helper.js';
 
@@ -137,6 +138,18 @@ export type SendPasswordResetEmailOptions = AuthEmailCallbackOptions;
  * into the project template directory.
  */
 const PASSWORD_RESET_TEMPLATE = 'password-reset';
+
+/**
+ * Options for mailing a two-factor sign-in code (`betterAuth.twoFactor.otp`, 12.20.1): the code, the minutes it is
+ * valid and the user it is for.
+ */
+export type SendTwoFactorOtpEmailOptions = TwoFactorOtpEmailOptions;
+
+/**
+ * Template of the two-factor code mail (12.20.1), resolved like the others: a deployment brands it with its own
+ * `two-factor-otp[-<locale>].ejs`.
+ */
+const TWO_FACTOR_OTP_TEMPLATE = 'two-factor-otp';
 
 @Injectable()
 export class CoreBetterAuthEmailVerificationService {
@@ -454,6 +467,98 @@ export class CoreBetterAuthEmailVerificationService {
         await this.releaseSendSlot(slotKey, slotToken);
       }
     }
+  }
+
+  /**
+   * Mail a two-factor sign-in code (`betterAuth.twoFactor.otp`, 12.20.1).
+   *
+   * Called from the two-factor plugin's `otpOptions.sendOTP`, after Better-Auth stored the code, for a user who passed
+   * the password (a pending two-factor sign-in) or is signed in (enabling 2FA). Override to customise delivery.
+   *
+   * No resend cooldown, unlike the other mails: Better-Auth has already replaced the previous code by the time this
+   * runs, so a skipped mail would leave the user with a code nobody received. Requests are bounded before the code is
+   * created instead — Better-Auth's own rate limit on `/two-factor/*` and `betterAuth.rateLimit.strictEndpoints`.
+   *
+   * Like the password reset, independent of `emailVerification.enabled`: switching verification off must not take
+   * the second factor away.
+   *
+   * @throws Re-throws a Brevo or SMTP send failure after logging it with the masked address. The framework's caller
+   *   catches and logs it, so the request still answers.
+   */
+  async sendTwoFactorOtpEmail(options: SendTwoFactorOtpEmailOptions): Promise<void> {
+    const { expiresInMinutes, otp, user } = options;
+
+    this.logAuthCodeForDevelopment('TWO-FACTOR CODE', user.email, otp);
+
+    const appName = this.getAppName();
+    const templateData = {
+      appName,
+      code: otp,
+      expiresInMinutes,
+      name: user.name || user.email.split('@')[0],
+    };
+
+    // Brevo path: only with a template of its own — the verification or reset template would mail the wrong text
+    const brevoTemplateId = this.twoFactorOtpBrevoTemplateId();
+    if (brevoTemplateId && this.brevoService) {
+      try {
+        const result = await this.brevoService.sendMail(user.email, brevoTemplateId, templateData);
+        // `sendMail()` resolves to `null` on a failure unless `brevo.throwOnError` is set: fall through to SMTP
+        // rather than leave a user at the sign-in without a code. Mirrors the other two mails.
+        if (result === null) {
+          this.logger.error(
+            `Brevo two-factor code send failed for ${this.maskEmail(user.email)} — falling back to SMTP`,
+          );
+        } else {
+          this.logger.debug(`Two-factor code sent via Brevo to ${this.maskEmail(user.email)}`);
+          return;
+        }
+      } catch (error) {
+        this.logger.error(
+          `Failed to send the two-factor code via Brevo to ${this.maskEmail(user.email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        );
+        throw error;
+      }
+    }
+
+    if (!this.emailService) {
+      this.logger.warn('EmailService not available, cannot send the two-factor code');
+      return;
+    }
+
+    try {
+      const resolved = await this.resolveTemplatePath(TWO_FACTOR_OTP_TEMPLATE, this.config.locale);
+      const subject = this.getTwoFactorOtpSubject(appName);
+
+      let info: unknown;
+      if (resolved.isAbsolute) {
+        // nest-server fallback template: render directly via EJS (compiled once, see the helper)
+        const html = this.renderFrameworkTemplate(resolved.path, templateData);
+        info = await this.emailService.sendMail(user.email, subject, { html });
+      } else {
+        // Project template: use TemplateService (relative path)
+        info = await this.emailService.sendMail(user.email, subject, {
+          htmlTemplate: resolved.path,
+          templateData,
+        });
+      }
+
+      this.logAuthMailOutcome('Two-factor code', 'TWO-FACTOR CODE', user.email, info);
+    } catch (error) {
+      this.logger.error(
+        `Failed to send the two-factor code to ${this.maskEmail(user.email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * The Brevo template of the code mail (`betterAuth.twoFactor.otp.brevoTemplateId`), undefined for the SMTP path.
+   * Read per mail: the setting lives under `twoFactor`, not under `emailVerification` like the others.
+   */
+  protected twoFactorOtpBrevoTemplateId(): number | undefined {
+    const twoFactor = this.configService.getFastButReadOnly<unknown>('betterAuth.twoFactor');
+    return resolveTwoFactorMethods(twoFactor).otp?.brevoTemplateId;
   }
 
   /**
@@ -1119,6 +1224,20 @@ export class CoreBetterAuthEmailVerificationService {
   }
 
   /**
+   * Print a two-factor code to stdout for local development (12.20.1), under exactly the rules of
+   * {@link logAuthUrlForDevelopment}: only in a local environment, never through the NestJS logger. Format:
+   * `[<LABEL>] User: <masked>, UserKey: <16 hex>, Code: <code>`.
+   */
+  protected logAuthCodeForDevelopment(label: string, email: string, code: string): void {
+    if (!this.logsAuthUrlsForDevelopment()) {
+      return;
+    }
+    const userKey = createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 16);
+    // oxlint-disable-next-line no-console
+    console.log(`[${label}] User: ${maskEmail(email)}, UserKey: ${userKey}, Code: ${code}`);
+  }
+
+  /**
    * Whether {@link logAuthUrlForDevelopment} prints its line in this process (the rules are documented there). Its own
    * method since 12.7.2, so the outcome line of a send can say where the link is (DEV-4131).
    */
@@ -1146,8 +1265,9 @@ export class CoreBetterAuthEmailVerificationService {
    * Such a send is now a WARN saying that nothing went out and where the link is; a send the Hub mailbox captured says
    * so; only a real delivery reads "sent".
    *
-   * @param kind - `Verification` or `Password-reset`
-   * @param label - The label of the development log line that carries the link (`EMAIL VERIFICATION`, `PASSWORD RESET`)
+   * @param kind - `Verification`, `Password-reset` or `Two-factor code`
+   * @param label - The label of the development log line that carries the link or code (`EMAIL VERIFICATION`,
+   *   `PASSWORD RESET`, `TWO-FACTOR CODE`)
    * @param info - What `EmailService.sendMail()` answered
    */
   protected logAuthMailOutcome(kind: string, label: string, email: string, info: unknown): void {
@@ -1158,7 +1278,7 @@ export class CoreBetterAuthEmailVerificationService {
     }
     if (this.emailService?.deliversMail?.() === false) {
       const where = this.logsAuthUrlsForDevelopment()
-        ? `Open the link from the [${label}] line above.`
+        ? `${label === 'TWO-FACTOR CODE' ? 'Take the code' : 'Open the link'} from the [${label}] line above.`
         : 'Configure email.smtp (SMTP_HOST) to deliver it.';
       this.logger.warn(
         `No ${kind.toLowerCase()} email was sent to ${masked}: no mail server is configured, the transport only renders mail (email.smtp.jsonTransport / streamTransport). ${where}`,
@@ -1236,6 +1356,17 @@ export class CoreBetterAuthEmailVerificationService {
     const subjects: Record<string, string> = {
       de: `${appName} - Passwort zurücksetzen`,
       en: `${appName} - Reset your password`,
+    };
+    return subjects[this.config.locale] ?? subjects.en;
+  }
+
+  /**
+   * Subject line of the two-factor code mail (12.20.1).
+   */
+  protected getTwoFactorOtpSubject(appName: string): string {
+    const subjects: Record<string, string> = {
+      de: `${appName} - Dein Anmeldecode`,
+      en: `${appName} - Your sign-in code`,
     };
     return subjects[this.config.locale] ?? subjects.en;
   }

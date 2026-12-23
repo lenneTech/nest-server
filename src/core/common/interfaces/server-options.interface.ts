@@ -932,8 +932,11 @@ export interface IBetterAuthRateLimit {
   skipEndpoints?: string[];
 
   /**
-   * Endpoints to apply stricter rate limiting (e.g., sign-in, sign-up)
-   * These endpoints will have half the max requests
+   * Endpoints to apply stricter rate limiting (e.g., sign-in, sign-up), matched as whole path segments.
+   * These endpoints will have half the max requests.
+   * default: ['/sign-in', '/sign-up', '/request-password-reset', '/forget-password', '/forgot-password',
+   * '/reset-password', '/change-password', '/two-factor/send-otp', '/two-factor/verify-otp'] (the two-factor code
+   * routes since 12.20.1); a list set here replaces it
    */
   strictEndpoints?: string[];
 
@@ -1154,6 +1157,18 @@ export interface IBetterAuthSessionConfig {
  */
 export interface IBetterAuthTwoFactorConfig {
   /**
+   * Account lockout after failed second factors (12.20.1), Better-Auth's own: consecutive failed verifications during
+   * sign-in, across challenges and factors (app code, e-mail code, backup code), lock the account for a while, and a
+   * successful one resets the count. **On by default** with Better-Auth's values; `true` / `{}` keeps them. Since
+   * 12.20.1 it applies to users with the e-mail code alone too (the framework gives them the two-factor record the
+   * lockout is kept on). `false` / `{ enabled: false }` switches it off and is reported at boot; an unreadable value
+   * takes its default — never "no lockout".
+   *
+   * @default { enabled: true, maxFailedAttempts: 10, durationSeconds: 900 }
+   */
+  accountLockout?: boolean | IBetterAuthTwoFactorAccountLockoutConfig;
+
+  /**
    * App name shown in authenticator apps.
    * This appears in Google Authenticator, Authy, etc.
    *
@@ -1165,10 +1180,162 @@ export interface IBetterAuthTwoFactorConfig {
   appName?: string;
 
   /**
+   * Backup codes (12.20.1): how many a user gets and how long each is, for the authenticator app and the e-mail code
+   * alike. A user who enables the e-mail code gets them in the answer of `two-factor/enable`, as with the app;
+   * `two-factor/generate-backup-codes` replaces them. Values below the defaults are refused with a boot warning — a
+   * shorter code is easier to guess.
+   *
+   * @default { amount: 10, length: 10 }
+   */
+  backupCodes?: IBetterAuthTwoFactorBackupCodesConfig;
+
+  /**
    * Whether 2FA is enabled.
    * @default true (enabled by default when BetterAuth is active)
    */
   enabled?: boolean;
+
+  /**
+   * Sign-in codes by e-mail as a second factor, off unless configured (12.20.1).
+   *
+   * Boolean Shorthand, presence implies enabled: `true` / `{}` switches it on with the defaults,
+   * `false` / `{ enabled: false }` or absent leaves it off — an existing project sees no change.
+   *
+   * On, Better-Auth's `two-factor/send-otp` and `two-factor/verify-otp` work: a user enables 2FA with
+   * `POST <basePath>/two-factor/enable` `{ password, method: 'otp' }`, and every sign-in then asks for a code the
+   * framework mails through the mail path of the e-mail verification (`two-factor-otp[-<locale>].ejs`, project
+   * template first, or the Brevo template `brevoTemplateId`; override
+   * `CoreBetterAuthEmailVerificationService.sendTwoFactorOtpEmail()`). The code is stored encrypted with the
+   * Better-Auth secret, never in plain text (Better-Auth's own default); each code allows `allowedAttempts` (5)
+   * attempts, then the user requests a new one. `send-otp` and `verify-otp` are in the default
+   * `betterAuth.rateLimit.strictEndpoints`.
+   *
+   * **Lockout and backup codes for e-mail-only users.** Better-Auth keeps no two-factor record for a user who enables
+   * `method: 'otp'`, and its account lockout and backup codes live on that record. The framework creates it when the
+   * e-mail code is enabled (an unverified record: no authenticator app is offered) and answers
+   * `{ method: 'otp', backupCodes: [...] }`; a user without one (enabled before 12.20.1, or through a project's own
+   * plugin) gets it at the next `send-otp`. A locked account gets no code mailed.
+   *
+   * **Security:** an e-mail code is only as strong as the mailbox. Whoever controls the mailbox can also reset the
+   * password, so for such a user the mailbox alone is the account. That is why a user who set up an authenticator
+   * app is not offered the e-mail code (`offerToTotpUsers`).
+   *
+   * Environment: `NSC__BETTER_AUTH__TWO_FACTOR__OTP__ENABLED=true`, `…__OTP__PERIOD`, `…__OTP__DIGITS`.
+   *
+   * @default undefined (off)
+   */
+  otp?: boolean | IBetterAuthTwoFactorOtpConfig;
+
+  /**
+   * Codes from an authenticator app (TOTP), on unless switched off (12.20.1).
+   *
+   * `false` / `{ enabled: false }` turns the authenticator app off — `two-factor/enable` with `method: 'totp'`,
+   * `get-totp-uri` and `verify-totp` are
+   * refused, and the sign-in no longer offers it to users who set one up (backup codes keep working). Only together
+   * with `otp`: with neither method the boot stops, because every user with 2FA would be left with backup codes
+   * alone. Switch `twoFactor` off instead.
+   *
+   * @default true
+   */
+  totp?: boolean | { enabled?: boolean };
+}
+
+/**
+ * E-mail sign-in codes as a second factor (`betterAuth.twoFactor.otp`, 12.20.1). An unreadable value takes its
+ * default with a boot warning — never "unlimited", never a shorter code.
+ */
+export interface IBetterAuthTwoFactorOtpConfig {
+  /**
+   * Attempts per code, 1 to 10; then the user requests a new code. Better-Auth's default.
+   *
+   * @default 5
+   */
+  allowedAttempts?: number;
+
+  /**
+   * Brevo transactional template for the code mail. Without it the mail goes through `EmailService` with the
+   * `two-factor-otp[-<locale>].ejs` template. A Brevo send that fails (resolves to `null`) falls back to SMTP.
+   * Template variables: `appName`, `code`, `expiresInMinutes`, `name`.
+   *
+   * @default undefined (SMTP/EJS)
+   */
+  brevoTemplateId?: number;
+
+  /**
+   * Number of digits of a code, 6 to 10.
+   *
+   * @default 6
+   */
+  digits?: number;
+
+  /**
+   * Whether e-mail codes are on. Only `true` or `false`; any other value leaves them off with a warning.
+   *
+   * @default true (when the `otp` object is present)
+   */
+  enabled?: boolean;
+
+  /**
+   * Whether a user who set up an authenticator app (a verified TOTP secret) is offered the e-mail code as well.
+   * Off by default: for such a user the e-mail code would replace the app by the mailbox, which also receives the
+   * password reset. Off, the sign-in response lists only `totp` for them and `two-factor/send-otp` mails no code.
+   * While `totp` is switched off, every user with 2FA is offered the e-mail code (they have no other factor).
+   *
+   * @default false
+   */
+  offerToTotpUsers?: boolean;
+
+  /**
+   * How long a code is valid, in minutes (more than 0, at most 60).
+   *
+   * @default 3
+   */
+  period?: number;
+}
+
+/**
+ * Better-Auth's account lockout after failed second factors (`betterAuth.twoFactor.accountLockout`, 12.20.1).
+ */
+export interface IBetterAuthTwoFactorAccountLockoutConfig {
+  /**
+   * How long the account stays locked, in seconds (60 to 86400).
+   *
+   * @default 900
+   */
+  durationSeconds?: number;
+
+  /**
+   * Whether the lockout is enforced. Only `false` switches it off (reported at boot).
+   *
+   * @default true
+   */
+  enabled?: boolean;
+
+  /**
+   * Consecutive failed verifications before the account is locked (1 to 100).
+   *
+   * @default 10
+   */
+  maxFailedAttempts?: number;
+}
+
+/**
+ * Backup codes of the two-factor plugin (`betterAuth.twoFactor.backupCodes`, 12.20.1).
+ */
+export interface IBetterAuthTwoFactorBackupCodesConfig {
+  /**
+   * How many codes a user gets (10 to 50).
+   *
+   * @default 10
+   */
+  amount?: number;
+
+  /**
+   * Characters per code (10 to 32), letters and digits, written with a dash in the middle.
+   *
+   * @default 10
+   */
+  length?: number;
 }
 
 /**
@@ -5990,6 +6157,8 @@ interface IBetterAuthBase {
    * // 2FA enabled by default - no config needed
    *
    * twoFactor: { appName: 'My App' }, // Customize app name in authenticator
+   * twoFactor: { otp: true },          // Also offer sign-in codes by e-mail (12.20.1)
+   * twoFactor: { otp: true, totp: false }, // E-mail codes only, no authenticator app
    * twoFactor: false,    // Explicitly disable 2FA
    * ```
    */

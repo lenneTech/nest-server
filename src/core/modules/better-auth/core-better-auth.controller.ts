@@ -48,6 +48,7 @@ import { BetterAuthCookieHelper, createCookieHelper } from './core-better-auth-c
 import { CoreBetterAuthEmailVerificationService } from './core-better-auth-email-verification.service.js';
 import { CoreBetterAuthSignUpValidatorService } from './core-better-auth-signup-validator.service.js';
 import { isJwtShaped, isSessionToken } from './core-better-auth-token.helper.js';
+import { presentTwoFactorMethods } from './core-better-auth-two-factor.helper.js';
 import { BetterAuthSessionUser, CoreBetterAuthUserMapper } from './core-better-auth-user.mapper.js';
 import { convertExpressHeaders, toWebRequest } from './core-better-auth-web.helper.js';
 import { CoreBetterAuthService } from './core-better-auth.service.js';
@@ -120,6 +121,16 @@ export class CoreBetterAuthResponse {
 
   @ApiProperty({ description: 'JWT token (if JWT plugin enabled)', required: false })
   token?: string;
+
+  @ApiProperty({
+    description:
+      'The second factors the user can answer with when requiresTwoFactor is true: `otp` (a code by e-mail, ' +
+      'POST two-factor/send-otp then two-factor/verify-otp) and/or `totp` (an authenticator app, two-factor/verify-totp)',
+    isArray: true,
+    required: false,
+    type: String,
+  })
+  twoFactorMethods?: string[];
 
   @ApiProperty({ description: 'User information', required: false, type: CoreBetterAuthUserResponse })
   user?: CoreBetterAuthUserResponse;
@@ -355,7 +366,24 @@ export class CoreBetterAuthController {
       signUpEnabled: this.betterAuthService.isSignUpEnabled(),
       socialProviders: this.betterAuthService.getEnabledSocialProviders(),
       twoFactor: this.betterAuthService.isTwoFactorEnabled(),
+      // The second factors the server offers (12.20.1): `otp` (codes by e-mail), `totp` (authenticator app)
+      twoFactorMethods: this.betterAuthService.getTwoFactorMethods(),
     };
+  }
+
+  /**
+   * The second factors a user with a pending two-factor sign-in can answer with (12.20.1): Better-Auth names them in
+   * its answer, `presentTwoFactorMethods()` leaves out the e-mail code for a user with an authenticator app (the code
+   * mail withholds it from them too). Never throws: the list only guides the client, and a failure to read it must not
+   * turn a correct password into a refused sign-in — it is then left out.
+   */
+  protected async twoFactorMethodsOf(nativeResponse: globalThis.Response): Promise<string[] | undefined> {
+    try {
+      const body = (await nativeResponse.json()) as { twoFactorMethods?: unknown } | null;
+      return presentTwoFactorMethods(body?.twoFactorMethods, this.betterAuthService.getTwoFactorSettings());
+    } catch {
+      return undefined;
+    }
   }
 
   // ===================================================================================================================
@@ -493,10 +521,11 @@ export class CoreBetterAuthController {
           res.setHeader('Set-Cookie', cookie);
         }
 
-        // Return the structured response
+        // Return the structured response, with the second factors this user can answer with (12.20.1)
         return {
           requiresTwoFactor: true,
           success: false,
+          twoFactorMethods: await this.twoFactorMethodsOf(nativeResponse),
         };
       }
 

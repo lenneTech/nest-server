@@ -1109,7 +1109,7 @@ Better-Auth provides a rich plugin ecosystem. This module uses a **hybrid approa
 | Plugin         | Default State                                             | Config to Disable              | Default Values                                                 |
 | -------------- | --------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------- |
 | **JWT**        | **ON while `cookies: false`**, off with cookies (12.16.0) | `jwt: false` (on: `jwt: true`) | `expiresIn: '15m'`                                             |
-| **Two-Factor** | **ENABLED**                                               | `twoFactor: false`             | `appName: 'Nest Server'`                                       |
+| **Two-Factor** | **ENABLED** (authenticator app; e-mail codes opt-in)      | `twoFactor: false`             | `appName: 'Nest Server'`, `otp` off, `totp` on                 |
 | **Passkey**    | **ENABLED**                                               | `passkey: false`               | Auto-detected from `baseUrl`/`appUrl`, `rpName: 'Nest Server'` |
 
 **Two-Factor and Passkey are enabled by default; JWT is on by default only while cookies are off** (since 12.16.0: with cookies the browser needs no JWT, and `GET /iam/token` would let a script in the page turn the httpOnly cookie into a portable bearer token). Passkey requires resolvable URLs to function (via `baseUrl`, `appUrl`, or `env: 'local'/'ci'/'e2e'`). If URLs cannot be resolved, Passkey is disabled with a warning (graceful degradation).
@@ -1552,13 +1552,58 @@ another organization is refused.
 
 These endpoints are handled by Better Auth's native `twoFactor` plugin:
 
-| Endpoint                                | Method | Description              |
-| --------------------------------------- | ------ | ------------------------ |
-| `/iam/two-factor/enable`                | POST   | Enable 2FA, get TOTP URI |
-| `/iam/two-factor/disable`               | POST   | Disable 2FA              |
-| `/iam/two-factor/verify-totp`           | POST   | Verify TOTP code         |
-| `/iam/two-factor/generate-backup-codes` | POST   | Generate backup codes    |
-| `/iam/two-factor/verify-backup-code`    | POST   | Verify backup code       |
+| Endpoint                                | Method | Description                                                                         |
+| --------------------------------------- | ------ | ----------------------------------------------------------------------------------- |
+| `/iam/two-factor/enable`                | POST   | Enable 2FA: `{ password }` → TOTP URI; `{ password, method: 'otp' }` → e-mail codes |
+| `/iam/two-factor/disable`               | POST   | Disable 2FA                                                                         |
+| `/iam/two-factor/verify-totp`           | POST   | Verify TOTP code                                                                    |
+| `/iam/two-factor/send-otp`              | POST   | Mail a sign-in code (only with `twoFactor.otp`, 12.20.1)                            |
+| `/iam/two-factor/verify-otp`            | POST   | Verify the mailed code (only with `twoFactor.otp`, 12.20.1)                         |
+| `/iam/two-factor/generate-backup-codes` | POST   | Generate backup codes                                                               |
+| `/iam/two-factor/verify-backup-code`    | POST   | Verify backup code                                                                  |
+
+### Two-factor codes by e-mail (12.20.1)
+
+Off unless configured. `twoFactor.otp` adds a code by e-mail as a second factor next to (or, with `totp: false`,
+instead of) the authenticator app:
+
+```typescript
+betterAuth: {
+  twoFactor: {
+    otp: true,                       // or { period: 5, digits: 8, allowedAttempts: 3, brevoTemplateId: 123 }
+    // totp: false,                  // e-mail codes only; needs otp, or the boot stops
+    // accountLockout: { maxFailedAttempts: 5, durationSeconds: 3600 }, // default 10 / 900, on
+    // backupCodes: { amount: 10, length: 16 },                         // default 10 / 10, never less
+  },
+}
+```
+
+The defaults are the strictest sensible combination: e-mail codes off, the authenticator app on, lockout on with
+Better-Auth's values, backup codes of Better-Auth's size, the code stored encrypted, no e-mail code for users with an
+app. Unreadable values and values outside their ranges (see the interface docs) take their defaults with a boot
+warning; backup codes are never fewer or shorter than the defaults.
+
+The flow, all on Better-Auth's own routes:
+
+1. The user enables it: `POST /iam/two-factor/enable` with `{ password, method: 'otp' }` (signed in). The answer
+   carries `backupCodes` to show once, as for the authenticator app.
+2. A sign-in answers `{ requiresTwoFactor: true, twoFactorMethods: ['otp'] }` and sets the pending two-factor cookie.
+3. The client asks for a code: `POST /iam/two-factor/send-otp` (with that cookie). The framework mails it.
+4. The client sends it: `POST /iam/two-factor/verify-otp` with `{ code }` → session, as after any sign-in.
+
+| Point                           | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mail                            | `CoreBetterAuthEmailVerificationService.sendTwoFactorOtpEmail()`: the template `two-factor-otp[-<locale>].ejs` (project first, then the framework's German / English one; variables `appName`, `code`, `expiresInMinutes`, `name`), or the Brevo template `twoFactor.otp.brevoTemplateId` with the same variables, falling back to SMTP when Brevo fails. Override the method for another channel. Locally the code is printed as `[TWO-FACTOR CODE] … Code: <code>`, like the reset link                                                                           |
+| Storage                         | encrypted with the Better-Auth secret (Better-Auth's default would be plain text)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Limits                          | `allowedAttempts` (5) per code, then a new code; ten failed second factors in a row lock the account for 15 minutes (`twoFactor.accountLockout`, Better-Auth's lockout); `send-otp` / `verify-otp` in the strict `betterAuth.rateLimit` endpoints; a locked account gets no code mailed. No per-address cooldown: Better-Auth replaces the previous code before the mail is sent, so a skipped mail would leave the user with a code nobody received                                                                                                                |
+| Record and backup codes         | Better-Auth keeps the lockout and the backup codes on a two-factor record it creates only for the authenticator app. The framework creates it when the e-mail code is enabled (unverified: no app is offered, `verify-totp` refuses at sign-in) and `two-factor/enable` answers `{ method: 'otp', backupCodes: [...] }`; a user with 2FA and no record (enabled before 12.20.1) gets it at the next `send-otp`, and new backup codes from `two-factor/generate-backup-codes`. A user who already has a record keeps it. Setting up the app later updates the record |
+| Users with an authenticator app | not offered the e-mail code (`twoFactorMethods: ['totp']`, `send-otp` mails nothing) unless `otp.offerToTotpUsers: true`. The mailbox also receives the password reset, so an e-mail code would make the mailbox alone enough for that account                                                                                                                                                                                                                                                                                                                      |
+| `GET /iam/features`             | `twoFactorMethods`: the methods the server offers (`['otp', 'totp']`, `['totp']`, …)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| GraphQL                         | not covered: the code flow runs on the REST routes above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+**An e-mail code is only as strong as the mailbox.** Whoever controls the mailbox can reset the password too, so for a
+user whose second factor is the e-mail code the mailbox is the account. Offer it where an authenticator app is not
+practical, and keep the app for accounts that need more.
 
 ### Passkey Endpoints (Native Better Auth)
 
@@ -2550,8 +2595,10 @@ Strict endpoints receive half the configured `max` limit to provide extra protec
 
 - `/sign-in` - Login attempts
 - `/sign-up` - Registration attempts
-- `/forgot-password` - Password reset requests
+- `/request-password-reset`, `/forget-password`, `/forgot-password` - Password reset requests
 - `/reset-password` - Password reset submissions
+- `/change-password` - Password changes
+- `/two-factor/send-otp`, `/two-factor/verify-otp` - Two-factor codes by e-mail (12.20.1)
 
 ### Default Skip Endpoints
 

@@ -1,6 +1,8 @@
 import { passkey } from '@better-auth/passkey';
 import { Logger } from '@nestjs/common';
 import { betterAuth, BetterAuthPlugin } from 'better-auth';
+import { createAuthMiddleware } from 'better-auth/api';
+import { generateRandomString, symmetricEncrypt } from 'better-auth/crypto';
 import { jwt, openAPI, twoFactor } from 'better-auth/plugins';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -14,6 +16,7 @@ import {
   strippedApiHostname,
 } from '../../common/helpers/cookies.helper.js';
 import { revalidateWsConnectionsOf } from '../../common/helpers/graphql-ws-connection.helper.js';
+import { maskEmail } from '../../common/helpers/logging.helper.js';
 import { IBetterAuth, ICookiesConfig, ICorsConfig } from '../../common/interfaces/server-options.interface.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper.js';
@@ -29,6 +32,11 @@ import {
   isTwoFactorConfigured,
   signInFactorsOffWithoutPassword,
 } from './core-better-auth-sign-in-factors.helper.js';
+import {
+  isOtpWithheldFromTotpUser,
+  type ResolvedTwoFactorMethods,
+  resolveTwoFactorMethods,
+} from './core-better-auth-two-factor.helper.js';
 import { requireBetterAuthMongoAdapter } from '../../common/persistence/mongo/mongo-packages.js';
 
 /**
@@ -218,6 +226,13 @@ export interface CreateBetterAuthOptions {
   sendResetPasswordEmail?: SendResetPasswordEmailCallback;
 
   /**
+   * Callback for mailing a two-factor sign-in code (`betterAuth.twoFactor.otp`, 12.20.1).
+   * Injected from CoreBetterAuthModule to use NestJS services. Without it e-mail codes stay off, whatever the
+   * configuration says: Better-Auth refuses `send-otp` without a sender.
+   */
+  sendTwoFactorOtpEmail?: SendTwoFactorOtpEmailCallback;
+
+  /**
    * Callback for sending verification email
    * Injected from CoreBetterAuthModule to use NestJS services
    */
@@ -353,6 +368,21 @@ export type SendVerificationEmailCallback = (options: AuthEmailCallbackOptions) 
  * config and templates. If you grep for one spelling and find half the feature, this is why.
  */
 export type SendResetPasswordEmailCallback = (options: AuthEmailCallbackOptions) => Promise<void>;
+
+/** What the two-factor code mail receives (12.20.1) */
+export interface TwoFactorOtpEmailOptions {
+  /** Minutes the code is valid (`betterAuth.twoFactor.otp.period`) */
+  expiresInMinutes: number;
+
+  /** The code. A secret until it is used: never log it outside a local environment */
+  otp: string;
+
+  /** The user the code is for */
+  user: { email: string; id: string; name?: null | string };
+}
+
+/** Mails a two-factor sign-in code (`betterAuth.twoFactor.otp`, 12.20.1) */
+export type SendTwoFactorOtpEmailCallback = (options: TwoFactorOtpEmailOptions) => Promise<void>;
 
 /**
  * Invoke an auth-email send (verification / password-reset) fire-and-forget.
@@ -549,6 +579,7 @@ export function buildBetterAuthOptions(options: CreateBetterAuthOptions): Better
     onEmailVerified,
     onPasswordReset,
     sendResetPasswordEmail,
+    sendTwoFactorOtpEmail,
     sendVerificationEmail,
     serverCookiesConfig,
     serverEnv,
@@ -626,7 +657,7 @@ export function buildBetterAuthOptions(options: CreateBetterAuthOptions): Better
         'cannot sign in. Remove betterAuth.jwt: false, or switch cookies on.',
     );
   }
-  const plugins = buildPlugins(config, { jwtEnabled, passkeyNormalization, serverEnv });
+  const plugins = buildPlugins(config, { jwtEnabled, passkeyNormalization, sendTwoFactorOtpEmail, serverEnv });
   const socialProviders = buildSocialProviders(config);
   const trustedOrigins = withMcpOAuthIssuerOrigin(
     buildTrustedOrigins(config, {
@@ -1151,9 +1182,14 @@ function buildEmailVerificationConfig(
  */
 function buildPlugins(
   config: IBetterAuth,
-  options: { jwtEnabled: boolean; passkeyNormalization: PasskeyNormalizationResult; serverEnv?: string },
+  options: {
+    jwtEnabled: boolean;
+    passkeyNormalization: PasskeyNormalizationResult;
+    sendTwoFactorOtpEmail?: SendTwoFactorOtpEmailCallback;
+    serverEnv?: string;
+  },
 ): BetterAuthPlugin[] {
-  const { jwtEnabled, passkeyNormalization, serverEnv } = options;
+  const { jwtEnabled, passkeyNormalization, sendTwoFactorOtpEmail, serverEnv } = options;
   // Always first and always on: it changes nothing about authentication itself, it only ends the
   // WebSocket connections that rode on a session once the session is gone.
   const plugins: BetterAuthPlugin[] = [wsSessionRevocationPlugin()];
@@ -1183,12 +1219,18 @@ function buildPlugins(
   // switched on explicitly (12.11.0, see isSignInFactorEnabled())
   if (isTwoFactorConfigured(config)) {
     const twoFactorConfig = typeof config.twoFactor === 'object' ? config.twoFactor : {};
+    // E-mail codes, the authenticator app, lockout and backup codes (12.20.1): nothing configured → as before
+    const methods = buildTwoFactorMethodOptions(config.twoFactor, sendTwoFactorOtpEmail);
     plugins.push(
       twoFactor({
         // issuer: Use explicit config, or auto-detect from package.json with environment suffix
         issuer: twoFactorConfig.appName || getProjectAppName(serverEnv),
+        ...methods.options,
       }),
     );
+    if (methods.otpRecords) {
+      plugins.push(methods.otpRecords);
+    }
   }
 
   // Passkey/WebAuthn Plugin
@@ -1243,6 +1285,252 @@ function buildPlugins(
   }
 
   return plugins;
+}
+
+/**
+ * The two-factor plugin's options from `betterAuth.twoFactor` (12.20.1): `otpOptions` and `totpOptions` from `otp`
+ * and `totp`, the account lockout and the backup codes — and, with e-mail codes on, the plugin that gives e-mail-only
+ * users the two-factor record ({@link twoFactorOtpRecordPlugin}). Nothing configured → Better-Auth's own values, which
+ * are the defaults here, so the plugin behaves as before. Unreadable values take their defaults and are logged once.
+ *
+ * - `otpOptions` only with a mail sender: Better-Auth offers `send-otp` as soon as `sendOTP` exists. The code is
+ *   stored encrypted with the Better-Auth secret (`storeOTP: 'encrypted'`): Better-Auth's default is plain text, and a
+ *   hash of six digits is reversed by trying all million.
+ * - `sendOTP` withholds the code from a user with a verified authenticator app unless `offerToTotpUsers` (the mailbox
+ *   also receives the password reset), and from a locked account. A user with 2FA and no record yet gets one first,
+ *   so the lockout counts their failures.
+ * - Neither method left (authenticator app off, no e-mail codes) stops the boot: every user with 2FA would be left
+ *   with backup codes alone.
+ */
+function buildTwoFactorMethodOptions(
+  twoFactorConfig: IBetterAuth['twoFactor'],
+  sendTwoFactorOtpEmail: SendTwoFactorOtpEmailCallback | undefined,
+): { options: Record<string, unknown>; otpRecords?: BetterAuthPlugin } {
+  const resolved = resolveTwoFactorMethods(twoFactorConfig);
+  for (const problem of resolved.problems) {
+    logger.warn(problem);
+  }
+  const otp = resolved.otp && sendTwoFactorOtpEmail ? resolved.otp : null;
+  if (resolved.otp && !sendTwoFactorOtpEmail) {
+    logger.warn(
+      'betterAuth.twoFactor.otp is on, but no mail sender is wired (CoreBetterAuthModule provides one) — e-mail codes stay off',
+    );
+  }
+  if (!resolved.totp && !otp) {
+    throw new Error(
+      'betterAuth.twoFactor: the authenticator app is switched off (totp) and no e-mail codes are on (otp) — users with ' +
+        'two-factor authentication would have nothing but backup codes. Switch otp on, or switch twoFactor off.',
+    );
+  }
+  if (!resolved.accountLockout.enabled) {
+    logger.warn(
+      'betterAuth.twoFactor.accountLockout is switched off: failed second factors no longer lock the account — only ' +
+        'the attempts per code and the rate limits bound guessing',
+    );
+  }
+
+  const options: Record<string, unknown> = {
+    // Better-Auth's own lockout and backup codes, with its defaults unless configured
+    accountLockout: { ...resolved.accountLockout },
+    backupCodeOptions: { amount: resolved.backupCodes.amount, length: resolved.backupCodes.length },
+  };
+  if (!resolved.totp) {
+    options.totpOptions = { disable: true };
+  }
+  if (!otp || !sendTwoFactorOtpEmail) {
+    return { options };
+  }
+  options.otpOptions = {
+    allowedAttempts: otp.allowedAttempts,
+    digits: otp.digits,
+    period: otp.periodMinutes,
+    sendOTP: async (
+      data: { otp: string; user: { email: string; id: string; name?: null | string; twoFactorEnabled?: unknown } },
+      ctx?: unknown,
+    ): Promise<void> => {
+      const { otp: code, user } = data;
+      let record = await twoFactorRecordOf(ctx, user.id);
+      if (record === undefined) {
+        logger.error('Cannot read the two-factor record (no Better-Auth adapter) — no code mailed');
+        return;
+      }
+      // A user with 2FA and no record (enabled before 12.20.1, or through a project's own plugin): the record first,
+      // so the lockout counts this sign-in's failures. Their backup codes come from generate-backup-codes. A record a
+      // parallel request created meanwhile is the one the checks below read.
+      if (!record && user.twoFactorEnabled === true) {
+        if (!(await createTwoFactorRecord(ctx, user.id, []))) {
+          record = await twoFactorRecordOf(ctx, user.id);
+        }
+      }
+      if (isTwoFactorRecordLocked(record, resolved)) {
+        logger.warn(`No two-factor code mailed to ${maskEmail(user.email)}: the account is temporarily locked`);
+        return;
+      }
+      if (isOtpWithheldFromTotpUser(resolved, !!record && record.verified !== false)) {
+        logger.warn(
+          `No two-factor code mailed to ${maskEmail(user.email)}: the account uses an authenticator app ` +
+            '(betterAuth.twoFactor.otp.offerToTotpUsers is off)',
+        );
+        return;
+      }
+      try {
+        await sendTwoFactorOtpEmail({
+          expiresInMinutes: otp.periodMinutes,
+          otp: code,
+          user: { email: user.email, id: user.id, name: user.name },
+        });
+      } catch (error) {
+        // Never the code: this logger feeds the ADMIN-readable Hub log buffer
+        logger.error(
+          `Failed to send the two-factor code to ${maskEmail(user.email)}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    },
+    storeOTP: 'encrypted',
+  };
+  return { options, otpRecords: twoFactorOtpRecordPlugin(resolved.backupCodes) };
+}
+
+/** The stored two-factor record Better-Auth keeps per user (the `twoFactor` model) */
+interface TwoFactorRecord {
+  lockedUntil?: Date | null | string;
+  verified?: unknown;
+}
+
+/** What the record helpers need of a Better-Auth endpoint context */
+interface TwoFactorRecordContext {
+  context: {
+    adapter: {
+      create: (query: { data: Record<string, unknown>; forceAllowId?: boolean; model: string }) => Promise<unknown>;
+      findOne: (query: unknown) => Promise<unknown>;
+    };
+    secretConfig: Parameters<typeof symmetricEncrypt>[0]['key'];
+  };
+}
+
+/** The context, when it carries Better-Auth's adapter */
+function recordContextOf(ctx: unknown): TwoFactorRecordContext | undefined {
+  const candidate = ctx as Partial<TwoFactorRecordContext> | undefined;
+  return typeof candidate?.context?.adapter?.findOne === 'function' &&
+    typeof candidate.context.adapter.create === 'function'
+    ? (candidate as TwoFactorRecordContext)
+    : undefined;
+}
+
+/**
+ * The user's two-factor record, read through Better-Auth's own adapter so it holds on every database: `null` when there
+ * is none, `undefined` when the context carries no adapter (then nothing can be decided, and no code is mailed).
+ */
+async function twoFactorRecordOf(ctx: unknown, userId: string): Promise<null | TwoFactorRecord | undefined> {
+  const recordContext = recordContextOf(ctx);
+  if (!recordContext) {
+    return undefined;
+  }
+  const row = await recordContext.context.adapter.findOne({
+    model: 'twoFactor',
+    where: [{ field: 'userId', value: userId }],
+  });
+  return (row as null | TwoFactorRecord) ?? null;
+}
+
+/** Whether Better-Auth's account lockout currently holds the record (its own reading of `lockedUntil`) */
+function isTwoFactorRecordLocked(record: null | TwoFactorRecord, resolved: ResolvedTwoFactorMethods): boolean {
+  if (!record?.lockedUntil || !resolved.accountLockout.enabled) {
+    return false;
+  }
+  return new Date(record.lockedUntil).getTime() > Date.now();
+}
+
+/**
+ * Backup codes in Better-Auth's own format: letters and digits, a dash after the fifth character
+ * (`generateBackupCodesFn()` in better-auth's two-factor plugin, which the package does not export).
+ */
+function generateTwoFactorBackupCodes(settings: { amount: number; length: number }): string[] {
+  return Array.from({ length: settings.amount }, () => generateRandomString(settings.length, 'a-z', '0-9', 'A-Z')).map(
+    (code) => `${code.slice(0, 5)}-${code.slice(5)}`,
+  );
+}
+
+/**
+ * Creates the two-factor record Better-Auth keeps its account lockout and backup codes on, for a user whose second
+ * factor is the e-mail code. Stored exactly as Better-Auth stores a record (`two-factor/enable`): a secret and the
+ * backup codes encrypted with the Better-Auth secret. The secret is random and shown to nobody, and the record is
+ * unverified (`verified: false`), so no authenticator app is offered and `verify-totp` refuses at sign-in; a later
+ * `two-factor/enable` for the app replaces both.
+ *
+ * The record's id IS the user's id, so the primary key allows one per user on every database: Better-Auth's schema has
+ * only a plain index on `userId`, and parallel requests that each read "no record" created several. The lockout counts
+ * per record, so every further one gave an attacker who knows the password another ten attempts (measured on
+ * PostgreSQL: 30 instead of 10).
+ *
+ * @returns whether this call created it — `false` when a parallel request did; the given backup codes are not stored then
+ */
+async function createTwoFactorRecord(ctx: unknown, userId: string, backupCodes: string[]): Promise<boolean> {
+  const recordContext = recordContextOf(ctx);
+  if (!recordContext) {
+    throw new Error('Cannot create the two-factor record (no Better-Auth adapter)');
+  }
+  const key = recordContext.context.secretConfig;
+  const data = {
+    backupCodes: await symmetricEncrypt({ data: JSON.stringify(backupCodes), key }),
+    id: userId,
+    secret: await symmetricEncrypt({ data: generateRandomString(32), key }),
+    userId,
+    verified: false,
+  };
+  try {
+    await recordContext.context.adapter.create({ data, forceAllowId: true, model: 'twoFactor' });
+    return true;
+  } catch (error) {
+    // Decided by the state, not by the error: each database reports a duplicate key in its own way
+    if (await twoFactorRecordOf(ctx, userId)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Gives a user who enables the e-mail code (`two-factor/enable` with `method: 'otp'`) the two-factor record Better-Auth
+ * keeps its account lockout and backup codes on — Better-Auth itself only sets `twoFactorEnabled` for that method — and
+ * answers `{ method: 'otp', backupCodes }`, as `two-factor/enable` answers for the authenticator app. A user who
+ * already has a record (an app, or an earlier enable) keeps it and their backup codes; the answer is then unchanged.
+ */
+export function twoFactorOtpRecordPlugin(backupCodeSettings: { amount: number; length: number }): BetterAuthPlugin {
+  return {
+    hooks: {
+      after: [
+        {
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned as { method?: unknown } | null | undefined;
+            if (!returned || typeof returned !== 'object' || returned instanceof Error || returned.method !== 'otp') {
+              return;
+            }
+            // The session two-factor/enable replaced, else the request's (Better-Auth keeps sessions outside the
+            // store as they are)
+            const userId =
+              (ctx.context.newSession as { user?: { id?: unknown } } | null)?.user?.id ??
+              (ctx.context.session as { user?: { id?: unknown } } | null)?.user?.id;
+            if (typeof userId !== 'string' || !userId) {
+              return;
+            }
+            if (await twoFactorRecordOf(ctx, userId)) {
+              return;
+            }
+            const backupCodes = generateTwoFactorBackupCodes(backupCodeSettings);
+            if (!(await createTwoFactorRecord(ctx, userId, backupCodes))) {
+              return;
+            }
+            return ctx.json({ ...returned, backupCodes });
+          }),
+          matcher: (ctx) => ctx.path === '/two-factor/enable',
+        },
+      ],
+    },
+    id: 'lt-two-factor-otp-record',
+  } as BetterAuthPlugin;
 }
 
 /**

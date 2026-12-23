@@ -139,3 +139,36 @@ describe('email-verification templates', () => {
     });
   }
 });
+
+describe('two-factor-otp templates', () => {
+  // What CoreBetterAuthEmailVerificationService.sendTwoFactorOtpEmail() passes (12.20.1), to SMTP and Brevo alike.
+  const shape = { appName: 'Acme', code: '482913', expiresInMinutes: 3, name: 'Otp User' };
+
+  it('the un-suffixed template renders the code: every locale without a variant of its own falls through to it', () => {
+    const html = render('two-factor-otp', shape);
+
+    expect(html).toContain(shape.code);
+    expect(html).toContain('3 minutes');
+    expect(() => render('two-factor-otp', { code: shape.code, name: shape.name })).not.toThrow();
+  });
+
+  for (const locale of ['de', 'en']) {
+    it(`the ${locale} template renders the code and its lifetime`, () => {
+      const html = render(`two-factor-otp-${locale}`, shape);
+
+      expect(html).toContain(shape.code);
+      expect(html).toContain(shape.appName);
+      expect(html).toMatch(/3 (minutes|Minuten)/);
+    });
+
+    it(`the ${locale} template survives a caller that omits appName and the lifetime`, () => {
+      expect(() => render(`two-factor-otp-${locale}`, { code: shape.code, name: shape.name })).not.toThrow();
+    });
+
+    it(`the ${locale} template escapes the name rather than interpolating it raw`, () => {
+      const html = render(`two-factor-otp-${locale}`, { ...shape, name: '<img src=x onerror=alert(1)>' });
+
+      expect(html).not.toContain('<img src=x');
+    });
+  }
+});

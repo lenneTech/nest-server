@@ -31,6 +31,7 @@ import {
   CreateBetterAuthResult,
   instantiateBetterAuth,
   OnPasswordResetCallback,
+  type SendTwoFactorOtpEmailCallback,
 } from './better-auth.config.js';
 import { sealVerificationToken } from './core-better-auth-verification-link.helper.js';
 import { applyBetterAuthSchema } from './better-auth-sql.helper.js';
@@ -742,8 +743,13 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
             const fallbackSecrets = [jwtConfig?.secret, jwtConfig?.refresh?.secret];
 
             // Create email verification callbacks that delegate to the NestJS service
-            const { onEmailVerified, onPasswordReset, sendResetPasswordEmail, sendVerificationEmail } =
-              this.createEmailVerificationCallbacks();
+            const {
+              onEmailVerified,
+              onPasswordReset,
+              sendResetPasswordEmail,
+              sendTwoFactorOtpEmail,
+              sendVerificationEmail,
+            } = this.createEmailVerificationCallbacks();
 
             // Note: Secret validation is now handled in createBetterAuthInstance
             // with fallback to jwt.secret, jwt.refresh.secret, or auto-generation
@@ -754,6 +760,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
               onEmailVerified,
               onPasswordReset,
               sendResetPasswordEmail,
+              sendTwoFactorOtpEmail,
               sendVerificationEmail,
             });
             this.authInstance = result?.instance ?? null;
@@ -943,6 +950,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
     onEmailVerified: (userId: string) => Promise<void>;
     onPasswordReset: OnPasswordResetCallback;
     sendResetPasswordEmail: (options: AuthEmailCallbackOptions) => Promise<void>;
+    sendTwoFactorOtpEmail: SendTwoFactorOtpEmailCallback;
     sendVerificationEmail: (options: AuthEmailCallbackOptions) => Promise<void>;
   } {
     return {
@@ -1032,6 +1040,18 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
           );
         }
       },
+      sendTwoFactorOtpEmail: async (options) => {
+        // Delegate to the NestJS service (12.20.1)
+        if (this.emailVerificationService) {
+          await this.emailVerificationService.sendTwoFactorOtpEmail(options);
+        } else {
+          // Never the code: this logger feeds the ADMIN-readable Hub log buffer
+          this.logger.error(
+            `Two-factor code requested for ${maskEmail(options.user.email)} but ` +
+              'CoreBetterAuthEmailVerificationService is not available — NO mail was sent.',
+          );
+        }
+      },
       sendVerificationEmail: async (options) => {
         // Delegate to the NestJS service — with the token sealed, because Better-Auth's own token is a readable JWT
         // that carries the address, and the link goes into mails, browser histories and access logs (DEV-4056)
@@ -1112,8 +1132,13 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
             this.configServiceInstance = configService;
 
             // Create email verification callbacks that delegate to the NestJS service
-            const { onEmailVerified, onPasswordReset, sendResetPasswordEmail, sendVerificationEmail } =
-              this.createEmailVerificationCallbacks();
+            const {
+              onEmailVerified,
+              onPasswordReset,
+              sendResetPasswordEmail,
+              sendTwoFactorOtpEmail,
+              sendVerificationEmail,
+            } = this.createEmailVerificationCallbacks();
 
             // Build shared instance options
             const sharedInstanceOptions = {
@@ -1122,6 +1147,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
               onEmailVerified,
               onPasswordReset,
               sendResetPasswordEmail,
+              sendTwoFactorOtpEmail,
               sendVerificationEmail,
               serverAppUrl: options?.serverAppUrl,
               serverBaseUrl: options?.serverBaseUrl,

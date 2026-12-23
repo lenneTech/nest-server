@@ -54,6 +54,12 @@ import {
   isTwoFactorConfigured,
 } from './core-better-auth-sign-in-factors.helper.js';
 import {
+  offeredTwoFactorMethods,
+  type ResolvedTwoFactorMethods,
+  resolveTwoFactorMethods,
+  type TwoFactorMethod,
+} from './core-better-auth-two-factor.helper.js';
+import {
   describeRejectedJwt,
   type JwtRejectionKind,
   JwtRejectionThrottle,
@@ -902,6 +908,23 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
    */
   isTwoFactorEnabled(): boolean {
     return this.isEnabled() && isTwoFactorConfigured(this.config);
+  }
+
+  /**
+   * The second factors this server offers (12.20.1, `GET /iam/features` → `twoFactorMethods`): `otp` while
+   * `betterAuth.twoFactor.otp` is on, `totp` while the authenticator app is on; empty while 2FA is off. Whether a
+   * user is asked for one depends on their setup — the sign-in response names theirs.
+   */
+  getTwoFactorMethods(): TwoFactorMethod[] {
+    return this.isTwoFactorEnabled() ? offeredTwoFactorMethods(this.getTwoFactorSettings()) : [];
+  }
+
+  /**
+   * `betterAuth.twoFactor`'s methods, resolved (12.20.1) — the reading the plugin registration used. Its problems were
+   * logged at boot.
+   */
+  getTwoFactorSettings(): ResolvedTwoFactorMethods {
+    return resolveTwoFactorMethods(this.config?.twoFactor);
   }
 
   /**

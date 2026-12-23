@@ -485,6 +485,25 @@ assignment (README → "Sign-in through a provider alone"):
 - [ ] After `POST /iam/sign-out` the JWT of that session answers `401` at once
 - [ ] Where a withdrawal must take effect within a fixed time: `session: { expiresInHours: <n>, extendOnUse: false }`
 
+### Optional: Two-factor codes by e-mail (`twoFactor.otp`, 12.20.1+)
+
+Off unless configured (README → "Two-factor codes by e-mail"). Prepared but off: leave `otp` unset or set
+`otp: { enabled: false, … }` — nothing changes then.
+
+- [ ] `config.env.ts`: `betterAuth.twoFactor.otp: true` (or `{ period, digits, brevoTemplateId }`); `totp: false` only
+      when no user may keep an authenticator app — users who set one up then sign in with the e-mail code
+- [ ] `GET /iam/features` answers `twoFactorMethods: ['otp', 'totp']` (or `['otp']`)
+- [ ] The mail looks like the project's other mails: a project template `two-factor-otp[-<locale>].ejs` with the
+      variables `appName`, `code`, `expiresInMinutes`, `name`, or a Brevo template with the same parameters
+- [ ] Enable with `POST /iam/two-factor/enable` `{ password, method: 'otp' }`; the next sign-in answers
+      `requiresTwoFactor: true, twoFactorMethods: ['otp']`; `POST /iam/two-factor/send-otp` mails a code;
+      `POST /iam/two-factor/verify-otp` `{ code }` signs in
+- [ ] The 2FA page reads `twoFactorMethods` from the sign-in answer and offers the code by e-mail only when `otp` is in
+      it — a user with an authenticator app is named `totp` alone (`otp.offerToTotpUsers: false`, the default)
+- [ ] `betterAuth.rateLimit` is on in production (`send-otp` / `verify-otp` are strict endpoints); a project
+      `strictEndpoints` list replaces the defaults, so add both routes to it
+- [ ] The enable page shows the `backupCodes` of the answer once, for `method: 'otp'` as for the app
+
 ### Additional checks for Migration scenario:
 
 - [ ] Sign-in via Legacy Auth works for BetterAuth-created users
@@ -661,6 +680,10 @@ async function useBackupCode(code: string) {
   // Handle same as verifyTotp...
 }
 ```
+
+With `twoFactor.otp` (12.20.1) the sign-in answer of `POST /iam/sign-in/email` also names the methods the user can
+answer with (`twoFactorMethods: ['otp']`, `['totp']`, or both). For `otp`, call
+`authClient.twoFactor.sendOtp()` first (it mails the code) and then `authClient.twoFactor.verifyOtp({ code })`.
 
 ### Passkey Login Flow (Client-Side)
 
