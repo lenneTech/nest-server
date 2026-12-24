@@ -16,6 +16,7 @@ import {
   sessionMiddleware,
 } from 'better-auth/api';
 import { symmetricDecrypt } from 'better-auth/crypto';
+import { createJwk } from 'better-auth/plugins';
 import { Request } from 'express';
 import type { Response as ExpressResponse } from 'express';
 import { errors as joseErrors, importJWK, jwtVerify } from 'jose';
@@ -45,7 +46,14 @@ import {
 } from './core-better-auth-openapi.helper.js';
 import type { IBetterAuthOpenApiDocument, IBetterAuthRuntime } from './core-better-auth-openapi.helper.js';
 import { cachedJwtSession, cachedJwtSessionRecord, rememberJwtSession } from './core-better-auth-jwt-session.cache.js';
-import { DEFAULT_JWKS_GRACE_PERIOD, isRetiredJwk, jwkAlgorithm } from './core-better-auth-jwks.helper.js';
+import {
+  DEFAULT_JWKS_GRACE_PERIOD,
+  isRetiredJwk,
+  jwkAlgorithm,
+  JWKS_PILE,
+  JWKS_RENEW_BEFORE,
+  JWKS_SUPERSEDED_MIN_AGE,
+} from './core-better-auth-jwks.helper.js';
 import { isBetterAuthJwtEnabled } from './core-better-auth-jwt-default.helper.js';
 import { takeBetterAuthDatabaseOutage } from './core-better-auth-outage.helper.js';
 import {
@@ -120,6 +128,7 @@ export { BETTER_AUTH_CONFIG, BETTER_AUTH_COOKIE_DOMAIN } from './core-better-aut
 
 /** A signing key row as the JWKS upkeep reads it from Better-Auth's `jwks` model */
 interface JwksRow {
+  alg?: null | string;
   createdAt?: Date | string;
   expiresAt?: Date | string | null;
   id: string;
@@ -129,8 +138,10 @@ interface JwksRow {
 interface JwksAdapter {
   deleteMany(args: { model: 'jwks'; where: { field: string; operator?: string; value: unknown }[] }): Promise<unknown>;
   findMany(args: {
+    limit?: number;
     model: 'jwks';
     sortBy?: { direction: 'asc' | 'desc'; field: string };
+    where?: { field: string; operator?: string; value: unknown }[];
   }): Promise<JwksRow[] | null | undefined>;
   update(args: {
     model: 'jwks';
@@ -244,7 +255,8 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
 
   /**
    * Keeps the rotation of the JWT signing key going (12.20.0), at boot and then every 15 minutes: deletes the keys whose
-   * grace period is over and gives keys without an expiry one. Does nothing without a rotation interval or with a key
+   * grace period is over, gives keys without an expiry one, clears a pile of superseded keys and mints the next key
+   * before the current one expires (12.22.0). Does nothing without a rotation interval or with a key
    * store of the project's own (`adapter.getJwks`). A failure is a warning: the current key keeps signing.
    *
    * Not only at boot, for two reasons. During a rolling deployment an old replica, still without the rotation, mints a
@@ -258,6 +270,8 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
     const maintain = async () => {
       await this.deleteRetiredJwks();
       await this.expireJwksWithoutExpiry();
+      await this.deleteSupersededJwks();
+      await this.renewSigningJwk();
     };
     try {
       await maintain();
@@ -303,6 +317,79 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
       await adapter.update({ model: 'jwks', update: { expiresAt }, where: [{ field: 'id', value: row.id }] });
       this.logger.log(`JWT signing key ${row.id} had no expiry and now expires ${expiresAt.toISOString()}`);
     }
+  }
+
+  /**
+   * Clears the keys a burst left behind (12.22.0), before they fill the one page of 100 keys Better-Auth reads. Only with
+   * more than 75 keys. Better-Auth signs with the newest key of that page, which with more than 100 keys need not be the
+   * newest one stored. So per algorithm that key stays, and the newest one from before the cutoff with all newer ones.
+   * The cutoff is the grace period, at most half the interval, so that the pile is gone before its keys expire together;
+   * never less than a day, unless the grace period is shorter. With an interval below a day a pile heals after that day.
+   */
+  protected async deleteSupersededJwks(): Promise<void> {
+    const adapter = await this.jwksAdapter();
+    const { gracePeriod = DEFAULT_JWKS_GRACE_PERIOD, rotationInterval } = this.getJwksOptions();
+    if (!adapter || !rotationInterval) {
+      return;
+    }
+    // Unsorted and without a limit, as Better-Auth reads the keys to pick the one it signs with
+    const page: JwksRow[] = (await adapter.findMany({ model: 'jwks' })) ?? [];
+    if (page.length <= JWKS_PILE) {
+      return;
+    }
+    const createdAt = (row: JwksRow) => new Date(row.createdAt).getTime();
+    const age = Math.min(gracePeriod, Math.max(rotationInterval / 2, JWKS_SUPERSEDED_MIN_AGE));
+    const cutoff = new Date(Date.now() - age * 1000);
+    for (const alg of new Set(page.map((row) => row.alg).filter(Boolean))) {
+      const ofAlg = { field: 'alg', value: alg };
+      const [successor] =
+        (await adapter.findMany({
+          limit: 1,
+          model: 'jwks',
+          sortBy: { direction: 'desc', field: 'createdAt' },
+          where: [ofAlg, { field: 'createdAt', operator: 'lte', value: cutoff }],
+        })) ?? [];
+      if (!successor) {
+        continue;
+      }
+      const signing = page.filter((row) => row.alg === alg).sort((a, b) => createdAt(b) - createdAt(a))[0];
+      await adapter.deleteMany({
+        model: 'jwks',
+        where: [
+          ofAlg,
+          { field: 'createdAt', operator: 'lt', value: new Date(successor.createdAt) },
+          { field: 'id', operator: 'ne', value: signing.id },
+        ],
+      });
+      this.logger.warn(`More than ${JWKS_PILE} JWT signing keys stored: the superseded ${alg} keys were deleted`);
+    }
+  }
+
+  /**
+   * Mints the next signing key while the current one is still valid (12.22.0). Better-Auth mints it only when a request
+   * finds no valid key, and without a lock: every request arriving in that moment mints a key of its own. More than 100
+   * of them fill the one page of keys Better-Auth reads; once they expire together it finds no live key any more and
+   * mints one per JWT. Several replicas may still mint one key each, which is harmless.
+   */
+  protected async renewSigningJwk(): Promise<void> {
+    const adapter = await this.jwksAdapter();
+    const interval = this.getJwksOptions().rotationInterval;
+    if (!adapter || !interval) {
+      return;
+    }
+    const validUntil = Date.now() + Math.min(JWKS_RENEW_BEFORE, interval / 2) * 1000;
+    // Newest first: the adapter returns at most 100 rows, and the newest key is the one that lasts longest
+    const rows: JwksRow[] =
+      (await adapter.findMany({ model: 'jwks', sortBy: { direction: 'desc', field: 'createdAt' } })) ?? [];
+    if (rows.some((row) => !row.expiresAt || new Date(row.expiresAt).getTime() > validUntil)) {
+      return;
+    }
+    const context = await (this.getInstance() as { $context?: Promise<unknown> } | null)?.$context;
+    const key = await createJwk(
+      { context } as Parameters<typeof createJwk>[0],
+      this.getJwtPluginOptions() as Parameters<typeof createJwk>[1],
+    );
+    this.logger.log(`JWT signing key ${key.id} minted ahead of the expiry, it signs from now on`);
   }
 
   /** The options the JWT plugin runs with — also when the project registered the plugin itself */

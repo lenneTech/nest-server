@@ -10866,8 +10866,8 @@
       "id": "jwt-rotation-skips-existing-key",
       "defect": "SEC-27 — Better-Auth stamps `expiresAt` only on keys it mints while rotationInterval is set and signs with a key without one forever, so switching the rotation on for an existing deployment rotated nothing.",
       "file": "src/core/modules/better-auth/core-better-auth.service.ts",
-      "find": "    if (!adapter || !interval) {",
-      "replace": "    if (adapter) {",
+      "find": "    if (!adapter || !interval) {\n      return;\n    }\n    const now = Date.now();",
+      "replace": "    if (adapter) {\n      return;\n    }\n    const now = Date.now();",
       "specs": [
         "tests/unit/better-auth-jwt-key-rotation.spec.ts"
       ],
@@ -10900,6 +10900,39 @@
       "defect": "SEC-27 — Better-Auth reads at most 100 rows of `jwks`. With nothing deleting retired keys, 100 expired ones hide the live key: every JWT mints a new key, and /iam/jwks publishes none of them.",
       "file": "src/core/modules/better-auth/core-better-auth.service.ts",
       "find": "      await this.deleteRetiredJwks();\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-next-key-minted-per-request",
+      "defect": "SEC-168 \u2014 Better-Auth mints the next signing key only when a request finds no valid one, and without a lock: 150 requests at the moment of the expiry minted 150 keys, more than the 100 it reads, so later it found no live key and minted one per JWT.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "      await this.renewSigningJwk();\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-key-pile-loses-signing-key",
+      "defect": "SEC-168 \u2014 with more than 100 live keys Better-Auth signs with the newest of the 100 it reads, not with the newest one stored: the clean-up deleted that key and the JWTs of the last minutes were refused.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "          { field: 'id', operator: 'ne', value: signing.id },\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/better-auth-jwt-key-rotation.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-key-pile-never-heals",
+      "defect": "SEC-168 \u2014 an installation whose keys had already piled up stayed broken: Better-Auth read 100 expired keys, did not see the live one behind them and minted a key for every JWT.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "      await this.deleteSupersededJwks();\n",
       "replace": "",
       "specs": [
         "tests/unit/better-auth-jwt-key-rotation.spec.ts"

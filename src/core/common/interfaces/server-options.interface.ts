@@ -725,14 +725,16 @@ export interface IBetterAuthJwtConfig {
   jwks?: {
     /**
      * Seconds a rotated key still verifies the JWTs it signed. Must be longer than the longest lifetime of a JWT
-     * (`expiresIn`), or clients are signed out before their JWT expires.
+     * (`expiresIn`), or clients are signed out before their JWT expires. With more than 75 stored keys, superseded ones
+     * verify for half the `rotationInterval` at most, but at least for a day or this period, whichever is shorter.
      * @default 2592000 (30 days, Better-Auth's default)
      */
     gracePeriod?: number;
 
     /**
-     * Seconds after which the signing key is replaced; Better-Auth mints the new key with the first JWT it signs
-     * afterwards. Keys without an expiry get one at boot and every 15 minutes, and retired keys are deleted. The boot
+     * Seconds after which the signing key is replaced; the new key is minted up to an hour before the old one expires
+     * and signs from then on. The upkeep runs at boot and every 15 minutes: keys without an expiry get one, retired
+     * keys are deleted, with more than 75 keys the superseded ones too. Keep the interval at an hour or more. The boot
      * stops when gracePeriod / rotationInterval exceeds 50, because Better-Auth reads at most 100 keys.
      * @default undefined (no rotation)
      */
