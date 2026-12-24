@@ -86,8 +86,8 @@ describe('GraphQL without Better-Auth (e2e)', () => {
     expect(answer.body).toEqual({ data: { __typename: 'Query' } });
     expect((await request(server).get('/iam/features')).status).toBe(404);
 
-    // Nothing enforces @Roles() in this configuration, and the boot says so
-    expect(warn.mock.calls.flat().join('\n')).toMatch(/no built-in guard enforces @Roles\(\)/);
+    // @Roles() is enforced without an auth module (12.21.0), so there is nothing to warn about
+    expect(warn.mock.calls.flat().join('\n')).not.toMatch(/no built-in guard enforces @Roles\(\)/);
   });
 
   /**

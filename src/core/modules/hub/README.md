@@ -140,9 +140,10 @@ Every action writes an audit line: `[HUB-ACTION] <action> by user <id>`.
   `staging-2`, …) cannot bypass it. Only acknowledge public access behind a fully-controlled network
   boundary (VPN / IP allow-list / authenticating reverse proxy).
 - **No-guard warning**: the Hub registers no guard of its own — its ADMIN gate is enforced by the
-  app-wide roles guard from BetterAuth (IAM) or the legacy Auth module. If the Hub is enabled and
-  gated but neither is active (and you have not registered your own `APP_GUARD`), `CoreModule` logs a
-  loud startup warning, because nothing would then enforce the gate.
+  app-wide roles guard: from BetterAuth (IAM), the legacy Auth module, or since 12.21.0 the one that
+  stands in without both (the Hub's data and actions answer 401 then). If that one is switched off
+  (`security.rolesGuardWithoutAuth: false`) and the Hub is gated, `CoreModule` logs a `SECURITY WARNING`
+  at startup, because nothing would then enforce the gate.
 - **CSRF**: mutating actions require the `X-Hub-Request` custom header, which forces a CORS preflight
   that a restrictive allowlist rejects for foreign origins — **that header** (not the type-to-confirm
   keyword, which is public UX safety, not a token) is the CSRF barrier. It holds with the default

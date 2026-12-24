@@ -11116,6 +11116,50 @@
       "driverSpecific": false
     },
     {
+      "id": "roles-without-auth-unguarded",
+      "defect": "12.21.0 \u2014 without Better-Auth and without the legacy Auth module nothing enforced @Roles(): a route declared @Roles(ADMIN) was public.",
+      "file": "src/core.module.ts",
+      "find": "    if (isIamOnlyMode && !isBetterAuthEnabled) {\n",
+      "replace": "    if (false as boolean) {\n",
+      "specs": [
+        "tests/roles-without-auth.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "roles-without-auth-ignores-own-guard",
+      "defect": "12.21.0 \u2014 where the application registers its own roles guard under ROLE_GUARD, a second guard that knows no user refuses everybody.",
+      "file": "src/core/modules/better-auth/no-auth-roles.guard.ts",
+      "find": "    if (!this.applicationGuard) {\n",
+      "replace": "    if (true as boolean) {\n",
+      "specs": [
+        "tests/roles-without-auth.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "roles-without-auth-trusts-provided-guard",
+      "defect": "12.21.0 \u2014 a roles guard provided under ROLE_GUARD without APP_GUARD never runs; trusting it to decide left every @Roles() route public without a warning.",
+      "file": "src/core/modules/better-auth/no-auth-roles.guard.ts",
+      "find": "    const result = this.applicationGuard.canActivate(context);\n",
+      "replace": "    const result = true as boolean | Promise<boolean>;\n",
+      "specs": [
+        "tests/roles-without-auth.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "roles-without-auth-off-silent",
+      "defect": "12.21.0 \u2014 with security.rolesGuardWithoutAuth: false every @Roles() route is public; without the boot warning nobody notices.",
+      "file": "src/core/modules/better-auth/no-auth-roles.module.ts",
+      "find": "    if (!this.guardEnabled) {\n",
+      "replace": "    if (false as boolean) {\n",
+      "specs": [
+        "tests/roles-without-auth.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "two-factor-backup-codes-shorter-accepted",
       "defect": "12.20.1 \u2014 backup codes shorter than Better-Auth's default are easier to guess; a smaller configured length must take the default.",
       "file": "src/core/modules/better-auth/core-better-auth-two-factor.helper.ts",

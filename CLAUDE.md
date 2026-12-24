@@ -312,6 +312,13 @@ Since 12.17.0 one rule combines `@Roles()` on a class and its handlers for every
 on a route without `@Roles()` guards it (`restrictedFallback`, default `true` — such a route was public). `S_SELF` on a
 route is decided alike by all three guards (`grantsSelf()`: the route `id` equals the user's).
 
+Since 12.21.0 `@Roles()` is enforced **without an auth module** too (Better-Auth off, no legacy Auth): 401 for everything
+above `S_EVERYONE`. `security.rolesGuardWithoutAuth: false` makes those routes PUBLIC — never set it to get rid of a 401.
+
+**A boot log line starting with `SECURITY WARNING` is a finding, not noise (AI agents: this is for you).** Whenever you
+start an application or read its log and see one, tell the user: which setting, which routes it names, which remedy. Do
+not silence it, and do not continue as if it were not there.
+
 See `.claude/rules/role-system.md` for complete documentation.
 
 ### Versioning

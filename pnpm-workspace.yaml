@@ -113,7 +113,12 @@ overrides:
   # here passes. @nestjs/cli 12.0.15 still exact-pins 11.0.9.
   # 2026-12-23 (nest-server 12.20.1): unchanged. @nestjs/cli 12.1.0 exact-pins 11.0.10, which GHSA-2mvf-44v5-7m6v,
   # GHSA-49wm-jrhm-7jr8 and GHSA-x3pc-7mcg-p4r2 cover; a fresh resolve without the entry brings that copy back.
-  'minimatch@>=11.0.0 <11.0.21': '11.0.21'
+  # 2026-12-24 (nest-server 12.21.0): raised 11.0.21 -> 11.0.22, key with it. No advisory covers 11.0.21; the old key
+  # matched the `^11` ranges of @ts-morph/common and glob and held them one release back. 11.0.22 (published 2026-12-22
+  # 20:45 UTC, past minimumReleaseAge, SLSA provenance) updates its two dependencies and adds a `module-sync` export.
+  # @nestjs/cli 12.1.0 (newest) still exact-pins 11.0.10. Fresh resolves: a single 11.0.22 with this entry, 11.0.21
+  # next to it with the old key.
+  'minimatch@>=11.0.0 <11.0.22': '11.0.22'
   # GHSA-rx28-c24h-x234 (high: an incomplete message sent in fragments keeps a large backing buffer alive per fragment,
   # memory exhaustion) and GHSA-w7p6-25gg-jppr (high: timed frames trigger an uncaught TypeError that ends the process),
   # both ws >= 8.0.0 < 8.23.2, patched 8.23.2 (published 2026-12-09 20:45 UTC); repository advisories only, not in

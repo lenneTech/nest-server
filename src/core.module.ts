@@ -68,6 +68,7 @@ import { TemplateService } from './core/common/services/template.service.js';
 import { CoreAiModule } from './core/modules/ai/core-ai.module.js';
 import { CoreAuditLogModule } from './core/modules/audit-log/core-audit-log.module.js';
 import { isLegacyJwt } from './core/modules/better-auth/core-better-auth-token.helper.js';
+import { NoAuthRolesModule } from './core/modules/better-auth/no-auth-roles.module.js';
 import { CoreBetterAuthUserMapper } from './core/modules/better-auth/core-better-auth-user.mapper.js';
 import { CoreBetterAuthModule } from './core/modules/better-auth/core-better-auth.module.js';
 import { CoreBetterAuthService } from './core/modules/better-auth/core-better-auth.service.js';
@@ -659,28 +660,25 @@ export class CoreModule implements NestModule {
       }
     }
 
-    // SECURITY: the roles guard comes with Better-Auth or the legacy Auth module. Without both nothing reads @Roles(), and
-    // every route is public however it is declared (with multiTenancy, CoreTenantGuard still reads it). A project may
-    // register its own APP_GUARD, so this warns.
+    // SECURITY: the roles guard comes with Better-Auth or the legacy Auth module. Without both, @Roles() is enforced by a
+    // guard that refuses every caller the project did not authenticate itself (12.21.0; before, such routes were public).
+    // Only an explicit `false` switches it off, and the boot then warns with the routes that are public.
+    const isRolesGuardWithoutAuthEnabled = config.security?.rolesGuardWithoutAuth !== false;
     if (isIamOnlyMode && !isBetterAuthEnabled) {
-      coreModuleLogger.warn(
-        'CoreModule: neither Better-Auth nor the legacy Auth module is active, so no built-in guard enforces @Roles(): ' +
-          'every route and GraphQL operation is PUBLIC unless you registered your own APP_GUARD that reads @Roles(). ' +
-          'With multiTenancy, CoreTenantGuard still checks it.',
-      );
+      imports.push(NoAuthRolesModule.forRoot({ guardEnabled: isRolesGuardWithoutAuthEnabled }));
     }
 
     // SECURITY: the Hub's ADMIN gate is enforced by the app-wide roles guard, which is registered by
     // BetterAuth (IAM mode) or the legacy Auth module. When the Hub is enabled and gated but NEITHER is
-    // active, nothing enforces its @Roles(ADMIN) metadata — the whole cockpit, INCLUDING destructive
-    // migration/file-delete/cron actions, would be reachable unauthenticated, silently. A project may
+    // active and `security.rolesGuardWithoutAuth` is off, nothing enforces its @Roles(ADMIN) metadata — the whole
+    // cockpit, INCLUDING destructive migration/file-delete/cron actions, would be reachable unauthenticated, silently. A project may
     // still register its own APP_GUARD, so this is a loud warning rather than a hard error.
     if (isHubEnabled(config.hub)) {
       const hubIsGated = !(typeof config.hub === 'object' && config.hub.roles === false);
-      const noBuiltInRolesGuard = isIamOnlyMode && !isBetterAuthEnabled;
+      const noBuiltInRolesGuard = isIamOnlyMode && !isBetterAuthEnabled && !isRolesGuardWithoutAuthEnabled;
       if (hubIsGated && noBuiltInRolesGuard) {
         coreModuleLogger.warn(
-          'CoreModule: the Hub is enabled and ADMIN-gated, but neither BetterAuth (IAM) nor the legacy ' +
+          'SECURITY WARNING: the Hub is enabled and ADMIN-gated, but security.rolesGuardWithoutAuth is false and neither BetterAuth (IAM) nor the legacy ' +
             'Auth module is active — so no built-in guard enforces its @Roles(ADMIN) metadata. Unless you ' +
             'have registered your own APP_GUARD that reads @Roles, the Hub (including its destructive ' +
             'migration/file-delete/cron actions) is reachable UNAUTHENTICATED. Enable an auth module or ' +

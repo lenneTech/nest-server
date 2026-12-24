@@ -200,9 +200,11 @@ const config = {
 };
 ```
 
-Without Better-Auth and without the legacy Auth module **no built-in guard enforces `@Roles()`**: every route and GraphQL
-operation is public unless the project registers its own `APP_GUARD` that reads `@Roles()`. The boot warns about it. With
-`multiTenancy`, `CoreTenantGuard` still checks the roles.
+Without Better-Auth and without the legacy Auth module nobody can sign in. Since 12.21.0 `@Roles()` is enforced there too:
+every route and GraphQL operation that asks for more than `S_EVERYONE` answers 401, unless the project sets `request.user`
+itself (a middleware, or a guard of the root module) — then that user's roles are checked. A roles guard of your own,
+provided under `ROLE_GUARD`, decides instead: the framework's guard calls it. `security.rolesGuardWithoutAuth: false` switches it off: those
+routes are **public** then unless your own guard checks them, and every boot logs a `SECURITY WARNING` naming them.
 GraphQL WebSocket handshakes are refused with `4401`, because nobody can be authenticated;
 `graphQl.enableSubscriptionAuth: false` opens them. Until 12.20.1 an application with `betterAuth: false` started only
 with `graphQl: false`.
