@@ -41,7 +41,7 @@
  *   pnpm run check:mutations -- --jobs=4        run 4 mutations at a time (see below)
  *   pnpm run check:mutations -- --no-infra      only the mutations that need no MongoDB
  *   pnpm run check:mutations -- --since=<ref>   only mutations touching files changed since <ref>
- *   pnpm run check:mutations -- --shard=2/4     this job's quarter of the selection (see SHARDING)
+ *   pnpm run check:mutations -- --shard=2/5     this job's fifth of the selection (see SHARDING)
  *
  * `--no-infra` selects the 696 mutations whose specs are all unit specs — the unit runner has no
  * `globalSetup`, so those need no MongoDB and no test containers. It is a CAPABILITY filter, for a
@@ -54,11 +54,11 @@
  * refactor three modules away can hollow out a test it will happily skip — which is exactly the
  * failure this tool exists to catch. Fast feedback while you work; never the evidence.
  *
- * Why the release gate still runs all 1000 rather than caching per-mutation verdicts: the gate
+ * Why the release gate still runs all 1002 rather than caching per-mutation verdicts: the gate
  * runs ONCE PER RELEASE, not per commit, and in CI it runs alongside the publish without blocking
  * it. The price of caching would be a cache that has to model each spec's full dependency closure
  * correctly, and the failure mode of getting that wrong is a stale PASS for a test that has since
- * gone vacuous — the precise thing the gate is there to prevent. Bad trade at 1000 mutations.
+ * gone vacuous — the precise thing the gate is there to prevent. Bad trade at 1002 mutations.
  *
  * DECIDED 2026-10-03 (repo owner): keep the full run. Measured at 128 mutations, the CI job for
  * 11.41.6 took 14 minutes. The trigger to revisit is that WALL TIME, not the mutation count —

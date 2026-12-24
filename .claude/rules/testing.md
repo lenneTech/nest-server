@@ -421,7 +421,7 @@ pnpm run check:mutations -- --allow-dirty   # when the fix and its evidence shar
 pnpm run check:mutations -- --jobs=4        # N mutations at a time (default: 2, or 4 on >=12 cores)
 pnpm run check:mutations -- --no-infra      # only the 696 that need no MongoDB
 pnpm run check:mutations -- --since=<ref>   # only mutations touching files changed since <ref>
-pnpm run check:mutations -- --shard=2/4     # this job's quarter of the selection (CI splits the full run)
+pnpm run check:mutations -- --shard=2/5     # this job's fifth of the selection (CI splits the full run)
 ```
 
 `--no-infra` and `--since` narrow the run for LOCAL work and are deliberately not wired into the
@@ -439,7 +439,7 @@ when the registry, a vitest config or a setup file changed, since those can move
 commit, and in CI alongside the publish without blocking it. The price of caching is a cache that
 has to model each spec's full dependency closure correctly, and getting that wrong produces a stale
 PASS for a test that has since gone vacuous — exactly what the gate is there to prevent. Bad trade
-at 1000 mutations.
+at 1002 mutations.
 
 **Decided 2026-10-03 (repo owner): keep the full run.** Measured at 128 mutations, the CI job for
 11.41.6 took **14 minutes**. The trigger to revisit is that wall time, not the mutation count —
@@ -449,10 +449,11 @@ adding a mutation needs no decision.
 
 **Re-evaluated 2026-10-30 (DEV-3910): the run stays full, it is SPLIT.** The line was crossed by far —
 58.5 min for 407 mutations at the 12.1.0 publish, 53 min for 442 at 12.1.1, almost all of it the cold
-start below. Both workflows now run the gate as a matrix of four jobs, each `--shard=i/4` of the same
+start below. Both workflows now run the gate as a matrix of jobs (four then, five since 2026-12-23), each `--shard=i/N` of the same
 selection: every mutation in exactly one shard, unit and e2e mutations dealt out separately so no shard
 collects the slow ones, nothing cached or skipped. The new trigger: **the slowest shard exceeds 30
-minutes → raise the shard count** (matrix and `--shard` together, one line per workflow). What the split
+minutes → raise the shard count** (matrix and `--shard` together, one line per workflow). It did at the
+12.20.1 publish (32 min for the slowest of four at 1000 mutations), hence five. What the split
 must keep is pinned by `tests/unit/mutation-sharding.spec.ts`:
 
 | Property | Why it is load-bearing |
@@ -462,9 +463,9 @@ must keep is pinned by `tests/unit/mutation-sharding.spec.ts`:
 | `fail-fast: false` in both workflows | GitHub cancels the rest of a matrix on the first failure, and with it their verdicts |
 | One issue per red run, from the `regression-evidence-report` job after the matrix | two red shards each looking for an open issue at once both create one |
 
-A shard that holds none of a non-empty selection (`--id=<x>` with four shards) ends 0 and says so; an
+A shard that holds none of a non-empty selection (`--id=<x>` with five shards) ends 0 and says so; an
 empty SELECTION still fails before sharding (2 for `--since` / `--no-infra`, 1 for an unmatched
-`--id`). `regression-evidence.yml` takes a `shards` input (default 4) so a single `--id` run can use
+`--id`). `regression-evidence.yml` takes a `shards` input (default 5) so a single `--id` run can use
 one job. `/lt-dev:publish` reads the workflow run's conclusion, which any red shard turns red.
 
 **More shards stop helping at the slowest single mutation.** A mutation that makes tests HANG costs
@@ -510,9 +511,9 @@ exactly the environment where the answer matters.
 
 ### The cost is vitest's cold start, not the tests
 
-Worth knowing before optimising the wrong thing: the specs behind all 304 e2e mutations add up to
+Worth knowing before optimising the wrong thing: the specs behind all 306 e2e mutations add up to
 **~40 seconds**. The step takes ~740s. The remaining ~700s is paying vitest's startup — process
-spawn, transform, module graph, mongod connect, DB create and drop — once per mutation, 1000 times.
+spawn, transform, module graph, mongod connect, DB create and drop — once per mutation, 1002 times.
 That work is largely single-threaded I/O and barely scales with cores: the full registry measures
 **744s on a 12-core laptop and 777s on a 4-vCPU CI runner**.
 

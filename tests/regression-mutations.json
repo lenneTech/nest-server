@@ -5185,10 +5185,10 @@
     },
     {
       "id": "evidence-matrix-misses-a-shard",
-      "defect": "12.1.1 / DEV-3910 \u2014 publish.yml runs the evidence gate as a matrix and passes --shard=${{ matrix.shard }}/4. A matrix that lists fewer shards than that count never starts the missing ones, and the release run is green with a quarter of the registry unchecked.",
+      "defect": "12.1.1 / DEV-3910 \u2014 publish.yml runs the evidence gate as a matrix and passes --shard=${{ matrix.shard }}/5. A matrix that lists fewer shards than that count never starts the missing ones, and the release run is green with a fifth of the registry unchecked.",
       "file": ".github/workflows/publish.yml",
-      "find": "shard: [ 1, 2, 3, 4 ]",
-      "replace": "shard: [ 1, 2, 3 ]",
+      "find": "shard: [ 1, 2, 3, 4, 5 ]",
+      "replace": "shard: [ 1, 2, 3, 4 ]",
       "specs": [
         "tests/unit/mutation-sharding.spec.ts"
       ],
@@ -11090,6 +11090,28 @@
       "replace": "      imports: [CoreBetterAuthModule],\n      inject: [CoreBetterAuthService, CoreBetterAuthUserMapper],\n",
       "specs": [
         "tests/better-auth-single-registration.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "graphql-without-better-auth-injects-service",
+      "defect": "12.20.2 \u2014 with Better-Auth switched off and GraphQL on, the IAM-only GraphQL driver still injected CoreBetterAuthService, which nobody provides then: the application did not start (Nest can't resolve dependencies of the GqlModuleOptions).",
+      "file": "src/core.module.ts",
+      "find": "isAutoRegisterDisabledEarly || isBetterAuthDisabledEarly\n",
+      "replace": "isAutoRegisterDisabledEarly\n",
+      "specs": [
+        "tests/graphql-without-better-auth.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "graphql-without-better-auth-ws-open",
+      "defect": "12.20.2 \u2014 without Better-Auth nobody can authenticate a GraphQL WebSocket; a handshake accepted there would run every subscription for an anonymous client although enableSubscriptionAuth is on.",
+      "file": "src/core.module.ts",
+      "find": "return refuseWsHandshake(extra.socket, 'Authentication is not available');",
+      "replace": "return extra;",
+      "specs": [
+        "tests/graphql-without-better-auth.e2e-spec.ts"
       ],
       "driverSpecific": false
     },

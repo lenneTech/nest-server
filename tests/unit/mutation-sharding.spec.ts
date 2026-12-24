@@ -29,7 +29,7 @@ const isE2e = (mutation: RegisteredMutation) => mutation.specs.some((spec) => !s
 
 /**
  * @regression   12.1.1 / DEV-3910 — the evidence gate is split across parallel CI jobs; a shard
- *   assignment that drops a residue class leaves a quarter of the registry unchecked while every
+ *   assignment that drops a residue class leaves part of the registry unchecked while every
  *   job reports green.
  * @seen-failing Replace `position % count === index - 1` with `position % count === index` in
  *   scripts/check-mutations.mjs — registered as mutation `mutation-shard-drops-residue` in
@@ -50,7 +50,7 @@ describe('shardMutations — every mutation runs in exactly one shard', () => {
   it('balances unit and e2e mutations separately, so no shard collects the slow ones', () => {
     // An e2e mutation costs several unit mutations (vitest's globalSetup, MongoDB, containers). A
     // plain positional split would let the registry's ordering decide which shard is slowest.
-    const count = 4;
+    const count = 5;
     const shards = Array.from({ length: count }, (_, i) => shardMutations(REGISTRY, { count, index: i + 1 }));
     const e2e = shards.map((shard) => shard.filter(isE2e).length);
     const unit = shards.map((shard) => shard.filter((mutation) => !isE2e(mutation)).length);
@@ -88,7 +88,7 @@ describe('parseShard', () => {
 /**
  * @regression   12.1.1 / DEV-3910 — a matrix with fewer entries than the `--shard` count never starts
  *   the missing shards, and the run is green with part of the registry unchecked.
- * @seen-failing Replace `shard: [ 1, 2, 3, 4 ]` with `shard: [ 1, 2, 3 ]` in .github/workflows/publish.yml —
+ * @seen-failing Replace `shard: [ 1, 2, 3, 4, 5 ]` with `shard: [ 1, 2, 3, 4 ]` in .github/workflows/publish.yml —
  *   registered as mutation `evidence-matrix-misses-a-shard` in tests/regression-mutations.json.
  */
 describe('the evidence workflows run every shard', () => {
