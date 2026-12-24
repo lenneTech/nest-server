@@ -681,13 +681,11 @@ minimumReleaseAge: 1440
 # Cleared 2026-12-04: nodemailer@10.4.1 went inert on 2026-11-11.
 # Cleared 2026-12-06: undici@7.30.5 went inert on 2026-12-05 (past the hold-back).
 # Cleared 2026-12-23 (11.49.0): nodemailer@10.6.7 (GHSA-2rr7-3r8j-j22f, GHSA-7j7x-qp4q-rwj3) went inert on 2026-12-14.
+# Cleared 2026-12-25 (11.49.1): nodemailer@10.6.11 (GHSA-ppgq-hq5v-jvjg) went inert on 2026-12-23.
 minimumReleaseAgeExclude:
-  # nodemailer 10.6.7 -> 10.6.11 (runtime dependency: EmailService, every mail of the framework and its projects), as on
-  # the 12.x line (12.20.0). GHSA-ppgq-hq5v-jvjg (high, nodemailer >= 9.0.6 <= 10.6.10, patched only in 10.6.11): an
-  # angle-addr with an unclosed comment, `<a@attacker.example(@company.example`, sends the envelope to the first domain
-  # while a check of the text after the last `@` sees the second. 10.6.8 and 10.6.9 fixed GHSA-88gx-fmgj-xx9h (high, a
-  # second angle-addr escapes the second-`@` guard), GHSA-wwx8-gmvg-m95h, GHSA-f2c2-38w6-2hm2 and GHSA-x4pp-6hmm-9gm8
-  # (medium, addressparser and domain normalization). Repository advisories, not in GitHub's global database on
-  # 2026-12-23, so `pnpm audit` does not report them. 10.6.11 was published 2026-12-22 11:00 UTC with an SLSA v1
-  # provenance attestation. Dead from 2026-12-23 11:00 UTC (10.6.11 then clears the window itself): remove it then.
-  - 'nodemailer@10.6.11'
+  # 11.49.1, as on the 12.x line (12.22.0): GHSA-73q6-56q7-5877 (high, @tus/server <= 2.4.7: a signed-in client stops the
+  # event loop through the filetype metadata of an upload), fixed 2026-12-24 in 2.4.8, which asks @tus/utils ^0.7.4. Both
+  # diffs read, provenance from the same release workflow as 2.4.7. Remove once both are older than minimumReleaseAge
+  # (2026-12-25 14:02 UTC).
+  - '@tus/server@2.4.8'
+  - '@tus/utils@0.7.4'
