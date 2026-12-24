@@ -311,8 +311,13 @@ if (failures.length) {
 }
 
 // Clean up on success: this directory is a throwaway, and leaving a second build tree around invites
-// someone to mistake it for the real one.
-rmSync(DIST, { force: true, recursive: true });
+// someone to mistake it for the real one. A shard may still be exiting here, and a recursive delete that races it ends in
+// ENOTEMPTY (seen once in CI, 2026-12-24): retry, and never let the cleanup turn a passed check red.
+try {
+  rmSync(DIST, { force: true, maxRetries: 10, recursive: true, retryDelay: 100 });
+} catch (error) {
+  process.stderr.write(`[swc-tdz] could not remove ${relative(ROOT, DIST)}/: ${error.message}\n`);
+}
 
 process.stdout.write(
   `[swc-tdz] ${files.length} modules load clean as standalone entry points (${shardCount} shards)\n`,
