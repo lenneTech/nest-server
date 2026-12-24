@@ -1,3 +1,6 @@
+import { betterAuth } from 'better-auth';
+import { memoryAdapter } from 'better-auth/adapters/memory';
+import { jwt as jwtPlugin, resolveSigningKey } from 'better-auth/plugins';
 import type { CryptoKey, JWK } from 'jose';
 import { exportJWK, generateKeyPair, importJWK, SignJWT } from 'jose';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -235,7 +238,7 @@ describe('Better-Auth JWT: rotated signing keys', () => {
   it('also expires a key another replica mints without an expiry after the boot', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
-      const rows = [row('old', ed.publicJwk)];
+      const rows = [row('old', ed.publicJwk, { createdAt: new Date() })];
       const { service } = serviceWith(rows, { jwks: { gracePeriod: 2 * DAY, rotationInterval: 30 * DAY } });
       await (service as any).startJwksRotation();
       // The sweep starts its first run at once; let it finish, so only a LATER run can see the key minted next
@@ -311,5 +314,179 @@ describe('Better-Auth JWT: rotated signing keys', () => {
     const rotation = { gracePeriod: 2 * DAY, rotationInterval: 30 * DAY };
     expect(await jwks({ jwks: rotation })).toEqual(rotation);
     expect(await jwks(true)).toBeUndefined();
+  });
+});
+
+describe('Better-Auth JWT: the next signing key', () => {
+  const HOUR = 60 * 60;
+
+  /** The real Better-Auth with its JWT plugin on an in-memory store, next to the upkeep of nest-server */
+  async function realInstance(rotationInterval = 30 * DAY, gracePeriod = 2 * DAY) {
+    const db: Record<string, any[]> = { account: [], jwks: [], session: [], user: [], verification: [] };
+    const options = { jwks: { gracePeriod, rotationInterval } };
+    const instance = betterAuth({
+      baseURL: BASE_URL,
+      database: memoryAdapter(db),
+      plugins: [jwtPlugin(options)],
+      secret: SECRET,
+    });
+    const context = await instance.$context;
+    const replica = () => {
+      const service = new CoreBetterAuthService(instance as any, {} as any, { jwt: options, secret: SECRET } as any);
+      (service as any).logger = { debug: vi.fn(), error: vi.fn(), log: vi.fn(), warn: vi.fn() };
+      return service as any;
+    };
+    const sign = () => resolveSigningKey({ context } as any, options);
+    const mint = (count: number) => Promise.all(Array.from({ length: count }, () => sign()));
+    return { burst: mint, db, replica, sign };
+  }
+
+  const burst = (sign: () => Promise<unknown>) => Promise.all(Array.from({ length: 150 }, () => sign()));
+
+  /**
+   * @regression   SEC-168 — Better-Auth mints the next key only when a request finds none, and without a lock: 150
+   *   requests at the moment of the expiry minted 150 keys, more than the 100 it reads.
+   * @seen-failing Drop the renewSigningJwk() call from CoreBetterAuthService.startJwksRotation()
+   *   (src/core/modules/better-auth/core-better-auth.service.ts) — registered as mutation
+   *   `jwt-next-key-minted-per-request` in tests/regression-mutations.json.
+   */
+  it('exists before the current one expires, so a burst at the expiry mints none', async () => {
+    const { db, replica, sign } = await realInstance();
+    await sign();
+    expect(db.jwks).toHaveLength(1);
+    db.jwks[0].expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+
+    const service = replica();
+    await service.startJwksRotation();
+    await service.onModuleDestroy();
+    expect(db.jwks).toHaveLength(2);
+
+    db.jwks[0].expiresAt = new Date(Date.now() - 1000);
+    const keys = await burst(sign);
+    expect(db.jwks).toHaveLength(2);
+    expect(new Set(keys.map((key: any) => key.kid))).toEqual(new Set([db.jwks[1].id]));
+  });
+
+  it('is there at once when the rotation is switched on for a key older than the interval', async () => {
+    const { db, replica, sign } = await realInstance();
+    await sign();
+    Object.assign(db.jwks[0], { createdAt: new Date(Date.now() - 200 * DAY * 1000), expiresAt: null });
+
+    const service = replica();
+    // The memory store counts `null` as smaller than any date and would delete the key; MongoDB and SQL keep it
+    service.deleteRetiredJwks = vi.fn();
+    await service.startJwksRotation();
+    await service.onModuleDestroy();
+    await burst(sign);
+    expect(db.jwks).toHaveLength(2);
+  });
+
+  it('is minted once per replica at most, and not again on the next runs', async () => {
+    const { db, replica, sign } = await realInstance();
+    await sign();
+    db.jwks[0].expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+    const [first, second] = [replica(), replica()];
+
+    await Promise.all([first.renewSigningJwk(), second.renewSigningJwk()]);
+    const minted = db.jwks.length - 1;
+    expect(minted).toBeGreaterThanOrEqual(1);
+    expect(minted).toBeLessThanOrEqual(2);
+
+    await first.renewSigningJwk();
+    await second.renewSigningJwk();
+    expect(db.jwks).toHaveLength(1 + minted);
+  });
+
+  /**
+   * @regression   SEC-168 — an installation whose keys had already piled up stayed broken: Better-Auth read 100 expired
+   *   keys, did not see the live one behind them and minted a key for every JWT.
+   * @seen-failing Drop the deleteSupersededJwks() call from CoreBetterAuthService.startJwksRotation()
+   *   (src/core/modules/better-auth/core-better-auth.service.ts) — registered as mutation
+   *   `jwt-key-pile-never-heals` in tests/regression-mutations.json.
+   */
+  it('heals an installation whose keys already piled up, and keeps the keys that may still verify', async () => {
+    const { db, replica, sign } = await realInstance();
+    await burst(sign);
+    expect(db.jwks).toHaveLength(150);
+    const now = Date.now();
+    db.jwks.forEach((key, index) =>
+      Object.assign(key, {
+        createdAt: new Date(now - 30 * DAY * 1000 + index),
+        expiresAt: new Date(now - 1000 + index),
+      }),
+    );
+    const last = db.jwks[149].id;
+    // Better-Auth reads the first 100 only, all expired: it mints a key for every JWT
+    await sign();
+    await sign();
+    expect(db.jwks).toHaveLength(152);
+
+    const service = replica();
+    await service.startJwksRotation();
+    await service.onModuleDestroy();
+    expect(db.jwks.map((key) => key.id)).toContain(last);
+    expect(db.jwks).toHaveLength(4);
+    await burst(sign);
+    expect(db.jwks).toHaveLength(4);
+  });
+
+  /**
+   * @regression   SEC-168 — with more than 100 live keys Better-Auth signs with the newest of the 100 it reads, not with
+   *   the newest one stored: the clean-up deleted that key and the JWTs of the last minutes were refused.
+   * @seen-failing Do not spare the key Better-Auth signs with in CoreBetterAuthService.deleteSupersededJwks()
+   *   (src/core/modules/better-auth/core-better-auth.service.ts) — registered as mutation
+   *   `jwt-key-pile-loses-signing-key` in tests/regression-mutations.json.
+   */
+  it('keeps the key Better-Auth signs with, also when it is not the newest one', async () => {
+    const { db, replica, sign } = await realInstance();
+    await burst(sign);
+    db.jwks.forEach((key, index) => Object.assign(key, { createdAt: new Date(Date.now() - 5 * DAY * 1000 + index) }));
+    const signing = ((await sign()) as any).kid;
+    expect(signing).toBe(db.jwks[99].id);
+    const newest = db.jwks[149].id;
+
+    await replica().deleteSupersededJwks();
+    expect(db.jwks.map((key) => key.id)).toEqual([signing, newest]);
+  });
+
+  it('deletes no key of a healthy rotation, of the last day or of another algorithm', async () => {
+    // One key a day and 50 days of grace: the most assertJwksRotation() lets through
+    const healthy = await realInstance(DAY, 50 * DAY);
+    await healthy.burst(60);
+    healthy.db.jwks.forEach((key, index) =>
+      Object.assign(key, { createdAt: new Date(Date.now() - (60 - index) * DAY * 1000) }),
+    );
+    await healthy.replica().deleteSupersededJwks();
+    expect(healthy.db.jwks).toHaveLength(60);
+
+    const young = await realInstance(HOUR);
+    await young.burst(80);
+    young.db.jwks.forEach((key) => Object.assign(key, { createdAt: new Date(Date.now() - 20 * HOUR * 1000) }));
+    await young.replica().deleteSupersededJwks();
+    expect(young.db.jwks).toHaveLength(80);
+
+    const { burst: mint, db, replica } = await realInstance();
+    await mint(80);
+    db.jwks.forEach((key, index) => Object.assign(key, { createdAt: new Date(Date.now() - 5 * DAY * 1000 + index) }));
+    Object.assign(db.jwks[0], { alg: 'RS256' });
+    const kept = [db.jwks[0].id, db.jwks[79].id];
+    await replica().deleteSupersededJwks();
+    expect(db.jwks.map((key) => key.id)).toEqual(kept);
+  });
+
+  it('waits while the current key lasts, also with an interval shorter than the lead time', async () => {
+    const long = await realInstance();
+    await long.sign();
+    await long.replica().renewSigningJwk();
+    expect(long.db.jwks).toHaveLength(1);
+
+    const short = await realInstance(HOUR);
+    await short.sign();
+    await short.replica().renewSigningJwk();
+    expect(short.db.jwks).toHaveLength(1);
+    short.db.jwks[0].expiresAt = new Date(Date.now() + 20 * 60 * 1000);
+    await short.replica().renewSigningJwk();
+    await short.replica().renewSigningJwk();
+    expect(short.db.jwks).toHaveLength(2);
   });
 });

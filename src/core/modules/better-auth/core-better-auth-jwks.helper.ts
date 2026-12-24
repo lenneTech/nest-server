@@ -3,6 +3,22 @@ import type { JWK } from 'jose';
 /** The grace period Better-Auth uses for its own `/jwks` endpoint when none is configured: 30 days, in seconds. */
 export const DEFAULT_JWKS_GRACE_PERIOD = 30 * 24 * 60 * 60;
 
+/**
+ * How long before its expiry the current signing key gets a successor (12.22.0), in seconds. Longer than the 15 minutes
+ * between two runs of the upkeep, so a failed run has further attempts. An interval below two hours takes half of it.
+ */
+export const JWKS_RENEW_BEFORE = 60 * 60;
+
+/**
+ * Stored signing keys from which on the upkeep deletes the superseded ones (12.22.0). Below the 100
+ * Better-Auth reads, and above what a rotation keeps at once, except with an interval of a few hours and a grace period
+ * near the limit of {@link assertJwksRotation}.
+ */
+export const JWKS_PILE = 75;
+
+/** A superseded key stays at least this long, whatever the interval, in seconds: 1 day. The grace period may be shorter. */
+export const JWKS_SUPERSEDED_MIN_AGE = 24 * 60 * 60;
+
 /** Algorithm of a key saved before Better-Auth stored `alg` next to it, as its JWT plugin reads it. */
 const ALGORITHM_BY_CURVE: Record<string, string> = { Ed25519: 'EdDSA', 'P-256': 'ES256', 'P-521': 'ES512' };
 

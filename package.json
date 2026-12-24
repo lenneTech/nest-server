@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "12.21.0",
+  "version": "12.22.0",
   "type": "module",
   "description": "Server framework in TypeScript on top of NestJS: GraphQL and REST APIs on MongoDB, PostgreSQL, MySQL or MariaDB, with authentication, field-level permissions, multi-tenancy, offline sync and an AI assistant.",
   "keywords": [
@@ -120,7 +120,7 @@
     "@nestjs/terminus": "12.2.1",
     "@nestjs/throttler": "6.8.0",
     "@tus/file-store": "2.1.2",
-    "@tus/server": "2.4.7",
+    "@tus/server": "2.4.8",
     "@types/supertest": "7.2.1",
     "bcrypt": "6.0.0",
     "busboy": "1.6.0",
@@ -176,7 +176,7 @@
     "ioredis": ">=5.0.0 <7",
     "kysely": ">=0.29.0 <0.30.0",
     "mongodb": ">=7.9.1 <8",
-    "mongoose": ">=9.13.0 <10",
+    "mongoose": ">=9.13.5 <10",
     "mysql2": ">=3.26.0 <4",
     "pg": ">=8.23.0 <9",
     "typeorm": ">=1.1.0 <2"
@@ -247,9 +247,9 @@
     }
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "3.1196.0",
-    "@aws-sdk/lib-storage": "3.1196.0",
-    "@aws-sdk/s3-request-presigner": "3.1196.0",
+    "@aws-sdk/client-s3": "3.1197.0",
+    "@aws-sdk/lib-storage": "3.1197.0",
+    "@aws-sdk/s3-request-presigner": "3.1197.0",
     "@better-auth/core": "1.7.31",
     "@better-auth/passkey": "1.7.31",
     "@modelcontextprotocol/client": "2.6.0",
@@ -276,9 +276,9 @@
     "@types/passport": "1.0.17",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
-    "ai": "7.1.18",
+    "ai": "7.1.20",
     "better-auth": "1.7.31",
-    "bullmq": "6.9.0",
+    "bullmq": "6.9.1",
     "cross-env": "10.1.0",
     "drizzle-orm": "1.0.0-rc.5",
     "ioredis": "6.2.0",

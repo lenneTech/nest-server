@@ -180,7 +180,7 @@ describe('synchronized models', () => {
      * @regression   DEV-3901 — Mongoose's UUID type refused $gt/$gte/$lt/$lte up to 9.13.5, so a pull's keyset
      *   `(syncAt, _id)` could not be continued for a uuidv7 model on MongoDB: a page boundary inside one server
      *   millisecond answered 503. mongoose 9.13.6 casts the four operators itself, so the e2e contract suite no longer
-     *   reaches the defect; the peer range (`>=9.13.0`) still admits the versions that refuse them, which this case
+     *   reaches the defect; the peer range (`>=9.13.5`) still admits the versions that refuse them, which this case
      *   restores by removing the four handlers from the UUID type.
      * @seen-failing Drop the allowUuidRanges() call from applySyncSchema() in
      *   src/core/common/persistence/mongo/sync-schema.plugin.ts — registered as mutation `sync-uuid-range-refused` in
