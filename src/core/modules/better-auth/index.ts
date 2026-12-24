@@ -61,3 +61,5 @@ export * from './core-better-auth.module.js';
 // `CoreBetterAuthModule.getTokenServiceInstance()`.
 export * from './core-better-auth.resolver.js';
 export * from './core-better-auth.service.js';
+export * from './no-auth-roles.guard.js';
+export * from './no-auth-roles.module.js';

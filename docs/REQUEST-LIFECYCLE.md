@@ -832,8 +832,14 @@ the caller's own entries.
 Before 11.36.5 the guard returned early and `request.user` stayed unset. That mattered **only in
 legacy-JWT deployments**: with Better-Auth enabled, `CoreBetterAuthMiddleware` is applied via
 `forRoutes('(.*)')` and had already set `request.user` before any guard ran. `BetterAuthRolesGuard`
-keeps its early return for exactly that reason — it only runs when Better-Auth is enabled, where the
-middleware has already done the work.
+keeps its early return for exactly that reason — where Better-Auth is enabled, the middleware has
+already done the work.
+
+**Without an auth module (12.21.0).** With Better-Auth off and no legacy Auth module, `NoAuthRolesGuard` (a
+`BetterAuthRolesGuard`) enforces `@Roles()`: nobody can sign in, so every route asking for more than `S_EVERYONE`
+answers 401 unless the project sets `request.user` itself. A guard the application provides under
+`ROLE_GUARD` decides instead; `NoAuthRolesGuard` calls it. `security.rolesGuardWithoutAuth: false` switches it off; the boot then logs a `SECURITY WARNING` with the
+routes that are public. Before, all of them were.
 
 Two consequences worth knowing when you own a public endpoint:
 
@@ -1843,6 +1849,7 @@ All security features are configured in `config.env.ts` under the `security` key
 | `security.mapAndValidatePipe` | `boolean \| object` | `true` | Enable input validation |
 | `security.mapAndValidatePipe.nonWhitelistedFields` | `'strip' \| 'error' \| false` | `'strip'` | Whitelist behavior |
 | `security.mongooseCastErrorFilter` | `boolean` | `true` | Malformed request ids answer 404 / 400 instead of 500 |
+| `security.rolesGuardWithoutAuth` | `boolean` | `true` | Enforce `@Roles()` when no auth module is active; `false` leaves such routes public (boot warning) |
 
 ### Safety Net — Mongoose Plugins
 

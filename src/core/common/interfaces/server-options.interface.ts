@@ -4342,6 +4342,21 @@ export interface IServerOptions {
     translateResponseInterceptor?: boolean;
 
     /**
+     * Enforce `@Roles()` in an application without an auth module (Better-Auth switched off, no legacy Auth module).
+     * Nobody can sign in there, so every route that asks for more than `S_EVERYONE` answers 401, unless the project
+     * sets `request.user` itself (a middleware, or a guard of the root module) — then that user's roles are checked.
+     * A roles guard the application provides under `ROLE_GUARD` decides instead; this one calls it. No effect while an
+     * auth module is active.
+     *
+     * SECURITY: `false` leaves `@Roles()` unenforced — every route is PUBLIC unless a guard of the project checks it. The
+     * boot then logs a `SECURITY WARNING` naming the routes. Only for a project whose own guard decides access.
+     *
+     * @default true (before 12.21.0 such routes were public)
+     * @since 12.21.0
+     */
+    rolesGuardWithoutAuth?: boolean;
+
+    /**
      * Who may call a route, as `@Roles()` on the handler and on its controller / resolver decide it — the same rule
      * for REST, GraphQL, AI agent functions, MCP tools taken from a route (`rolesOfRoute()`), the API-token check and
      * the Swagger document (12.17.0).

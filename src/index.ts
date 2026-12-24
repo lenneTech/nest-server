@@ -215,6 +215,7 @@ export * from './core/modules/auth/exceptions/legacy-auth-disabled.exception.js'
 export * from './core/modules/auth/guards/auth.guard.js';
 export * from './core/modules/auth/helpers/legacy-endpoints.helper.js';
 export * from './core/modules/auth/guards/legacy-auth-rate-limit.guard.js';
+export * from './core/modules/auth/guards/role-guard.token.js';
 export * from './core/modules/auth/guards/roles-guard-registry.js';
 export * from './core/modules/auth/guards/roles.guard.js';
 export * from './core/modules/auth/inputs/core-auth-sign-in.input.js';

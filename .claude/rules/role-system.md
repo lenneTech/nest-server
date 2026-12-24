@@ -419,6 +419,14 @@ self (unchanged). Never compare ids yourself in a new guard — call `grantsSelf
 `roles-guard-ignores-self`, `self-check-stringifies-object-id`, `tenant-guard-bypasses-route-roles`, `api-token-bypasses-route-roles`,
 `tenant-guard-self-drops-context`, `route-roles-malformed-metadata-opens`, `route-roles-restricted-merges-class`).
 
+## Without an auth module (12.21.0)
+
+With Better-Auth off and no legacy Auth module, `NoAuthRolesGuard` enforces `@Roles()`: 401 for everything above
+`S_EVERYONE` unless the project sets `request.user`. Before, all of it was public. A guard under
+`ROLE_GUARD` decides instead and is CALLED, never assumed to run: a provider without `APP_GUARD` runs nowhere, and
+trusting it opened every route (mutation `roles-without-auth-trusts-provided-guard`); `security.rolesGuardWithoutAuth: false` switches it off and makes the boot log a `SECURITY WARNING`. Never set
+it to get a 401 out of the way: declare the route `S_EVERYONE`, or authenticate the caller.
+
 ## Role Decorators
 
 - `@Roles(RoleEnum.ADMIN)` - Method-level authorization
