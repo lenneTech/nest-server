@@ -19,8 +19,43 @@
  * restrictions" — see `checkRestricted()` for how that is handled.
  */
 
+/**
+ * The registry, with entries that may be resolved on first read.
+ *
+ * `type: () => Inner` is called while the OUTER class is being defined. When `Inner` is declared further down the
+ * same file, or sits on the other end of an import cycle, it does not exist yet. The entry is then deferred: storing
+ * what was available at that moment (the arrow function, or `undefined`) left the nested value without its class, so
+ * `@Restricted` on its fields was not enforced and `CombinedFilterInput.filters` could not be read at all.
+ */
+class NestedTypeRegistry extends Map<string, any> {
+  private readonly deferred = new Map<string, () => any>();
+
+  /** Record a type that does not exist yet; `resolve` answers `undefined` for as long as it does not. */
+  defer(key: string, resolve: () => any): void {
+    super.set(key, undefined);
+    this.deferred.set(key, resolve);
+  }
+
+  override get(key: string): any {
+    const resolve = this.deferred.get(key);
+    if (resolve) {
+      const type = resolve();
+      if (type === undefined) {
+        return undefined;
+      }
+      this.set(key, type);
+    }
+    return super.get(key);
+  }
+
+  override set(key: string, type: any): this {
+    this.deferred.delete(key);
+    return super.set(key, type);
+  }
+}
+
 /** Key: `${className}.${propertyName}` — value: the declared (element) type. */
-export const nestedTypeRegistry = new Map<string, any>();
+export const nestedTypeRegistry = new NestedTypeRegistry();
 
 /**
  * The class a property of `ownerClass` declares, or `undefined` when nothing recorded it.

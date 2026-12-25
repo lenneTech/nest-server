@@ -10,7 +10,7 @@
  */
 import { existsSync, readdirSync, statSync } from 'fs';
 import { join, relative } from 'path';
-import { Project, SyntaxKind } from 'ts-morph';
+import type { Project } from 'ts-morph';
 
 import type {
   EffectiveEndpoint,
@@ -27,6 +27,14 @@ import type {
   SecurityWarning,
   WarningsByType,
 } from './interfaces/permissions.interface';
+
+/**
+ * ts-morph, loaded with the first scan. It brings the TypeScript compiler (about 65 MB of memory), and this file is
+ * part of the package barrel, so a static import made every application pay for it.
+ */
+function tsMorph(): typeof import('ts-morph') {
+  return require('ts-morph');
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public API
@@ -330,7 +338,7 @@ export function scanPermissions(
 
   log('Scanning permissions...');
 
-  const project = new Project({ compilerOptions: { allowJs: true }, skipAddingFilesFromTsConfig: true });
+  const project = new (tsMorph().Project)({ compilerOptions: { allowJs: true }, skipAddingFilesFromTsConfig: true });
   const modulesDir = join(projectPath, 'src', 'server', 'modules');
   const objectsDir = join(projectPath, 'src', 'server', 'common', 'objects');
 
@@ -862,6 +870,7 @@ export function parseEndpointPermissions(sourceFile: any, filePath: string): End
  * Parse field permissions from a class property, checking @UnifiedField and @Restricted decorators.
  */
 export function parseFieldPermission(prop: any): FieldPermission {
+  const { SyntaxKind } = tsMorph();
   const fieldName = prop.getName();
   let roles = '*(none)*';
   let description: string | undefined;

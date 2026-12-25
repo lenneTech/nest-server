@@ -59,6 +59,14 @@ interface StateEntry {
 const INVENTORY: StateEntry[] = [
   {
     because:
+      'The nested types @UnifiedField could not read yet while their owner was being defined (11.49.3); each entry '
+      + 'leaves on its first read. Filled from the code alone, so two replicas resolve the identical classes.',
+    classification: 'derived',
+    file: 'common/decorators/nested-type.registry.ts',
+    name: 'deferred',
+  },
+  {
+    because:
       'When this process last logged a database outage per cause (11.47.0), so an outage that fails every request '
       + 'writes one line per cause and ten seconds instead of one per request. One entry per cause name or code, a '
       + 'set the classification fixes; every replica logs for itself, which is what a reader of its log needs. Nothing '
