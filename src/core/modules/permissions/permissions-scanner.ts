@@ -9,8 +9,9 @@
  * All functions are standalone and framework-agnostic.
  */
 import { existsSync, readdirSync, statSync } from 'fs';
+import { createRequire } from 'module';
 import { join, relative } from 'path';
-import { Project, SyntaxKind } from 'ts-morph';
+import type { Project } from 'ts-morph';
 
 import type {
   EffectiveEndpoint,
@@ -27,6 +28,19 @@ import type {
   SecurityWarning,
   WarningsByType,
 } from './interfaces/permissions.interface.js';
+
+import { callerDirectory } from '../../common/helpers/module-location.helper.js';
+
+const requireHere = createRequire(join(callerDirectory(), 'permissions-scanner.js'));
+
+/**
+ * ts-morph, loaded with the first scan. It brings the TypeScript compiler (about 65 MB of memory), and this file is
+ * part of the package barrel, so a static import made every application pay for it. The exported functions are
+ * synchronous, hence `createRequire()` instead of `import()`; ts-morph is a CommonJS package.
+ */
+function tsMorph(): typeof import('ts-morph') {
+  return requireHere('ts-morph');
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public API
@@ -330,7 +344,7 @@ export function scanPermissions(
 
   log('Scanning permissions...');
 
-  const project = new Project({ compilerOptions: { allowJs: true }, skipAddingFilesFromTsConfig: true });
+  const project = new (tsMorph().Project)({ compilerOptions: { allowJs: true }, skipAddingFilesFromTsConfig: true });
   const modulesDir = join(projectPath, 'src', 'server', 'modules');
   const objectsDir = join(projectPath, 'src', 'server', 'common', 'objects');
 
@@ -862,6 +876,7 @@ export function parseEndpointPermissions(sourceFile: any, filePath: string): End
  * Parse field permissions from a class property, checking @UnifiedField and @Restricted decorators.
  */
 export function parseFieldPermission(prop: any): FieldPermission {
+  const { SyntaxKind } = tsMorph();
   const fieldName = prop.getName();
   let roles = '*(none)*';
   let description: string | undefined;

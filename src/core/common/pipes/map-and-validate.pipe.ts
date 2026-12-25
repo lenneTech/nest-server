@@ -807,6 +807,10 @@ export class MapAndValidatePipe implements PipeTransform {
       const plainObj = originalPlainValue || value;
 
       if (this.nonWhitelistedFieldsMode === 'strip') {
+        // Stripping deletes from the object every parameter of the call shares. NestJS reads all parameters in the
+        // same tick it starts their pipes, so wait one: `@Args('x') x` next to `@Args() args` (or `@Query('x')` next
+        // to `@Query() dto`) was read after its key had been stripped and arrived undefined.
+        await Promise.resolve();
         processNonWhitelistedFields(plainObj, metatype, 'strip');
 
         if (DEBUG_VALIDATION) {

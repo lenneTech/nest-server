@@ -1,7 +1,10 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "module": "preserve",
+    "moduleResolution": "bundler",
     "noEmit": true,
+    "rootDir": "../..",
     "skipLibCheck": true
   },
   "include": ["./**/*.ts"],

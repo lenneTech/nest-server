@@ -11312,6 +11312,28 @@
         "tests/better-auth-two-factor-otp.e2e-spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "unified-field-forward-type-recorded-early",
+      "defect": "12.22.2 \u2014 a nested type declared further down the file or on an import cycle was recorded before it existed: @Restricted on its fields was not enforced and combinedFilter answered 500.",
+      "file": "src/core/common/decorators/unified-field.decorator.ts",
+      "find": "    const isDeferredType = isTypeFactory && (baseType === undefined || baseType === userType);\n",
+      "replace": "    const isDeferredType = false && isTypeFactory;\n",
+      "specs": [
+        "tests/unit/forward-declared-nested-type.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "strip-before-named-parameters-read",
+      "defect": "12.22.2 \u2014 the pipe stripped unknown keys from the arguments all parameters share before NestJS had read the named ones, so @Args('x') beside @Args() arrived undefined.",
+      "file": "src/core/common/pipes/map-and-validate.pipe.ts",
+      "find": "        await Promise.resolve();\n",
+      "replace": "",
+      "specs": [
+        "tests/named-args-beside-args-type.e2e-spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

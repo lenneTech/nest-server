@@ -454,6 +454,20 @@ export function UnifiedField(opts: UnifiedFieldOptions = {}): PropertyDecorator 
         ? resolvedType[0] // Extract item type from [ItemType]
         : resolvedType; // Use as-is
 
+    // A factory naming a class that does not exist yet — declared further down the file (it throws) or on an import
+    // cycle (it answers undefined) — is asked again when the type is first needed, never recorded as it is now.
+    const isTypeFactory = typeof userType === 'function' && !(userType.prototype?.constructor === userType);
+    const isDeferredType = isTypeFactory && (baseType === undefined || baseType === userType);
+    const deferredType = (): any => {
+      let type: any;
+      try {
+        type = (userType as () => any)();
+      } catch {
+        return undefined;
+      }
+      return isArrayField && Array.isArray(type) && type.length === 1 ? type[0] : type;
+    };
+
     // Prepare merged options
     const gqlOpts: FieldOptions = { ...opts.gqlOptions };
     const swaggerOpts: ApiPropertyOptions & { enumName?: string } = { ...opts.swaggerApiOptions };
@@ -609,13 +623,19 @@ export function UnifiedField(opts: UnifiedFieldOptions = {}): PropertyDecorator 
       }
       // Check if it's a primitive, if not apply transform
       else if (!isPrimitive(baseType) && !normalizedEnum && !isGraphQLScalar(baseType)) {
-        Type(() => baseType)(target, propertyKey);
+        Type(() => (isDeferredType ? deferredType() : baseType))(target, propertyKey);
         ValidateNested({ each: isArrayField })(target, propertyKey);
 
         // Store nested type info in registry for use in MapAndValidatePipe
         const className = target.constructor.name;
         const registryKey = `${className}.${String(propertyKey)}`;
-        nestedTypeRegistry.set(registryKey, baseType);
+        // `type: () => [X]` without isArray is an array the compiler did not tell us about (`items: X[] | null`)
+        const itemType = (type: any): any => (Array.isArray(type) && type.length === 1 ? type[0] : type);
+        if (isDeferredType) {
+          nestedTypeRegistry.defer(registryKey, () => itemType(deferredType()));
+        } else {
+          nestedTypeRegistry.set(registryKey, itemType(baseType));
+        }
       }
     }
 

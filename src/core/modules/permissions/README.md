@@ -75,7 +75,7 @@ Follows the [Boolean Shorthand Pattern](/.claude/rules/configurable-features.md)
 
 ## How It Works
 
-1. **Lazy scanning**: The first request to `/permissions` triggers a full scan using [ts-morph](https://ts-morph.com/) to parse TypeScript AST
+1. **Lazy scanning**: The first request to `/permissions` triggers a full scan using [ts-morph](https://ts-morph.com/) to parse TypeScript AST. ts-morph (about 65 MB of memory with the TypeScript compiler) is loaded with that scan, not at application start
 2. **Caching**: Results are cached in memory until a `.ts` file changes in `src/server/`
 3. **File watching**: A recursive `fs.watch` on `src/server/` invalidates the cache on changes
 4. **Inheritance resolution**: Walks `node_modules/@lenne.tech/nest-server` to resolve inherited fields from `Core*` base classes
