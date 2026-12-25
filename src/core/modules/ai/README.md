@@ -173,9 +173,11 @@ export class AiProvidersModule implements OnModuleInit {
 
 Then create a connection with `providerType: 'claude-cli'`. The provider invokes
 `claude -p --output-format json --tools "" --system-prompt <orchestrator-prompt>`:
-Claude Code runs **with all of its own tools disabled**, so it cannot read files or
-run shell commands — it is a pure text generator and the orchestrator emulates tool
-calling and executes tools itself through `CrudService` with the caller's permissions.
+Claude Code runs **with all of its own tools disabled**, so it cannot run shell
+commands — it is a pure text generator and the orchestrator emulates tool calling and
+executes tools itself through `CrudService` with the caller's permissions. The CLI
+still replaces `@path` in a prompt with the content of that file, so the provider sends
+every `@` as `＠` (U+FF20) and turns it back in the answer.
 `spawn` uses an argument array (no shell), the conversation is piped via stdin, and
 the child runs in a temp dir so no `CLAUDE.md`/settings leak into the context. See
 `ClaudeCliProvider` for the full security model and the optional `ai.claudeCli` config.
