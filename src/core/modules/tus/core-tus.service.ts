@@ -913,14 +913,38 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
     });
 
     // Every caller of getServer().handle() — the core controller and any project controller — gets
-    // the response normalised before @tus/server writes to it. See normalizeEndCallback().
+    // the response normalised before @tus/server writes to it, and the request executed with its own
+    // method. See normalizeEndCallback() and ignoreMethodOverride().
     const handle = server.handle.bind(server);
     server.handle = (req, res) => {
+      this.ignoreMethodOverride(req);
       this.normalizeEndCallback(res);
       return handle(req, res);
     };
 
     return server;
+  }
+
+  /**
+   * Removes `X-HTTP-Method-Override`, so a request is executed with the method it was authorized with.
+   *
+   * @tus/server executes the method this header names since 2.4.9. The guards have decided on the request's own
+   * method by then, and `OPTIONS` is public on the tus routes (the CORS preflight carries no credentials): an anonymous
+   * `OPTIONS` naming `POST` created an upload. Earlier versions of @tus/server 2 ignored the header, so nothing that
+   * worked before stops working. Taken out of `rawHeaders` too, because @tus/server reads either.
+   */
+  protected ignoreMethodOverride(req: any): void {
+    const name = 'x-http-method-override';
+    if (!req?.headers || !(name in req.headers)) {
+      return;
+    }
+    delete req.headers[name];
+    const raw: string[] = req.rawHeaders ?? [];
+    for (let i = raw.length - 2; i >= 0; i -= 2) {
+      if (raw[i].toLowerCase() === name) {
+        raw.splice(i, 2);
+      }
+    }
   }
 
   /**
