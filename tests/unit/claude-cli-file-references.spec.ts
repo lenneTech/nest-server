@@ -63,33 +63,37 @@ describe('ClaudeCliProvider, file references in the prompt', () => {
     expect(answer.text).toBe('Schreib an kai@example.org');
   });
 
-  it('switches attachments off, and keeps an answer whole whose packet ends inside a character', async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'claude-cli-'));
-    const command = join(folder, 'claude');
-    // A stand-in for the CLI: `＠` is EF BC A0 in UTF-8 and leaves in two packets
-    writeFileSync(
-      command,
-      [
-        '#!/bin/sh',
-        'cat > /dev/null',
-        `printf '{"subtype":"success","result":"%s kai\\357' "$CLAUDE_CODE_DISABLE_ATTACHMENTS"`,
-        'sleep 0.3',
-        `printf '\\274\\240example.org"}'`,
-      ].join('\n'),
-    );
-    chmodSync(command, 0o755);
-    class StandInProvider extends ClaudeCliProvider {
-      protected override getBinary(): string {
-        return command;
+  // The stand-in for the CLI is a shell script, which Windows cannot start
+  it.skipIf(process.platform === 'win32')(
+    'switches attachments off, and keeps an answer whole whose packet ends inside a character',
+    async () => {
+      const folder = mkdtempSync(join(tmpdir(), 'claude-cli-'));
+      const command = join(folder, 'claude');
+      // A stand-in for the CLI: `＠` is EF BC A0 in UTF-8 and leaves in two packets
+      writeFileSync(
+        command,
+        [
+          '#!/bin/sh',
+          'cat > /dev/null',
+          `printf '{"subtype":"success","result":"%s kai\\357' "$CLAUDE_CODE_DISABLE_ATTACHMENTS"`,
+          'sleep 0.3',
+          `printf '\\274\\240example.org"}'`,
+        ].join('\n'),
+      );
+      chmodSync(command, 0o755);
+      class StandInProvider extends ClaudeCliProvider {
+        protected override getBinary(): string {
+          return command;
+        }
       }
-    }
 
-    try {
-      const answer = await new StandInProvider(CONNECTION).chat([{ content: 'Frage', role: 'user' }], []);
+      try {
+        const answer = await new StandInProvider(CONNECTION).chat([{ content: 'Frage', role: 'user' }], []);
 
-      expect(answer.text).toBe('1 kai@example.org');
-    } finally {
-      rmSync(folder, { force: true, recursive: true });
-    }
-  });
+        expect(answer.text).toBe('1 kai@example.org');
+      } finally {
+        rmSync(folder, { force: true, recursive: true });
+      }
+    },
+  );
 });
