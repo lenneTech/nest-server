@@ -5072,6 +5072,17 @@
         "tests/unit/ai-mcp-oauth-client-prune.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "unified-field-forward-type-recorded-early",
+      "defect": "11.49.3 \u2014 a nested type declared further down the file or on an import cycle was recorded before it existed: @Restricted on its fields was not enforced and combinedFilter answered 500.",
+      "file": "src/core/common/decorators/unified-field.decorator.ts",
+      "find": "    const isDeferredType = isTypeFactory && (baseType === undefined || baseType === userType);\n",
+      "replace": "    const isDeferredType = false && isTypeFactory;\n",
+      "specs": [
+        "tests/unit/forward-declared-nested-type.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }
