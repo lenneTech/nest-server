@@ -2128,6 +2128,28 @@
       "driverSpecific": false
     },
     {
+      "id": "tus-method-override-honoured",
+      "defect": "@tus/server 2.4.9 executes the method named in X-HTTP-Method-Override after the guards decided on the request's own one: an anonymous OPTIONS (the public CORS preflight route) naming POST creates an upload.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "      this.ignoreMethodOverride(req);\n",
+      "replace": "",
+      "specs": [
+        "tests/tus-method-override.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "claude-cli-file-references-kept",
+      "defect": "`claude -p` replaces `@path` in its prompt with the content of that file, even without tools, so foreign text in a conversation chooses which local file is sent to the model provider.",
+      "file": "src/core/modules/ai/providers/claude-cli.provider.ts",
+      "find": "    return text.replaceAll('@', '\\uFF20');",
+      "replace": "    return text;",
+      "specs": [
+        "tests/unit/claude-cli-file-references.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "tus-termination-flag-ignored",
       "defect": "`tus.termination: false` is only logged: the store keeps advertising the extension and DELETE keeps removing uploads, because @tus/server consults no extension flag itself.",
       "file": "src/core/modules/tus/core-tus.service.ts",

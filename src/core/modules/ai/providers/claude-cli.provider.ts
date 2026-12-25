@@ -38,6 +38,13 @@ import { ResolvedAiConnection } from '../interfaces/resolved-ai-connection.inter
  * - `spawn` is called with an **argument array (never a shell string)**, so prompt
  *   content can never be interpreted as a shell command (no command injection).
  * - The conversation is written to **stdin**, not passed as an argv element.
+ * - Every `@` in the conversation and the system prompt goes out as `＠` (U+FF20) and
+ *   comes back as `@` in the answer: `claude -p` replaces `@path` in its prompt with the
+ *   content of that file, even with `--tools ""`, so foreign text in the prompt would
+ *   choose which local file reaches the model provider. `CLAUDE_CODE_DISABLE_ATTACHMENTS`
+ *   is the CLI's own switch for the same, as a second layer.
+ * - The transcript always starts with a role label. A prompt whose very first character is
+ *   `/` would run as a CLI command.
  * - The child runs in a neutral working directory ({@link tmpdir}) so no project
  *   `CLAUDE.md`/settings are auto-discovered into the context.
  * - `--system-prompt` **replaces** Claude Code's default agent prompt with the
@@ -78,12 +85,12 @@ export class ClaudeCliProvider implements ILlmProvider {
       .map((m) => `${this.labelFor(m.role)}:\n${m.content}`)
       .join('\n\n');
 
-    const args = this.buildArgs(system, options);
+    const args = this.buildArgs(this.withoutFileReferences(system), options);
     const timeoutMs = options?.timeoutMs ?? this.defaultTimeoutMs;
 
     let stdout: string;
     try {
-      stdout = await this.run(args, transcript, timeoutMs);
+      stdout = await this.run(args, this.withoutFileReferences(transcript), timeoutMs);
     } catch (err) {
       this.logger.warn(`Claude CLI invocation for "${this.connection.name}" failed: ${(err as Error).message}`);
       throw new ServiceUnavailableException(ErrorCode.AI_PROVIDER_ERROR);
@@ -111,7 +118,7 @@ export class ClaudeCliProvider implements ILlmProvider {
     const completionTokens = parsed.usage?.output_tokens;
     return {
       raw: parsed,
-      text: parsed.result,
+      text: parsed.result.replaceAll('\uFF20', '@'),
       usage: {
         completionTokens,
         promptTokens,
@@ -169,6 +176,11 @@ export class ClaudeCliProvider implements ILlmProvider {
     return ConfigService.get<string>('ai.claudeCli.bin') || 'claude';
   }
 
+  /** The CLI reads the file named behind an `@`, so none leaves in the prompt (see "Security model"). */
+  protected withoutFileReferences(text: string): string {
+    return text.replaceAll('@', '\uFF20');
+  }
+
   /** Render a transcript label for a non-system message role. */
   protected labelFor(role: LlmMessage['role']): string {
     if (role === 'assistant') {
@@ -187,7 +199,7 @@ export class ClaudeCliProvider implements ILlmProvider {
    */
   protected run(args: string[], input: string, timeoutMs: number): Promise<string> {
     return new Promise<string>((resolve, reject) => {
-      const env = { ...process.env };
+      const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' };
       if (this.connection.apiKey) {
         env.ANTHROPIC_API_KEY = this.connection.apiKey;
       }
@@ -206,7 +218,9 @@ export class ClaudeCliProvider implements ILlmProvider {
         }
       }, timeoutMs);
 
-      child.stdout.on('data', (chunk) => (stdout += chunk.toString()));
+      // A packet may end inside a character; `＠` has three bytes
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => (stdout += chunk));
       child.stderr.on('data', (chunk) => (stderr += chunk.toString()));
 
       child.on('error', (err) => {

@@ -203,6 +203,10 @@ TusModule.forRoot({
 - Upload-Length, Upload-Metadata, Upload-Offset, X-HTTP-Method-Override
 - X-Requested-With, X-Forwarded-Host, X-Forwarded-Proto, Forwarded
 
+`X-HTTP-Method-Override` is allowed in the preflight but has no effect (11.49.2+): a request runs with its own method, the
+one the guards decided on. `@tus/server` executes the named method since 2.4.9, and `OPTIONS` is public here, so an
+anonymous `OPTIONS` naming `POST` would have created an upload.
+
 The `allowedHeaders` option is only for **project-specific custom headers**.
 
 ### Upload URLs (11.42.9+)
