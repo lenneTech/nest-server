@@ -118,18 +118,19 @@ describe('publish.yml — npm Trusted Publishing (DEV-3143)', () => {
     }
   });
 
-  it('installs an npm that can do Trusted Publishing, pinned to a major, before the publish', () => {
+  it('installs an npm that can do Trusted Publishing, pinned to one exact version, before the publish', () => {
     const upgrade = stepIndex(/\brun: npm install -g npm@/);
     const spec = /\brun: npm install -g npm@(\S+)/.exec(STEPS[upgrade] ?? '')?.[1] ?? '';
     const nodeMajor = Number(/node-version: \[ ?(\d+)\.x ?\]/.exec(JOB)?.[1]);
 
     expect(upgrade).toBeGreaterThan(stepIndex(/\brun: node scripts\/check-without-mongodb\.mjs --package$/m));
     expect(upgrade).toBeLessThan(PUBLISH);
-    // `latest`, `next` or a caret/tilde range would let a new major in unseen.
-    expect(spec).toMatch(/^\d+$/);
-    // OIDC needs npm >= 11.5.1, which `npm@11` resolves to; npm 12 needs Node ^24.15.0.
-    expect(Number(spec)).toBeGreaterThanOrEqual(11);
-    expect(nodeMajor).toBeGreaterThanOrEqual(Number(spec) >= 12 ? 24 : 22);
+    // A tag, a major or a range would let an npm release into the job that publishes unseen.
+    expect(spec).toMatch(/^\d+\.\d+\.\d+$/);
+    const [major, minor, patch] = spec.split('.').map(Number);
+    // OIDC needs npm >= 11.5.1; npm 12 needs Node ^24.15.0.
+    expect(major * 1e6 + minor * 1e3 + patch).toBeGreaterThanOrEqual(11_005_001);
+    expect(nodeMajor).toBeGreaterThanOrEqual(major >= 12 ? 24 : 22);
   });
 
   it('lets setup-node pin the registry npm publishes to', () => {

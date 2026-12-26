@@ -124,3 +124,6 @@ export const MCP_MODERN_PROTOCOL_VERSION = '2026-07-28';
 // ---- agent functions (nestjs-ai plan §3) ----
 /** Metadata key of `@AiAgentFunction()` — the framework's extras on a `@nestjs/ai` agent function method. */
 export const AI_AGENT_FUNCTION_METADATA = 'lt:ai:agent-function';
+
+/** Reason given when a call is denied because its policies could not be evaluated */
+export const AI_TOOL_POLICY_UNAVAILABLE_REASON = 'The tool policy could not be evaluated, so the call was refused.';

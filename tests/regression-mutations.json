@@ -11499,6 +11499,83 @@
         "tests/unit/mail-error-recipient.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "ai-tool-policy-unreadable-allows",
+      "defect": "12.24.0 — a tool call ran without its policies when these could not be read.",
+      "file": "src/core/modules/ai/services/core-ai-tool-policy.service.ts",
+      "find": "      return { decision: 'deny', reason: AI_TOOL_POLICY_UNAVAILABLE_REASON };",
+      "replace": "      return undefined;",
+      "specs": [
+        "tests/unit/ai-tool-policy-fail-closed.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-tool-policy-invalid-pattern-skipped",
+      "defect": "12.24.0 — a deny or ask rule with a pattern that does not compile was skipped.",
+      "file": "src/core/modules/ai/services/core-ai-tool-policy.service.ts",
+      "find": "      return rule.action !== 'allow';",
+      "replace": "      return false;",
+      "specs": [
+        "tests/unit/ai-tool-policy-fail-closed.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-mcp-policy-error-allows",
+      "defect": "12.24.0 — over MCP a tool ran when a policy service threw, as if no policy existed.",
+      "file": "src/core/modules/ai/services/core-ai-mcp.service.ts",
+      "find": "      return { decision: 'deny', reason: AI_TOOL_POLICY_UNAVAILABLE_REASON };",
+      "replace": "      return undefined;",
+      "specs": [
+        "tests/unit/ai-tool-policy-fail-closed.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filter-regex-length-unlimited",
+      "defect": "12.24.0 — the length of a REGEX filter pattern was unlimited.",
+      "file": "src/core/common/helpers/filter.helper.ts",
+      "find": "const MAX_FILTER_PATTERN_LENGTH = 500;",
+      "replace": "const MAX_FILTER_PATTERN_LENGTH = 50_000;",
+      "specs": [
+        "tests/unit/filter-regex-pattern.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-chat-policy-error-allows",
+      "defect": "12.24.0 — in the chat a tool ran when a policy service threw, as if no policy existed.",
+      "file": "src/core/modules/ai/services/core-ai.service.ts",
+      "find": "        denied.push({ call, reason: AI_TOOL_POLICY_UNAVAILABLE_REASON });",
+      "replace": "",
+      "specs": [
+        "tests/unit/ai-tool-policy-fail-closed.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "ai-plan-mode-skips-policy",
+      "defect": "12.24.0 — plan mode ran a plan without asking the admin's tool policies.",
+      "file": "src/core/modules/ai/services/core-ai.service.ts",
+      "find": "      : await this.evaluateToolPolicies(planCalls, tools, run);",
+      "replace": "      : { asked: [], denied: [] };",
+      "specs": [
+        "tests/unit/ai-tool-policy-fail-closed.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filter-accepts-operators",
+      "defect": "12.24.0 — field and value of a filter could carry a MongoDB operator.",
+      "file": "src/core/common/helpers/filter.helper.ts",
+      "find": "    assertNoOperators(field, value);\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/filter-regex-pattern.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

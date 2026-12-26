@@ -108,6 +108,16 @@ describe('pnpm pin contract: GitHub workflows', () => {
       });
     });
 
+    // A tag of a third-party action can be moved to other code, which then runs with the job's permissions.
+    it(`${file}: pins every third-party action to a commit`, () => {
+      const used = [...content.matchAll(/^\s*(?:- )?uses:\s*(\S+)/gm)].map((match) => match[1]);
+      const thirdParty = used.filter((action) => !action.startsWith('./') && !action.startsWith('actions/'));
+
+      for (const action of thirdParty) {
+        expect(action).toMatch(/@[0-9a-f]{40}$/);
+      }
+    });
+
     it(`${file}: contains no hardcoded pnpm install or corepack usage`, () => {
       expect(content).not.toMatch(/npm\s+(?:install|i)\s+-g\s+pnpm@\d/);
       expect(content).not.toMatch(/corepack/i);

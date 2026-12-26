@@ -1,0 +1,13 @@
+# Keeps the pinned commits of the GitHub Actions current. npm packages are maintained by hand, see
+# .claude/rules/package-management.md.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
