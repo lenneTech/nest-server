@@ -90,6 +90,8 @@ export const AI_TOOL_GRANT_MODEL = 'AiToolGrant';
 export const AI_TOOL_POLICY_CLASS = 'AI_TOOL_POLICY_CLASS';
 /** Mongoose injection token. */
 export const AI_TOOL_POLICY_MODEL = 'AiToolPolicy';
+/** Reason given when a call is denied because its policies could not be evaluated */
+export const AI_TOOL_POLICY_UNAVAILABLE_REASON = 'The tool policy could not be evaluated, so the call was refused.';
 
 // ---- mcp oauth ----
 /** Default of `ai.mcp.refreshTokenIdleDays` (11.49.0): days a refresh token may lie unused before it is refused. */

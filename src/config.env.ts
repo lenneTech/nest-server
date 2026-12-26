@@ -248,7 +248,13 @@ const config: { [env: string]: IServerOptions } = {
         }
       : {}),
     compression: true,
-    cors: { allowAll: true },
+    // Only the configured frontend (appUrl, baseUrl) and the listed origins: a deployed development stage must not
+    // answer every website with credentials.
+    cors: {
+      allowedOrigins: process.env.CORS_ALLOWED_ORIGINS?.split(',')
+        .map((o) => o.trim())
+        .filter(Boolean),
+    },
     email: {
       defaultSender: {
         email: process.env.EMAIL_DEFAULT_SENDER || 'noreply@test.local',

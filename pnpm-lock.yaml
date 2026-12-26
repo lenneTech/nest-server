@@ -271,8 +271,8 @@ importers:
         specifier: 1.7.32
         version: 1.7.32(mongodb@7.9.1)(vitest@4.1.12)
       bullmq:
-        specifier: 6.9.1
-        version: 6.9.1(ioredis@6.2.0(supports-color@8.1.1))
+        specifier: 6.9.2
+        version: 6.9.2(ioredis@6.2.0(supports-color@8.1.1))
       cross-env:
         specifier: 10.1.0
         version: 10.1.0
@@ -298,8 +298,8 @@ importers:
         specifier: 6.1.6
         version: 6.1.6
       smtp-server:
-        specifier: 3.23.1
-        version: 3.23.1
+        specifier: 3.23.2
+        version: 3.23.2
       ts-node:
         specifier: 10.9.2
         version: 10.9.2(@swc/core@1.16.32)(@types/node@26.6.12)(typescript@5.9.3)
@@ -2605,8 +2605,8 @@ packages:
   buffer@5.7.1:
     resolution: {integrity: sha512-EHcyIPBQ4BSGlvjB16k5KgAJ27CIsHY/2JBmCRReo48y9rQ3MaUzWX3KVlBa4U7MyX02HdVj0K7C3WaB3ju7FQ==}
 
-  bullmq@6.9.1:
-    resolution: {integrity: sha512-ns6HMRJWsoioGb+MAZ3B8HXxZSv1jpHhmf4fHIyIfFPoshk2bo36qs6UqIM7JKK+yyscjHRxROL5KiP5VGWYCw==}
+  bullmq@6.9.2:
+    resolution: {integrity: sha512-jZegPBQTfbl4OqFqacO0q7FkKb9koPgtd4eASAZFF8kJnWB9/2lpL6kKfZZvkagqUp6MCGd6W1bNc6hvswRPUg==}
     engines: {node: '>=14.18.0'}
     peerDependencies:
       bullmq-otel: '>=2.0.0'
@@ -3952,8 +3952,8 @@ packages:
     resolution: {integrity: sha512-y/7KPRPlbPTIQqq+nXYiP3FPcnKP/9jGrMDENgjy72T2S6XhtnSjry0wbQhi7h/CR5BuR5Q4gN7zURnq9BEWIA==}
     engines: {node: '>=18'}
 
-  nodemailer@11.1.0:
-    resolution: {integrity: sha512-Bg69Z1Pb+k6fYoeoyJsNLmRWflW+sINpDq8+Ad5QDyEOT32qk/NpH6elDIqkrcEe7PHLrlRN+RJZp6z0nDFN0w==}
+  nodemailer@11.2.0:
+    resolution: {integrity: sha512-JZ4P/tTPelOob20ST41L/4VxkE8PST2lAgTSPsWds0mzy0tT/k3gT7tQiAYrhT72YHIY5wgx4qGGNM/pQgT6Tg==}
     engines: {node: '>=20.0.0'}
 
   nodemailer@11.3.1:
@@ -4387,8 +4387,8 @@ packages:
     resolution: {integrity: sha512-g9Q1haeby36OSStwb4ntCGGGaKsaVSjQ68fBxoQcutl5fS1vuY18H3wSt3jFyFtrkx+Kz0V1G85A4MyAdDMi2Q==}
     engines: {node: '>=8'}
 
-  smtp-server@3.23.1:
-    resolution: {integrity: sha512-6Y/fYd3ijO+d3+3/ac2MK8pXhYz6w8J3Q5IAHzxuydfzBsaWp+1pNKFqq4urjcWPvg8uMhuA2zhQF0vpgARs0w==}
+  smtp-server@3.23.2:
+    resolution: {integrity: sha512-EGrqfDC3OsVAylPf4xnVCBXYz7p7l9bMm7w9pS0+lGs5RWa3cUwytiDRhu1UghjkbKZAUQyVHKwzbrqPxChd5g==}
     engines: {node: '>=20.0.0'}
 
   sort-keys-length@1.0.1:
@@ -7180,7 +7180,7 @@ snapshots:
       base64-js: 1.5.1
       ieee754: 1.2.1
 
-  bullmq@6.9.1(ioredis@6.2.0(supports-color@8.1.1)):
+  bullmq@6.9.2(ioredis@6.2.0(supports-color@8.1.1)):
     dependencies:
       cron-parser: 5.10.7
       msgpackr: 2.1.4
@@ -8396,7 +8396,7 @@ snapshots:
 
   node-releases@2.0.70: {}
 
-  nodemailer@11.1.0: {}
+  nodemailer@11.2.0: {}
 
   nodemailer@11.3.1: {}
 
@@ -8852,9 +8852,9 @@ snapshots:
 
   slash@3.0.0: {}
 
-  smtp-server@3.23.1:
+  smtp-server@3.23.2:
     dependencies:
-      nodemailer: 11.1.0
+      nodemailer: 11.2.0
       punycode.js: 2.3.1
 
   sort-keys-length@1.0.1:

@@ -127,7 +127,7 @@ pnpm 11 **no longer reads the `pnpm` field in `package.json`**, and `.npmrc` is 
 | Consumer | Mechanism |
 |----------|-----------|
 | Local dev | pnpm self-switches to the pinned version (`managePackageManagerVersions`) |
-| GitHub Actions | `pnpm/action-setup@v6` with **no** `version:` input — it reads `packageManager` |
+| GitHub Actions | `pnpm/action-setup`, pinned to a commit, with **no** `version:` input — it reads `packageManager` |
 | Docker / other CI | the derive-line (below), once per pnpm-running stage |
 
 ### The derive-line

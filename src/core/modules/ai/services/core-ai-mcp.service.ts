@@ -1,8 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 
+import { RequestContext } from '../../../common/services/request-context.service';
+import { AI_TOOL_POLICY_UNAVAILABLE_REASON } from '../core-ai.constants';
 import { McpToolAnnotations, mcpToolAnnotations, mcpToolTitle } from '../helpers/ai-mcp-tool-annotations.helper';
-import { AiToolContext } from '../interfaces/ai-tool.interface';
+import { AiToolContext, IAiTool } from '../interfaces/ai-tool.interface';
 import { AiToolRegistry, AiToolUser } from '../tools/ai-tool.registry';
+import { AiToolPolicyDecision, CoreAiToolPolicyService } from './core-ai-tool-policy.service';
 
 /**
  * MCP tool descriptor (name + description + JSON-schema input + behaviour hints).
@@ -13,7 +16,7 @@ export interface McpToolDescriptor {
    * for a tool declared `readOnly` without `mutating` / `destructive`. Any other tool says `readOnlyHint: false`, plus
    * `destructiveHint: true` for `destructive` and `false` for `mutating`. Hints for the client's own confirmation UI —
    * on this line MCP runs a tool without the server's confirmation gate, so a client that asks before a destructive
-   * tool is the only question the user gets.
+   * tool is the only question the user gets. A tool policy (`aiToolPolicies`) applies in any case.
    */
   annotations: McpToolAnnotations;
   description: string;
@@ -47,6 +50,11 @@ export interface McpCallResult {
 export class CoreAiMcpService {
   protected readonly logger = new Logger(CoreAiMcpService.name);
 
+  /** A property, not a constructor parameter: a subclass with a constructor of its own gets the policies as well */
+  @Optional()
+  @Inject(CoreAiToolPolicyService)
+  protected readonly toolPolicyService?: CoreAiToolPolicyService;
+
   constructor(protected readonly toolRegistry: AiToolRegistry) {}
 
   /**
@@ -65,6 +73,9 @@ export class CoreAiMcpService {
   /**
    * Execute an MCP tool call with the user's permissions. Returns an MCP content
    * result; unknown/forbidden tools and execution errors yield `isError: true`.
+   *
+   * The admin's tool policies apply as in the chat (11.51.0). An `ask` rule refuses the call, because MCP on this line
+   * has no way to ask the user.
    */
   async mcpCallTool(
     user: AiToolUser | null | undefined,
@@ -75,6 +86,17 @@ export class CoreAiMcpService {
     const tool = this.toolRegistry.forUser(user).find((t) => t.name === name);
     if (!tool) {
       return { content: [{ text: `Unknown or not permitted tool: ${name}`, type: 'text' }], isError: true };
+    }
+    const policy = await this.evaluateToolPolicy(tool, args ?? {}, user);
+    if (policy?.decision === 'deny') {
+      return {
+        content: [{ text: policy.reason || `"${name}" is not permitted by policy.`, type: 'text' }],
+        isError: true,
+      };
+    }
+    if (policy?.decision === 'ask') {
+      const text = `"${name}" needs the user's confirmation, and this MCP client cannot ask for it. Nothing was run.`;
+      return { content: [{ text, type: 'text' }], isError: true };
     }
     const context: AiToolContext = {
       currentUser: (user ?? undefined) as AiToolContext['currentUser'],
@@ -87,6 +109,30 @@ export class CoreAiMcpService {
     } catch (err) {
       this.logger.warn(`MCP tool "${name}" failed: ${(err as Error).message}`);
       return { content: [{ text: (err as Error).message, type: 'text' }], isError: true };
+    }
+  }
+
+  /**
+   * The admin's tool policy for this call (`aiToolPolicies`), as the chat orchestrator evaluates it. `undefined`
+   * without the policy service or without a matching rule; a failed evaluation denies the call (logged).
+   */
+  protected async evaluateToolPolicy(
+    tool: IAiTool,
+    args: Record<string, any>,
+    user: AiToolUser | null | undefined,
+  ): Promise<AiToolPolicyDecision | undefined> {
+    if (!this.toolPolicyService) {
+      return undefined;
+    }
+    try {
+      return await this.toolPolicyService.evaluate(tool.name, args, {
+        roles: (user?.roles as string[]) ?? [],
+        tenantId: RequestContext.getTenantId(),
+        userId: user?.id,
+      });
+    } catch (err) {
+      this.logger.warn(`AI tool-policy evaluation for "${tool.name}" failed: ${(err as Error).message}`);
+      return { decision: 'deny', reason: AI_TOOL_POLICY_UNAVAILABLE_REASON };
     }
   }
 

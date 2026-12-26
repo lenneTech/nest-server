@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { QueryFilter, QueryOptions } from 'mongoose';
 
 import { FilterArgs } from '../args/filter.args';
@@ -9,6 +10,57 @@ import { SortInput } from '../inputs/sort.input';
 import { ConfigService } from '../services/config.service';
 import { checkStringIds, getObjectIds } from './db.helper';
 import { assignPlain, clone } from './input.helper';
+
+/** Longest pattern the REGEX filter operator accepts */
+const MAX_FILTER_PATTERN_LENGTH = 500;
+
+/**
+ * Refuse MongoDB operators in a filter: `field` and `value` come from the request, and an operator in either of them
+ * would turn a comparison into another query (`$where`, `$regex` without the limits below, `$ne`).
+ */
+function assertNoOperators(field: unknown, value: unknown): void {
+  if (
+    String(field ?? '')
+      .split('.')
+      .some((part) => part.startsWith('$'))
+  ) {
+    throw new BadRequestException('Filter: the field must not contain an operator');
+  }
+  if (containsOperator(value)) {
+    throw new BadRequestException('Filter: the value must not contain an operator');
+  }
+}
+
+/** Whether a plain object anywhere in the value has a key starting with `$`; class instances such as ObjectId do not count */
+function containsOperator(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(containsOperator);
+  }
+  if (value === null || typeof value !== 'object') {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== null && prototype !== Object.prototype) {
+    return false;
+  }
+  return Object.entries(value).some(([key, entry]) => key.startsWith('$') || containsOperator(entry));
+}
+
+/**
+ * Compile the pattern of a REGEX filter. The pattern comes from the request, so its length is limited, and an invalid
+ * one is a client error rather than an internal one.
+ */
+function compileFilterPattern(value: unknown): RegExp {
+  const pattern = value instanceof RegExp ? value.source : String(value);
+  if (pattern.length > MAX_FILTER_PATTERN_LENGTH) {
+    throw new BadRequestException(`REGEX filter: the pattern exceeds ${MAX_FILTER_PATTERN_LENGTH} characters`);
+  }
+  try {
+    return new RegExp(value as RegExp | string);
+  } catch {
+    throw new BadRequestException('REGEX filter: the pattern is not a valid regular expression');
+  }
+}
 
 /**
  * Helper for filter handling
@@ -181,6 +233,8 @@ export function generateFilterQuery<T = any>(
     let field = filter.singleFilter.field;
     let value = filter.singleFilter.value;
 
+    assertNoOperators(field, value);
+
     // Convert value to object ID(s), but don't change the name or the filter itself
     if (convertToObjectId || isReference) {
       value = getObjectIds(value);
@@ -233,10 +287,10 @@ export function generateFilterQuery<T = any>(
           ? {
               $not: {
                 $options: filterOptions || '',
-                $regex: new RegExp(value),
+                $regex: compileFilterPattern(value),
               },
             }
-          : { $options: filterOptions || '', $regex: new RegExp(value) };
+          : { $options: filterOptions || '', $regex: compileFilterPattern(value) };
         break;
     }
   }

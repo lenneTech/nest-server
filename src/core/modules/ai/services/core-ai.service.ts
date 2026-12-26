@@ -17,6 +17,7 @@ import { CoreAiResponse } from '../models/core-ai-response.model';
 import { CoreAiUsage } from '../models/core-ai-usage.model';
 import { CoreAiPromptInput } from '../inputs/core-ai-prompt.input';
 import { LlmProviderFactory } from '../providers/llm-provider.factory';
+import { AI_TOOL_POLICY_UNAVAILABLE_REASON } from '../core-ai.constants';
 import { AiHookRegistry } from '../hooks/ai-hook.registry';
 import { AiHookEvent } from '../interfaces/ai-hook.interface';
 import { AiToolRegistry } from '../tools/ai-tool.registry';
@@ -790,6 +791,15 @@ export class CoreAiService {
         deniedActions.push(action);
       }
     }
+    // The admin's tool policies apply to a plan as to a single call: `deny` refuses the plan, `ask` asks the user.
+    const policyOutcomes = deniedActions.length
+      ? { asked: [], denied: [] }
+      : await this.evaluateToolPolicies(planCalls, tools, run);
+    for (const { call, reason } of policyOutcomes.denied) {
+      const action = this.toAction(call);
+      action.result = { reason: reason || 'Blocked by a server-side policy.' };
+      deniedActions.push(action);
+    }
     if (deniedActions.length) {
       // All-or-nothing: execute NOTHING and return a translated error (Goal #1/#2).
       const response = this.baseResponse(connection.id, input);
@@ -806,7 +816,7 @@ export class CoreAiService {
     // 3. Confirmation gate for mutating/destructive actions.
     const needsConfirm = planCalls.filter((c) => {
       const tool = tools.find((t) => t.name === c.name);
-      return tool && this.confirmationRequiredFor(tool, input);
+      return tool && (policyOutcomes.asked.includes(c) || this.confirmationRequiredFor(tool, input));
     });
     if (needsConfirm.length && !input.confirm) {
       const response = this.baseResponse(connection.id, input);
@@ -1685,7 +1695,7 @@ export class CoreAiService {
    * Evaluate scoped tool-policies for all calls of an iteration. Returns the calls
    * that are denied (by a `deny` rule) and those that should be routed through the
    * confirmation gate (by an `ask` rule), keyed by tool name. Empty arrays when no
-   * policy service is wired or no rule matches.
+   * policy service is wired or no rule matches; a failed evaluation denies the call.
    */
   protected async evaluateToolPolicies(
     toolCalls: LlmToolCall[],
@@ -1715,6 +1725,7 @@ export class CoreAiService {
         }
       } catch (err) {
         this.logger.warn(`AI tool-policy evaluation for "${call.name}" failed: ${(err as Error).message}`);
+        denied.push({ call, reason: AI_TOOL_POLICY_UNAVAILABLE_REASON });
       }
     }
     return { asked, denied };
