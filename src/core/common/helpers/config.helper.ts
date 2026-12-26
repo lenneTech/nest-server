@@ -58,10 +58,30 @@ export function loadLocalConfigFile(
     return undefined;
   }
   if (file.endsWith('.json')) {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    let invalid: unknown;
+    try {
+      return JSON.parse(readFileSync(file, 'utf8'));
+    } catch (e) {
+      invalid = withoutJsonContent(e);
+    }
+    // Thrown out here, without the original error: as `cause` it would print the quoted content after all
+    throw new Error(`Local configuration ${file} could not be read: ${invalid}`);
   }
   const loaded = createRequire(join(cwd, 'package.json'))(file);
   return loaded?.default ?? loaded;
+}
+
+/**
+ * What a failed `JSON.parse()` of a configuration may say: that it is invalid, and where. V8 quotes the text around the
+ * error in the message and the stack (`Unexpected token 's', ..."{"secret":s3cr3t"... is not valid JSON`), and this text
+ * is configuration, so the error itself must never be printed or rethrown. Any other error is returned as it is.
+ */
+function withoutJsonContent(error: unknown): unknown {
+  if (!(error instanceof SyntaxError)) {
+    return error;
+  }
+  const position = /at position \d+(?: \(line \d+ column \d+\))?/.exec(error.message)?.[0];
+  return `invalid JSON${position ? ` ${position}` : ''}`;
 }
 
 /** Whether the test-runner fallback for `NODE_ENV=test` has been reported in this module instance */
@@ -174,7 +194,7 @@ export function getEnvironmentConfig(options: { config?: Record<string, any>; de
         console.info('NEST_SERVER_CONFIG used from .env');
       }
     } catch (e) {
-      console.error('Error parsing NEST_SERVER_CONFIG from .env: ', e);
+      console.error('Error parsing NEST_SERVER_CONFIG from .env: ', withoutJsonContent(e));
       console.error(
         'Maybe the JSON is invalid? Please check the value of NEST_SERVER_CONFIG in .env file (e.g. via https://jsonlint.com/)',
       );

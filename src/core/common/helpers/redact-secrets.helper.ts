@@ -29,7 +29,7 @@
  * and booleans below such a key stay visible.
  */
 const SECRET_KEY_PATTERN =
-  /secret|passwd|password|passphrase|credential|api[-_]?key|access[-_]?key|private[-_]?key|encryption|token|\bpass\b|pass$|dsn|salt|key$|(^|[^a-z])key([^a-z]|$)|pfx|pkcs12/i;
+  /secret|passwd|password|passphrase|credential|api[-_]?key|access[-_]?key|private[-_]?key|encryption|token|\bpass\b|pass$|pwd$|authorization|dsn|salt|key$|(^|[^a-z])key([^a-z]|$)|pfx|pkcs12/i;
 
 /**
  * Value-shape heuristic: a PEM block holding a private key — `-----BEGIN PRIVATE KEY-----` and its `RSA`, `EC`,

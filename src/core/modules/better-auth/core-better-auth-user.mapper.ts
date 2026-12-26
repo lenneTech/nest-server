@@ -1199,7 +1199,7 @@ export class CoreBetterAuthUserMapper implements OnApplicationBootstrap, OnModul
       const userDeleted = userResult.deletedCount > 0;
 
       this.logger.log(
-        `Deleted user ${user.email}: user=${userDeleted}, accounts=${accountsDeleted}, sessions=${sessionsDeleted}`,
+        `Deleted user ${maskEmail(user.email)}: user=${userDeleted}, accounts=${accountsDeleted}, sessions=${sessionsDeleted}`,
       );
 
       return {

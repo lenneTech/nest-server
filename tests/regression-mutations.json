@@ -6313,7 +6313,7 @@
       "id": "redact-secrets-compound-keys",
       "defect": "12.5.0 review \u2014 the key pattern missed compound and camelCase names (botToken, GITHUB_TOKEN, smtpPass, signingKey) that the masker the starter used before caught; a project swapping its masker for the core one would have served them in plain text.",
       "file": "src/core/common/helpers/redact-secrets.helper.ts",
-      "find": "  /secret|passwd|password|passphrase|credential|api[-_]?key|access[-_]?key|private[-_]?key|encryption|token|\\bpass\\b|pass$|dsn|salt|key$|(^|[^a-z])key([^a-z]|$)|pfx|pkcs12/i;\n",
+      "find": "  /secret|passwd|password|passphrase|credential|api[-_]?key|access[-_]?key|private[-_]?key|encryption|token|\\bpass\\b|pass$|pwd$|authorization|dsn|salt|key$|(^|[^a-z])key([^a-z]|$)|pfx|pkcs12/i;\n",
       "replace": "  /secret|passwd|password|passphrase|credential|api[-_]?key|access[-_]?key|access[-_]?token|refresh[-_]?token|private[-_]?key|encryption|\\btoken\\b|\\bpass\\b|dsn|salt|(^|[^a-z])key([^a-z]|$)|pfx|pkcs12/i;\n",
       "specs": [
         "tests/unit/redact-secrets.spec.ts"
@@ -11332,6 +11332,171 @@
       "replace": "",
       "specs": [
         "tests/named-args-beside-args-type.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "config-service-set-property-unredacted",
+      "defect": "12.23.0 — ConfigService.setProperty(key, value, { warn: true }) printed the value as it was, a secret included.",
+      "file": "src/core/common/services/config.service.ts",
+      "find": "JSON.stringify(ConfigService.redactProperty(key, value), null, 2)",
+      "replace": "JSON.stringify(value, null, 2)",
+      "specs": [
+        "tests/unit/config-service-log-leak.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "config-service-merge-property-unredacted",
+      "defect": "12.23.0 — ConfigService.mergeProperty(key, value, { warn: true }) printed the merged value as it was, secrets that were there before included.",
+      "file": "src/core/common/services/config.service.ts",
+      "find": "JSON.stringify(ConfigService.redactProperty(key, current[key]), null, 2)",
+      "replace": "JSON.stringify(current[key], null, 2)",
+      "specs": [
+        "tests/unit/config-service-log-leak.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "config-service-redact-property-without-key",
+      "defect": "12.23.0 — a single value has to be masked together with its key: a plain string says nothing about being a secret, `jwt.secret` does.",
+      "file": "src/core/common/services/config.service.ts",
+      "find": "    return _.get(ConfigService.redact(_.set({}, key, value), projectSecretFields), key);\n",
+      "replace": "    return _.get(ConfigService.redact({ value: value as any }, projectSecretFields), 'value');\n",
+      "specs": [
+        "tests/unit/config-service-log-leak.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "env-config-json-error-quotes-content",
+      "defect": "12.23.0 — V8 quotes the text around a JSON syntax error, so invalid JSON in NEST_SERVER_CONFIG wrote part of the configuration to the log at start.",
+      "file": "src/core/common/helpers/config.helper.ts",
+      "find": "from .env: ', withoutJsonContent(e));",
+      "replace": "from .env: ', e);",
+      "specs": [
+        "tests/unit/startup-output-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "clone-debug-prints-object",
+      "defect": "12.23.0 — clone() printed the whole object it could not copy while the debugger was attached; ConfigService copies the server configuration through it.",
+      "file": "src/core/common/helpers/clone.helper.ts",
+      "find": "  return `${object?.constructor?.name ?? typeof object} { ${Object.keys(object ?? {}).join(', ')} }`;\n",
+      "replace": "  return object;\n",
+      "specs": [
+        "tests/unit/startup-output-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mailjet-prints-api-key",
+      "defect": "12.23.0 — MailjetService printed the private API key when only the public one was missing.",
+      "file": "src/core/common/services/mailjet.service.ts",
+      "find": "(this.configService.getFastButReadOnly(key) ? 'set' : 'missing')",
+      "replace": "this.configService.getFastButReadOnly(key) || 'missing'",
+      "specs": [
+        "tests/unit/startup-output-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "local-config-json-error-quotes-content",
+      "defect": "12.23.0 — invalid JSON in config.json (loadLocalConfig) stopped the start with an error that quoted part of the file.",
+      "file": "src/core/common/helpers/config.helper.ts",
+      "find": "      invalid = withoutJsonContent(e);\n",
+      "replace": "      throw e;\n",
+      "specs": [
+        "tests/unit/startup-output-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "email-service-rethrows-recipient",
+      "defect": "12.23.0 — EmailService.sendMail() threw nodemailer's error as it was: a mail server quotes the recipient in its answer, so a caller that only awaits the send left the full address to the exception handler's log line.",
+      "file": "src/core/common/services/email.service.ts",
+      "find": "      throw error instanceof MailSendError ? error : new MailSendError(error);",
+      "replace": "      throw error;",
+      "specs": [
+        "tests/unit/mail-error-recipient.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "send-error-names-recipient",
+      "defect": "12.23.0 — the verification, password-reset, two-factor and outbox failures logged `error.message` next to the masked address, and the message quotes the recipient.",
+      "file": "src/core/common/helpers/logging.helper.ts",
+      "find": "  const codes = sendErrorCodes(error);\n  const message =",
+      "replace": "  const codes = undefined as ReturnType<typeof sendErrorCodes>;\n  if (error) return String((error as Error).message);\n  const message =",
+      "specs": [
+        "tests/unit/mail-error-recipient.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "brevo-failure-logs-recipient",
+      "defect": "12.23.0 — BrevoService logged the full recipient on every failed send.",
+      "file": "src/core/common/services/brevo.service.ts",
+      "find": "failed for ${maskEmail(to)}:",
+      "replace": "failed for ${to}:",
+      "specs": [
+        "tests/unit/mail-error-recipient.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "log-redaction-keeps-addresses",
+      "defect": "12.23.0 — redactSensitiveText(), which the Hub log panel and the process diagnostics use, let e-mail addresses through.",
+      "file": "src/core/common/helpers/logging.helper.ts",
+      "find": "export function maskEmailsInText(text: string): string {\n",
+      "replace": "export function maskEmailsInText(text: string): string {\n  if (text) return text;\n",
+      "specs": [
+        "tests/unit/mail-error-recipient.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "user-email-change-logs-addresses",
+      "defect": "12.23.0 — CoreUserService.update() wrote the old and the new address into the debug log in full on every successful change.",
+      "file": "src/core/modules/user/core-user.service.ts",
+      "find": "${maskEmail(oldEmail)} → ${maskEmail(input.email)}",
+      "replace": "${oldEmail} → ${input.email}",
+      "specs": [
+        "tests/unit/user-email-change-case.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sender-name-unescaped",
+      "defect": "12.23.0 — the sender name went between quotes without escaping: a quote in it ended the quoted part early, and nodemailer 11 refuses such a sender, so no mail of the project is sent.",
+      "file": "src/core/common/services/email.service.ts",
+      "find": ".replace(/[\"\\\\]/g, '\\\\$&')",
+      "replace": "",
+      "specs": [
+        "tests/unit/email-smtp-roundtrip.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "refused-recipients-unreported",
+      "defect": "12.23.0 — a mail to several recipients counts as sent when one is accepted; nothing said that the others got none.",
+      "file": "src/core/common/services/email.service.ts",
+      "find": "if (info?.rejected?.length) {",
+      "replace": "if (false as boolean) {",
+      "specs": [
+        "tests/unit/email-smtp-roundtrip.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "mask-email-first-recipient-only",
+      "defect": "12.23.0 — maskEmail() masked up to the first `@` only: with several recipients in one string the others reached the log in full.",
+      "file": "src/core/common/helpers/logging.helper.ts",
+      "find": "  if (parts.length > 1) {",
+      "replace": "  if (false as boolean) {",
+      "specs": [
+        "tests/unit/mail-error-recipient.spec.ts"
       ],
       "driverSpecific": false
     }

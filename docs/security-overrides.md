@@ -204,7 +204,7 @@ way, and remove the entries once your consumers move to minimatch 11 / glob 14.
 `@nestjs/cli` exact-pins minimatch: 12.0.15 `11.0.9`, which
 [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (low, in GitHub's global database) covers, and
 12.1.0, the newest release, `11.0.10`, which GHSA-x3pc-7mcg-p4r2 (below) covers.
-nest-server carries `'minimatch@>=11.0.0 <11.0.22': '11.0.22'` for that copy (target 11.0.10 in 12.14.0, 11.0.11 in
+nest-server carries `'minimatch@>=11.0.0 <11.0.23': '11.0.23'` for that copy (target 11.0.10 in 12.14.0, 11.0.11 in
 12.15.4, 11.0.12 in 12.15.5, 11.0.13 in 12.17.2, 11.0.21 in 12.20.0, 11.0.22 since 12.21.0; no advisory covers 11.0.21,
 the raise keeps the entry from holding other requesters back). Since 12.20.0 the target also clears
 [GHSA-x3pc-7mcg-p4r2](https://github.com/isaacs/minimatch/security/advisories/GHSA-x3pc-7mcg-p4r2) (medium, `>=11.0.8

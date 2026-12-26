@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
+import { describeSendError, maskEmail, toSendError } from '../helpers/logging.helper.js';
 import { ConfigService } from './config.service.js';
 
 /**
@@ -217,16 +218,14 @@ export class BrevoService {
    * Logs a failed send through the Nest logger and applies the configured failure policy.
    *
    * @param error - The thrown SDK error
-   * @param to - Recipient, for correlation
+   * @param to - Recipient, logged masked
    * @returns `null` (the historical contract) unless `brevo.throwOnError` is set
-   * @throws The original error when `brevo.throwOnError` is `true`
+   * @throws When `brevo.throwOnError` is `true`: a `MailSendError` with the codes of the SDK error, without its message
    */
   protected handleSendError(error: unknown, to: string): null {
-    this.logger.error(
-      `Brevo sendTransacEmail failed for ${to}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    this.logger.error(`Brevo sendTransacEmail failed for ${maskEmail(to)}: ${describeSendError(error)}`);
     if (this.brevoConfig.throwOnError) {
-      throw error;
+      throw toSendError(error);
     }
     // Return null if error
     return null;

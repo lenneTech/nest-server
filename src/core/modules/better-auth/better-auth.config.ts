@@ -16,7 +16,7 @@ import {
   strippedApiHostname,
 } from '../../common/helpers/cookies.helper.js';
 import { revalidateWsConnectionsOf } from '../../common/helpers/graphql-ws-connection.helper.js';
-import { maskEmail } from '../../common/helpers/logging.helper.js';
+import { describeSendError, maskEmail, maskEmailsInText } from '../../common/helpers/logging.helper.js';
 import { IBetterAuth, ICookiesConfig, ICorsConfig } from '../../common/interfaces/server-options.interface.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper.js';
@@ -796,9 +796,9 @@ export function buildBetterAuthOptions(options: CreateBetterAuthOptions): Better
             // refusing the response would tell the user their reset did not work when it
             // half did. Report it instead.
             logger.error(
-              `Failed to mirror the password reset to the legacy store: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
+              `Failed to mirror the password reset to the legacy store: ${maskEmailsInText(
+                error instanceof Error ? error.message : String(error),
+              )}`,
             );
           }
         }) satisfies OnPasswordResetCallback,
@@ -814,10 +814,7 @@ export function buildBetterAuthOptions(options: CreateBetterAuthOptions): Better
             // logged rather than crash the process — see sendAuthEmailSafely.
             sendAuthEmailSafely(
               () => sendResetPasswordEmail(data),
-              (error) =>
-                logger.error(
-                  `Failed to send password-reset email: ${error instanceof Error ? error.message : String(error)}`,
-                ),
+              (error) => logger.error(`Failed to send password-reset email: ${describeSendError(error)}`),
             );
           },
         }),
@@ -1144,11 +1141,8 @@ function buildEmailVerificationConfig(
       // covers failures thrown outside the service's own try/catch.
       sendAuthEmailSafely(
         () => sendVerificationEmail(data),
-        (error) =>
-          logger.error(
-            `Failed to send verification email: ${error instanceof Error ? error.message : 'Unknown error'}`,
-            error instanceof Error ? error.stack : undefined,
-          ),
+        // No stack: its first line repeats the message, and with it the recipient a mail server quoted
+        (error) => logger.error(`Failed to send verification email: ${describeSendError(error)}`),
       );
     };
   }
@@ -1381,11 +1375,7 @@ function buildTwoFactorMethodOptions(
         });
       } catch (error) {
         // Never the code: this logger feeds the ADMIN-readable Hub log buffer
-        logger.error(
-          `Failed to send the two-factor code to ${maskEmail(user.email)}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+        logger.error(`Failed to send the two-factor code to ${maskEmail(user.email)}: ${describeSendError(error)}`);
       }
     },
     storeOTP: 'encrypted',
