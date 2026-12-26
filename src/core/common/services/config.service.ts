@@ -168,12 +168,25 @@ export class ConfigService {
   /**
    * Mask a configuration object with the framework's rules and the project's `security.secretFields`
    */
-  protected static redact(config: Record<string, any>): Record<string, unknown> {
-    const projectSecretFields = config?.security?.secretFields;
+  protected static redact(
+    config: Record<string, any>,
+    projectSecretFields: unknown = config?.security?.secretFields,
+  ): Record<string, unknown> {
     return redactSecrets(config, [
       ...FRAMEWORK_SECRET_FIELDS,
       ...(Array.isArray(projectSecretFields) ? projectSecretFields : []),
     ]) as Record<string, unknown>;
+  }
+
+  /**
+   * Mask the value of a single property like the same value inside the whole configuration.
+   *
+   * The key is masked along with it, as the path it reads like: a plain string only shows by its key that it is a
+   * secret, and `credentials.user` only by its first segment.
+   */
+  protected static redactProperty(key: string, value: unknown): unknown {
+    const projectSecretFields = ConfigService.configFastButReadOnly?.security?.secretFields;
+    return _.get(ConfigService.redact(_.set({}, key, value), projectSecretFields), key);
   }
 
   /**
@@ -356,7 +369,8 @@ export class ConfigService {
 
     // Warn if requested
     if (config.warn) {
-      console.warn(`ConfigService ${key}:`, JSON.stringify(current[key], null, 2));
+      // Redacted, the key included: what was merged into may hold a secret, and the key may be what names it
+      console.warn(`ConfigService ${key}:`, JSON.stringify(ConfigService.redactProperty(key, current[key]), null, 2));
     }
 
     // Return configuration
@@ -444,7 +458,8 @@ export class ConfigService {
     current[key] = value;
     ConfigService._configSubject$.next(current);
     if (config.warn) {
-      console.warn(`ConfigService ${key}:`, JSON.stringify(value, null, 2));
+      // Redacted, the key included: a plain string only shows by its key that it is a secret
+      console.warn(`ConfigService ${key}:`, JSON.stringify(ConfigService.redactProperty(key, value), null, 2));
     }
 
     // Return config

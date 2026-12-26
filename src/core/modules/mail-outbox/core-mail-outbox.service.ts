@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 
-import { maskEmail } from '../../common/helpers/logging.helper.js';
+import { describeSendError, maskEmail } from '../../common/helpers/logging.helper.js';
 import type { IMailOutbox } from '../../common/interfaces/server-options.interface.js';
 import type { DataStore, Where } from '../../common/persistence/data-store.interface.js';
 import { InjectStore } from '../../common/persistence/inject-store.decorator.js';
@@ -289,7 +289,7 @@ export class CoreMailOutboxService implements MailOutbox, OnApplicationBootstrap
 
   /** A failed attempt: another one after the backoff, or `failed` after the last */
   protected async recordFailure(entry: CoreMailOutboxEntry, error: unknown): Promise<void> {
-    const message = String((error as Error)?.message ?? error).slice(0, MAIL_OUTBOX_ERROR_LENGTH);
+    const message = describeSendError(error).slice(0, MAIL_OUTBOX_ERROR_LENGTH);
     const recipients = (entry.to ?? []).map(maskEmail).join(', ');
     const final = entry.attempts >= this.settings.maxAttempts;
     const nextAttemptAt = new Date(Date.now() + this.retryDelayMs(entry.attempts));

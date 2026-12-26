@@ -19,14 +19,18 @@ afterEach(() => {
 });
 
 /** The submitted address `update()` passes on to the IAM sync, or `undefined` when it calls no sync */
-async function syncedAddressFor(storedEmail: string, submittedEmail: string): Promise<string | undefined> {
+async function syncedAddressFor(
+  storedEmail: string,
+  submittedEmail: string,
+  log: (message: string) => void = () => undefined,
+): Promise<string | undefined> {
   vi.spyOn(CrudService.prototype, 'update').mockResolvedValue({ email: submittedEmail } as any);
   const syncEmailChangeFromLegacy = vi.fn(async () => true);
   const service = Object.create(CoreUserService.prototype) as any;
   Object.defineProperty(service, 'usesNeutralStore', { value: true });
   Object.defineProperty(service, 'dataStore', { value: { findById: async () => ({ email: storedEmail, id: 'u1' }) } });
   service.assertCredentialChangeAllowed = () => undefined;
-  service.userServiceLogger = { debug: () => undefined, error: () => undefined, warn: () => undefined };
+  service.userServiceLogger = { debug: log, error: log, warn: log };
   service.options = { betterAuthUserMapper: { syncEmailChangeFromLegacy } };
 
   await service.update('u1', { email: submittedEmail });
@@ -51,5 +55,18 @@ describe('CoreUserService.update(): address change detection', () => {
 
   it('paired control: syncs a real address change', async () => {
     expect(await syncedAddressFor('foo@example.com', 'bar@example.com')).toBe('bar@example.com');
+  });
+
+  /**
+   * @regression   The old and the new address went into the debug log in full, on every successful change.
+   * @seen-failing Log both addresses unmasked after syncEmailChangeFromLegacy() in
+   *   src/core/modules/user/core-user.service.ts — registered as mutation `user-email-change-logs-addresses` in
+   *   tests/regression-mutations.json.
+   */
+  it('logs the change with both addresses masked', async () => {
+    const lines: string[] = [];
+    await syncedAddressFor('foo@example.com', 'bar@example.com', (message) => lines.push(message));
+    expect(lines.join('\n')).toContain('fo***@example.com → ba***@example.com');
+    expect(lines.join('\n')).not.toMatch(/foo@|bar@/);
   });
 });

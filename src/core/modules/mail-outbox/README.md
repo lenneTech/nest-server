@@ -31,7 +31,7 @@ pre-configures.
 4. Delivered: status `sent`, the **content is removed at once** (it may carry a reset link), recipients, subject and
    times stay for `retention.sentDays`.
 5. Failed: the next attempt after `retryDelaySeconds`, doubled per attempt up to `maxRetryDelaySeconds`. After
-   `maxAttempts` the mail is `failed`, logged as an error (recipient masked, never the content) and kept for
+   `maxAttempts` the mail is `failed`, logged as an error (recipient masked, never the content; of the server's answer only the codes) and kept for
    `retention.failedDays`.
 
 Every attempt carries the same Message-ID (`<entry-id.outbox@sender-domain>`). Delivery is **at least once**: a replica

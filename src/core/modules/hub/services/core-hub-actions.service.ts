@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import { maskEmail, toSendError } from '../../../common/helpers/logging.helper.js';
 import { EmailService } from '../../../common/services/email.service.js';
 import { RequestContext } from '../../../common/services/request-context.service.js';
 import { HubActionMessage } from '../hub-action-messages.js';
@@ -102,11 +103,15 @@ export class CoreHubActionsService {
       throw new Error(HubActionMessage.emailServiceUnavailable);
     }
     const htmlTemplate = this.resolveTestTemplate(template, locale);
-    this.audit(`send test mail to ${to}`);
-    await this.emailService.sendMail(to, 'Hub test email', {
-      htmlTemplate,
-      templateData: { ...TEST_MAIL_DATA, email: to },
-    });
+    this.audit(`send test mail to ${maskEmail(to)}`);
+    try {
+      await this.emailService.sendMail(to, 'Hub test email', {
+        htmlTemplate,
+        templateData: { ...TEST_MAIL_DATA, email: to },
+      });
+    } catch (error) {
+      throw toSendError(error);
+    }
     return { sent: true, to };
   }
 

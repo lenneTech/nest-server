@@ -11,6 +11,7 @@ import bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { sha256 } from 'js-sha256';
 
+import { maskEmail, maskEmailsInText } from '../../../common/helpers/logging.helper.js';
 import { getStringIds } from '../../../common/helpers/db.helper.js';
 import { prepareServiceOptions } from '../../../common/helpers/service.helper.js';
 import { ServiceOptions } from '../../../common/interfaces/service-options.interface.js';
@@ -230,7 +231,7 @@ export class CoreAuthService {
       if (!iamVerified) {
         throw new UnauthorizedException(preventUserEnumeration ? 'Invalid credentials' : 'Wrong password');
       }
-      this.logger.debug(`User ${email} authenticated via IAM (already migrated)`);
+      this.logger.debug(`User ${maskEmail(email)} authenticated via IAM (already migrated)`);
     } else {
       // Verify via Legacy (bcrypt)
       // Check if user has a password (social login only users don't have one)
@@ -514,7 +515,7 @@ export class CoreAuthService {
     } catch (error) {
       rethrowDatabaseOutage(error);
       this.logger.debug(
-        `IAM password verification failed for ${email}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `IAM password verification failed for ${maskEmail(email)}: ${maskEmailsInText(error instanceof Error ? error.message : 'Unknown error')}`,
       );
       return false;
     }
@@ -552,7 +553,7 @@ export class CoreAuthService {
     } catch (error) {
       // Log but don't throw - migration failure shouldn't block login
       this.logger.warn(
-        `Failed to migrate user ${email} to IAM: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to migrate user ${maskEmail(email)} to IAM: ${maskEmailsInText(error instanceof Error ? error.message : 'Unknown error')}`,
       );
     }
   }
@@ -614,7 +615,7 @@ export class CoreAuthService {
       // Pass plain password so bcrypt hash can be created for Legacy Auth
       await this.betterAuthUserMapper.syncPasswordToLegacy(iamUser.id, input.email, input.password);
 
-      this.logger.log(`Created user ${input.email} via IAM`);
+      this.logger.log(`Created user ${maskEmail(input.email)} via IAM`);
 
       // Get the full user from our database
       const user = await this.userService.getViaEmail(input.email, serviceOptions);
@@ -625,7 +626,7 @@ export class CoreAuthService {
       return user;
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      this.logger.debug(`IAM sign-up error for ${input.email}: ${errorMessage}`);
+      this.logger.debug(`IAM sign-up error for ${maskEmail(input.email)}: ${maskEmailsInText(errorMessage)}`);
 
       if (errorMessage.includes('already exists') || errorMessage.includes('already in use')) {
         throw new BadRequestException('Email address already in use');

@@ -61,8 +61,10 @@ describe('redactSecrets()', () => {
   it('masks compound and camelCase secret names the starter template masked', () => {
     const out = redactSecrets({
       DB_PASS: 'SECRET-db-pass',
+      DB_PWD: 'SECRET-db-pwd',
       GITHUB_TOKEN: 'SECRET-gh',
       api_token: 'SECRET-api-token',
+      authorization: 'Basic SECRET-auth',
       botToken: 'SECRET-bot',
       hmacKey: 'SECRET-hmac',
       redis: { keyPrefix: 'app-prefix' },

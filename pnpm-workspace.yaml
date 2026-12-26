@@ -118,7 +118,12 @@ overrides:
   # 20:45 UTC, past minimumReleaseAge, SLSA provenance) updates its two dependencies and adds a `module-sync` export.
   # @nestjs/cli 12.1.0 (newest) still exact-pins 11.0.10. Fresh resolves: a single 11.0.22 with this entry, 11.0.21
   # next to it with the old key.
-  'minimatch@>=11.0.0 <11.0.22': '11.0.22'
+  # 2026-12-26 (nest-server 12.23.0): raised 11.0.22 -> 11.0.23, key with it. GHSA-69rp-mmxg-f33g (medium, >= 11.0.0
+  # <= 11.0.22, patched 11.0.23: fixed patterns are never evicted from the cache) covers the old target.
+  # GHSA-p9q2-3w37-w9wr (medium, < 11.0.25: compile time of attacker-controlled patterns) still covers 11.0.23; 11.0.25
+  # is younger than minimumReleaseAge until the evening of this day, and no consumer here takes a pattern from outside.
+  # Raise it with the next release. Both are repository advisories only.
+  'minimatch@>=11.0.0 <11.0.23': '11.0.23'
   # GHSA-rx28-c24h-x234 (high: an incomplete message sent in fragments keeps a large backing buffer alive per fragment,
   # memory exhaustion) and GHSA-w7p6-25gg-jppr (high: timed frames trigger an uncaught TypeError that ends the process),
   # both ws >= 8.0.0 < 8.23.2, patched 8.23.2 (published 2026-12-09 20:45 UTC); repository advisories only, not in
@@ -163,12 +168,10 @@ minimumReleaseAge: 1440
 #
 # Empty since 2026-12-23 (nest-server 12.20.1): `nodemailer@10.6.11` (12.20.0, GHSA-ppgq-hq5v-jvjg) left once that
 # version, published 2026-12-22 11:00 UTC, was older than the hold-back.
+# Cleared 2026-12-26: the four @tus/* entries (GHSA-f992-pxwm-gwc9) went inert that day at 08:54 UTC.
 minimumReleaseAgeExclude:
-  # 2026-12-25 (nest-server 12.22.1): GHSA-f992-pxwm-gwc9 (high, @tus/server <= 2.4.8: a request waiting for a locked
-  # upload polls on every turn of the event loop and fills the memory), fixed the same day in 2.4.9, which asks
-  # @tus/utils ^0.7.5; the stores were released with it. Diffs read, provenance from the same release workflow as 2.4.8.
-  # Remove once all are older than minimumReleaseAge (2026-12-26 08:54 UTC).
-  - '@tus/file-store@2.1.4'
-  - '@tus/s3-store@2.1.2'
-  - '@tus/server@2.4.9'
-  - '@tus/utils@0.7.5'
+  # 2026-12-26 (nest-server 12.23.0): GHSA-7pv9-32cg-2c45 (high, nodemailer 3.0.0 to 11.3.0: an SMTP connection URL can
+  # select the sendmail transport and run a command, reachable where a user enters the URL of their mail server) and
+  # GHSA-hx48-g5f7-gf47 (medium), both fixed the same day in 11.3.1. Diff to 11.2.0 read, no dependencies, provenance
+  # from nodemailer's release workflow. Remove once older than minimumReleaseAge (2026-12-27 09:48 UTC).
+  - 'nodemailer@11.3.1'

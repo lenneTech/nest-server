@@ -1,17 +1,27 @@
 import { createHash } from 'crypto';
 import { Inject, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { createTransport } from 'nodemailer';
-import type { Transporter } from 'nodemailer';
+import type { SendMailOptions, Transporter } from 'nodemailer';
 import type { Attachment } from 'nodemailer/lib/mailer';
 
 import { isImpossibleSmtpTlsCombination } from '../helpers/config.helper.js';
 import { isNonEmptyString, isTrue, returnFalse } from '../helpers/input.helper.js';
+import { describeSendError, MailSendError } from '../helpers/logging.helper.js';
 import { MailTransportOptions } from '../interfaces/server-options.interface.js';
 import { HUB_EMAIL_CAPTURE } from '../../modules/hub/hub.constants.js';
 import { ConfigService } from './config.service.js';
 import { getMailOutbox, type QueuedMailAttachment, type QueuedSmtpMail } from './mail-outbox.registry.js';
 import { TemplateService } from './template.service.js';
 import type { IHubEmailCapture } from '../../modules/hub/interfaces/hub-config.interface.js';
+
+/**
+ * The From header of a name and an address. The name is quoted, so a comma or an umlaut in it is no problem; a quote
+ * or a backslash inside it is escaped and a line break becomes a space — nodemailer 11 refuses a sender it cannot read
+ * as one address, where earlier versions guessed.
+ */
+function formatSender(name: string, email: string): string {
+  return `"${name.replace(/[\r\n]+/g, ' ').replace(/["\\]/g, '\\$&')}" <${email}>`;
+}
 
 /**
  * Email service
@@ -211,7 +221,7 @@ export class EmailService implements OnModuleDestroy {
       let skipTransport = false;
       try {
         skipTransport = this.emailCapture.capture({
-          from: `"${senderName}" <${senderEmail}>`,
+          from: formatSender(senderName, senderEmail),
           html,
           subject,
           templateName: htmlTemplate ?? textTemplate,
@@ -242,7 +252,7 @@ export class EmailService implements OnModuleDestroy {
     if (outbox) {
       const receipt = await outbox.enqueue({
         ...(attachments?.length ? { attachments: await this.serializeAttachments(attachments) } : {}),
-        from: `"${senderName}" <${senderEmail}>`,
+        from: formatSender(senderName, senderEmail),
         ...(html === undefined ? {} : { html }),
         ...(replyTo ? { replyTo } : {}),
         subject,
@@ -252,9 +262,9 @@ export class EmailService implements OnModuleDestroy {
       return { accepted: to, messageId: receipt.messageId, outboxId: receipt.id, queued: true, rejected: [] };
     }
 
-    return this.transporterFor(smtp).sendMail({
+    return this.transport(smtp, {
       attachments,
-      from: `"${senderName}" <${senderEmail}>`,
+      from: formatSender(senderName, senderEmail),
       html,
       ...(replyTo ? { replyTo } : {}),
       subject,
@@ -280,7 +290,7 @@ export class EmailService implements OnModuleDestroy {
       throw new Error('JSONTransport (jsonTransport: true) is not permitted in production/staging environments.');
     }
     this.warnOnImpossibleSmtpTlsCombination(smtp);
-    return this.transporterFor(smtp).sendMail({
+    return this.transport(smtp, {
       ...(mail.attachments?.length ? { attachments: mail.attachments as Attachment[] } : {}),
       from: mail.from,
       ...(mail.html === undefined ? {} : { html: mail.html }),
@@ -290,6 +300,28 @@ export class EmailService implements OnModuleDestroy {
       ...(mail.text === undefined ? {} : { text: mail.text }),
       to: mail.to,
     });
+  }
+
+  /**
+   * Hand a mail to the transport. A failure is thrown without the recipient: a mail server quotes the address in its
+   * answer, and a caller that only awaits the send leaves the error to the exception handler, which logs its message.
+   * `code` and `responseCode` stay on the error ({@link MailSendError}).
+   */
+  protected async transport(smtp: MailTransportOptions, mail: SendMailOptions): Promise<any> {
+    try {
+      const info = await this.transporterFor(smtp).sendMail(mail);
+      // A mail to several recipients succeeds as soon as one is accepted; the others are named in the result only
+      if (info?.rejected?.length) {
+        this.emailServiceLogger.warn(
+          `${info.rejected.length} recipient(s) of a mail were refused, the others were accepted: ` +
+            [...new Set((info.rejectedErrors ?? []).map(describeSendError))].join('; '),
+        );
+      }
+      return info;
+    } catch (error) {
+      // Always a MailSendError: Node's error for a missing sendmail binary carries the recipient in `spawnargs`
+      throw error instanceof MailSendError ? error : new MailSendError(error);
+    }
   }
 
   /**
