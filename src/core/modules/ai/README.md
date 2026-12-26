@@ -671,6 +671,8 @@ the server log; the response carries only a stable `#LTNS_0901` code.
   `idempotent` / `openWorld` add their hints. On this line MCP runs a tool without the
   server's confirmation gate, so `destructiveHint` is what lets a client ask first. Claude's
   connector directory requires the title and a hint on every tool.
+- Tool policies (`aiToolPolicies`) apply over MCP as in the chat (11.51.0): a `deny` rule refuses the call. An `ask` rule
+  refuses it too, because MCP on this line cannot ask the user.
 - A session id the server does not know — which every restart produces, because the
   transport map is process memory — gets **`404`**, and so does another user's id. 404
   is the status the MCP spec has a client react to by sending a fresh `initialize`, so

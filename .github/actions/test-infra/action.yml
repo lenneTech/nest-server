@@ -1,6 +1,6 @@
-name: Test infrastructure (Redis + S3)
+name: Test infrastructure (MongoDB + Redis + S3)
 description: >-
-  Provision the Redis and S3-compatible (RustFS) containers the distributed-feature
+  Provision the main MongoDB plus the Redis and S3-compatible (RustFS) containers the distributed-feature
   e2e suites need (DEV-2985: rate limiting, cron dedup, pubsub, S3 file storage),
   and wait until each is genuinely serving.
 
@@ -19,6 +19,17 @@ description: >-
 # port and needs no auth setup.
 
 inputs:
+  mongo-name:
+    description: Container name for the main MongoDB (standalone).
+    required: false
+    default: ci-mongo
+  mongo-port:
+    description: Published host port for the main MongoDB. Must match MONGODB_URI in the suites.
+    required: false
+    default: '27017'
+  mongo-version:
+    description: Exact image tag of the main MongoDB, for example 7.0.50.
+    required: true
   redis-name:
     description: Container name for Redis.
     required: false
@@ -46,6 +57,17 @@ runs:
       shell: bash
       run: echo "LT_TEST_INFRA=0" >> "$GITHUB_ENV"
 
+    # The main MongoDB, started here instead of through a third-party action: such an action runs with the job's
+    # permissions, and in publish.yml that includes the npm OIDC exchange.
+    # `--noscripting` (MongoDB security checklist): no server-side JavaScript, so a query that needs it fails here.
+    - name: Start MongoDB
+      shell: bash
+      run: >-
+        docker run -d
+        --name ${{ inputs.mongo-name }}
+        -p ${{ inputs.mongo-port }}:27017
+        mongo:${{ inputs.mongo-version }} --noscripting
+
     # Pinned to a concrete released tag (repo policy: fixed versions only).
     # `redis:7-alpine` was a floating tag and would silently move across minors.
     - name: Start Redis
@@ -55,6 +77,20 @@ runs:
         --name ${{ inputs.redis-name }}
         -p ${{ inputs.redis-port }}:6379
         redis:7.4-alpine
+
+    - name: Wait for MongoDB
+      shell: bash
+      run: |
+        for i in $(seq 1 60); do
+          if [ "$(docker exec ${{ inputs.mongo-name }} mongosh --quiet --eval 'db.hello().isWritablePrimary' 2>/dev/null)" = "true" ]; then
+            echo "MongoDB ready after ${i}s"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "::error::MongoDB did not become ready within 60s"
+        docker logs ${{ inputs.mongo-name }}
+        exit 1
 
     - name: Wait for Redis
       shell: bash

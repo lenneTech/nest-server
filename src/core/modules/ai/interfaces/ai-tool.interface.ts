@@ -86,7 +86,8 @@ export interface IAiTool {
    * through `/ai/mcp` executes IMMEDIATELY, on the first call. This flag is
    * therefore a chat-orchestrator contract, not a global execution barrier. The
    * barriers that DO hold on every path are the registry role filter ({@link
-   * IAiTool.roles}, applied by `forUser()` before `execute()`) and the authorization
+   * IAiTool.roles}, applied by `forUser()` before `execute()`), the admin's tool policies
+   * (`aiToolPolicies`; an `ask` rule refuses the call over MCP) and the authorization
    * inside `execute()` itself — so a destructive tool restricted to a real role stays
    * unreachable by lesser-privileged MCP clients; MCP only skips the extra confirmation
    * step for clients that may already see the tool. Expose MCP only to clients you trust

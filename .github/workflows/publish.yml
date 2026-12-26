@@ -21,13 +21,14 @@ jobs:
     strategy:
       matrix:
         node-version: [ 24.x ]
-        mongodb-version: [ '7.0' ]
+        mongodb-version: [ '7.0.50' ]
     # Container names declared ONCE, then fed to both the composite action and the
     # teardown at the end of the job. The action accepts `redis-name`/`rustfs-name`
     # inputs, so a hardcoded `docker rm -f ci-redis ci-rustfs` silently stops
     # removing anything the moment someone passes different names — and a leftover
     # container fails the NEXT job on a name conflict, on a self-hosted runner.
     env:
+      MONGO_CONTAINER: ci-mongo
       REDIS_CONTAINER: ci-redis
       RUSTFS_CONTAINER: ci-rustfs
     steps:
@@ -36,7 +37,7 @@ jobs:
 
       - name: Install pnpm
         # No version input: the exact version is read from package.json's packageManager field.
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       # Node 24: npm 12 needs ^24.15.0. `registry-url` pins the registry npm publishes to.
       - name: Use Node.js ${{ matrix.node-version }}
@@ -46,17 +47,14 @@ jobs:
           cache: 'pnpm'
           registry-url: https://registry.npmjs.org
 
-      - name: Start MongoDB
-        uses: supercharge/mongodb-github-action@1.12.1
-        with:
-          mongodb-version: ${{ matrix.mongodb-version }}
-
       # Redis + S3 (RustFS) back the distributed-feature e2e tests (DEV-2985:
       # rate limiting, cron dedup, pubsub, S3 file storage). Shared with
       # build.yml via a composite action so the two paths cannot drift.
-      - name: Start test infrastructure (Redis + S3)
+      - name: Start test infrastructure (MongoDB + Redis + S3)
         uses: ./.github/actions/test-infra
         with:
+          mongo-name: ${{ env.MONGO_CONTAINER }}
+          mongo-version: ${{ matrix.mongodb-version }}
           redis-name: ${{ env.REDIS_CONTAINER }}
           rustfs-name: ${{ env.RUSTFS_CONTAINER }}
 
@@ -143,10 +141,10 @@ jobs:
         run: node scripts/check-consumer.mjs --fast --starter="$GITHUB_WORKSPACE/consumer/nest-server-starter"
 
       # Trusted Publishing needs npm >= 11.5.1. npm 12 is the major lenneTech/cli and nuxt-extensions publish with through
-      # OIDC; pinned to that major, not `@latest`, so a new npm major never reaches a release run untried. Installed
+      # OIDC; pinned to one exact version, so no npm release reaches a release run untried. Installed
       # only here, after every gate: the gates above run with the runner's npm, as before.
       - name: npm for Trusted Publishing
-        run: npm install -g npm@12
+        run: npm install -g npm@12.2.3
 
       # The npm CLI itself, because JS-DevTools/npm-publish takes a token and cannot do OIDC. OIDC only since 12.6.5
       # proved it (DEV-3143: published by "GitHub Actions" with trustedPublisher github, SLSA provenance). No NPM_TOKEN
@@ -172,7 +170,7 @@ jobs:
       # `if: always()` so a failed job cleans up too.
       - name: Remove test infrastructure
         if: always()
-        run: docker rm -f "$REDIS_CONTAINER" "$RUSTFS_CONTAINER" 2>/dev/null || true
+        run: docker rm -f "$MONGO_CONTAINER" "$REDIS_CONTAINER" "$RUSTFS_CONTAINER" 2>/dev/null || true
 
   # ---------------------------------------------------------------------------------------------
   # Regression evidence — runs ALONGSIDE the publish, and deliberately does not block it.
@@ -205,8 +203,9 @@ jobs:
     strategy:
       matrix:
         node-version: [ 24.x ]
-        mongodb-version: [ '7.0' ]
+        mongodb-version: [ '7.0.50' ]
     env:
+      MONGO_CONTAINER: evidence-mongo
       REDIS_CONTAINER: evidence-redis
       RUSTFS_CONTAINER: evidence-rustfs
     steps:
@@ -214,7 +213,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v6
@@ -222,16 +221,13 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
 
-      - name: Start MongoDB
-        uses: supercharge/mongodb-github-action@1.12.1
-        with:
-          mongodb-version: ${{ matrix.mongodb-version }}
-
       # Own container names: this job runs CONCURRENTLY with `publish`, and on a self-hosted
       # runner the two would otherwise collide on `ci-redis` / `ci-rustfs`.
-      - name: Start test infrastructure (Redis + S3)
+      - name: Start test infrastructure (MongoDB + Redis + S3)
         uses: ./.github/actions/test-infra
         with:
+          mongo-name: ${{ env.MONGO_CONTAINER }}
+          mongo-version: ${{ matrix.mongodb-version }}
           redis-name: ${{ env.REDIS_CONTAINER }}
           rustfs-name: ${{ env.RUSTFS_CONTAINER }}
 
@@ -294,4 +290,4 @@ jobs:
 
       - name: Remove test infrastructure
         if: always()
-        run: docker rm -f "$REDIS_CONTAINER" "$RUSTFS_CONTAINER" 2>/dev/null || true
+        run: docker rm -f "$MONGO_CONTAINER" "$REDIS_CONTAINER" "$RUSTFS_CONTAINER" 2>/dev/null || true
