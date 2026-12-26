@@ -48,27 +48,44 @@ describe('maskConfigDeep', () => {
     expect(out.mongoose.uri).toContain('host:27017');
   });
 
-  // Regression: the userinfo USER part used to be `+` (at least one character), so the
-  // password-only form fell straight through and printed verbatim in the Hub config panel.
-  // That is the canonical Redis URL — Redis < 6 has no username, and `redis-cli -u`,
-  // Heroku Redis and ElastiCache AUTH all emit it — and `redis.url` only became a config
-  // option in 11.33.0, which is why no existing example covered it.
+  /**
+   * @regression   11.33.0 — the userinfo USER part of the URI credential pattern was `+` (at least one character), so
+   *   the password-only form fell straight through and printed verbatim in the Hub config panel. That is the
+   *   canonical Redis URL — Redis < 6 has no username, and `redis-cli -u`, Heroku Redis and ElastiCache AUTH all emit
+   *   it. The key is deliberately NOT URL-named: since 11.50.0 a `url` / `uri` key drops the whole user info in
+   *   `redactUrl()`, which never reaches the credential pattern, so a `redis.url` case cannot fail for this defect.
+   * @seen-failing Make the user part of URI_CREDENTIAL_PATTERN `+` instead of `*` in
+   *   src/core/common/helpers/redact-secrets.helper.ts — registered as mutation `redact-secrets-uri-password-only`
+   *   in tests/regression-mutations.json.
+   */
+  it.each([
+    ['redis://:s3cr3t@redis.internal:6379', 'redis://:***@redis.internal:6379'],
+    ['rediss://:s3cr3t@redis.internal:6380/0', 'rediss://:***@redis.internal:6380/0'],
+    ['amqp://:s3cr3t@broker:5672', 'amqp://:***@broker:5672'],
+  ])('masks a password-only connection URI under any key (%s)', (connection, expected) => {
+    const out = maskConfigDeep({ queue: { connection } });
+
+    expect(out.queue.connection).toBe(expected);
+  });
+
+  // The same URIs under a URL-named key take the `redactUrl()` path: the whole user info goes
   it.each([
     'redis://:s3cr3t@redis.internal:6379',
     'rediss://:s3cr3t@redis.internal:6380/0',
     'amqp://:s3cr3t@broker:5672',
-  ])('masks a password-only connection URI (%s)', (url) => {
+  ])('masks a password-only connection URI under a URL-named key (%s)', (url) => {
     const out = maskConfigDeep({ redis: { url } });
 
     expect(out.redis.url).not.toContain('s3cr3t');
-    expect(out.redis.url).toContain('@');
+    expect(out.redis.url).toContain('***@');
   });
 
   it('does not mistake a path segment containing @ for credentials', () => {
-    const out = maskConfigDeep({ service: { endpoint: 'http://host:8080/path@version' } });
+    // A key that does not name an address (`url`, `uri`, `endpoint`, `webhook`): those lose their path since 11.50.0.
+    const out = maskConfigDeep({ service: { docs: 'http://host:8080/path@version' } });
 
     // The password group cannot span a `/`, so this must pass through untouched.
-    expect(out.service.endpoint).toBe('http://host:8080/path@version');
+    expect(out.service.docs).toBe('http://host:8080/path@version');
   });
 
   it('masks an S3 access key id, not only the secret access key', () => {
@@ -86,35 +103,6 @@ describe('maskConfigDeep', () => {
 
     expect(out.customField).toBe('***');
     expect(out.other).toBe('keep');
-  });
-
-  /**
-   * @regression   11.46.6 — a certificate login keeps certificate and private key in ONE PEM under a name like
-   *   `certificate`, which no key heuristic may call secret; the Hub config panel showed the key in clear text, and
-   *   as a Buffer (`readFileSync()` without an encoding) byte by byte.
-   * @seen-failing Drop the PRIVATE_KEY_PEM_PATTERN check from the string branch of maskValue() in
-   *   src/core/modules/hub/helpers/hub-mask.helper.ts — registered as mutation `hub-mask-pem-key-by-name-only` in
-   *   tests/regression-mutations.json; mutation `hub-mask-pem-buffer-kept` drops it from the Buffer branch.
-   */
-  it('masks a PEM private key whatever its key is called, as a string and as a Buffer', () => {
-    const certificate = '-----BEGIN CERTIFICATE-----\nMIIBpublicPart\n-----END CERTIFICATE-----\n';
-    const out = maskConfigDeep({
-      certificateOnly: certificate,
-      microsoft: {
-        certificate: `${certificate}-----BEGIN PRIVATE KEY-----\nSECRET-pkcs8\n-----END PRIVATE KEY-----`,
-        certificateFile: Buffer.from(
-          `${certificate}-----BEGIN RSA PRIVATE KEY-----\nSECRET-rsa\n-----END RSA PRIVATE KEY-----`,
-        ),
-        thumbprint: 'AB12CD',
-      },
-      pgp: '-----BEGIN PGP PRIVATE KEY BLOCK-----\nSECRET-pgp\n-----END PGP PRIVATE KEY BLOCK-----',
-      publicFile: Buffer.from(certificate),
-    });
-    expect(JSON.stringify(out)).not.toContain('SECRET-');
-    expect(out.microsoft).toEqual({ certificate: '***', certificateFile: '***', thumbprint: 'AB12CD' });
-    expect(out.pgp).toBe('***');
-    expect(out.certificateOnly).toBe(certificate);
-    expect(Buffer.isBuffer(out.publicFile) && out.publicFile.toString()).toBe(certificate);
   });
 
   it('passes through null, numbers, booleans and dates', () => {

@@ -3,6 +3,7 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 
 import { getBuildInfo } from '../../common/helpers/meta.helper';
+import { FRAMEWORK_SECRET_FIELDS } from '../../common/helpers/redact-secrets.helper';
 import { ConfigService } from '../../common/services/config.service';
 
 import { HUB_CONFIG } from './hub.constants';
@@ -11,20 +12,6 @@ import { maskConfigDeep } from './helpers/hub-mask.helper';
 import { CoreHubSourcesService } from './services/core-hub-sources.service';
 import { HubDashboardData, HubDiagnosticsData, HubSessionData } from './interfaces/hub-panels.interface';
 import { ResolvedHubConfig } from './interfaces/hub-config.interface';
-
-/**
- * Framework-default secret field names (see CheckSecurityInterceptor). Union with the pattern-based
- * masking in {@link maskConfigDeep} and the project's `security.secretFields`.
- */
-const FRAMEWORK_SECRET_FIELDS = [
-  'password',
-  'verificationToken',
-  'passwordResetToken',
-  'passwordResetTokenExpiresAt',
-  'refreshTokens',
-  'tempTokens',
-  'apiKeyEncrypted',
-];
 
 const MONGO_STATES: Record<number, string> = {
   0: 'disconnected',

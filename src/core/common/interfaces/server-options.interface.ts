@@ -2534,6 +2534,9 @@ export interface IServerOptions {
      * resolves to `null`. Set `true` when the caller must not proceed on a silent failure — the
      * framework's own email-verification path checks the `null` either way.
      *
+     * The thrown error is a `MailSendError` with `statusCode` and Brevo's `code`, without the SDK's message and `cause`:
+     * both quote the recipient.
+     *
      * @default false
      */
     throwOnError?: boolean;

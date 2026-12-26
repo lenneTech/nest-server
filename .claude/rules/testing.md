@@ -268,7 +268,7 @@ pnpm run check:mutations -- --id=<id>       # one mutation
 pnpm run check:mutations -- --list          # the registry, without running anything
 pnpm run check:mutations -- --allow-dirty   # when the fix and its evidence share a working tree
 pnpm run check:mutations -- --jobs=4        # N mutations at a time (default: 2, or 4 on >=12 cores)
-pnpm run check:mutations -- --no-infra      # only the 334 that need no MongoDB
+pnpm run check:mutations -- --no-infra      # only the 357 that need no MongoDB
 pnpm run check:mutations -- --since=<ref>   # only mutations touching files changed since <ref>
 ```
 
@@ -287,7 +287,7 @@ when the registry, a vitest config or a setup file changed, since those can move
 commit, and in CI alongside the publish without blocking it. The price of caching is a cache that
 has to model each spec's full dependency closure correctly, and getting that wrong produces a stale
 PASS for a test that has since gone vacuous — exactly what the gate is there to prevent. Bad trade
-at 447 mutations.
+at 470 mutations.
 
 **Decided 2026-10-03 (repo owner): keep the full run.** Measured at 128 mutations, the CI job for
 11.41.6 took **14 minutes**. The trigger to revisit is that wall time, not the mutation count —
@@ -334,7 +334,7 @@ exactly the environment where the answer matters.
 
 Worth knowing before optimising the wrong thing: the specs behind all 113 e2e mutations add up to
 **~40 seconds**. The step takes ~740s. The remaining ~700s is paying vitest's startup — process
-spawn, transform, module graph, mongod connect, DB create and drop — once per mutation, 447 times.
+spawn, transform, module graph, mongod connect, DB create and drop — once per mutation, 470 times.
 That work is largely single-threaded I/O and barely scales with cores: the full registry measures
 **744s on a 12-core laptop and 777s on a 4-vCPU CI runner**.
 
@@ -508,7 +508,7 @@ The writes that actually fed the RPC:
 | Source | Call |
 |--------|------|
 | `common/helpers/config.helper.ts` | `console.info` — "Configured for: …", "No local config.json found!" |
-| `common/services/config.service.ts` | `console.warn` from `mergeConfig` |
+| `common/services/config.service.ts` | `console.warn` from `mergeConfig` — since 11.50.0 only when `warn: true` is passed (the constructor used to default to it and dumped the whole config) |
 | `common/services/rate-limit-store.ts` | `console.warn` from `InMemoryRateLimitStore.hit` |
 | `modules/hub/hub-buffer.ts` | `console.debug` from `readShared` |
 | `modules/better-auth/…-email-verification.service.ts` | `console.log` from `logAuthUrlForDevelopment` |

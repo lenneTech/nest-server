@@ -5,11 +5,21 @@ import { Attachment } from 'nodemailer/lib/mailer';
 
 import { isImpossibleSmtpTlsCombination } from '../helpers/config.helper';
 import { isNonEmptyString, isTrue, returnFalse } from '../helpers/input.helper';
+import { describeSendError, MailSendError } from '../helpers/logging.helper';
 import { MailTransportOptions } from '../interfaces/server-options.interface';
 import { HUB_EMAIL_CAPTURE } from '../../modules/hub/hub.constants';
 import { ConfigService } from './config.service';
 import { TemplateService } from './template.service';
 import type { IHubEmailCapture } from '../../modules/hub/interfaces/hub-config.interface';
+
+/**
+ * The From header of a name and an address. The name is quoted, so a comma or an umlaut in it is no problem; a quote
+ * or a backslash inside it is escaped and a line break becomes a space — nodemailer 11 refuses a sender it cannot read
+ * as one address, where earlier versions guessed.
+ */
+function formatSender(name: string, email: string): string {
+  return `"${name.replace(/[\r\n]+/g, ' ').replace(/["\\]/g, '\\$&')}" <${email}>`;
+}
 
 /**
  * Email service
@@ -191,7 +201,7 @@ export class EmailService implements OnModuleDestroy {
       let skipTransport = false;
       try {
         skipTransport = this.emailCapture.capture({
-          from: `"${senderName}" <${senderEmail}>`,
+          from: formatSender(senderName, senderEmail),
           html,
           subject,
           templateName: htmlTemplate ?? textTemplate,
@@ -221,14 +231,36 @@ export class EmailService implements OnModuleDestroy {
 
     // Send mail; without a Reply-To the header is left out entirely
     const replyTo = this.resolveReplyTo(config.replyTo);
-    return this.cachedTransporter.sendMail({
+    return this.transport(this.cachedTransporter, {
       attachments,
-      from: `"${senderName}" <${senderEmail}>`,
+      from: formatSender(senderName, senderEmail),
       html,
       ...(replyTo ? { replyTo } : {}),
       subject,
       text,
       to: recipients,
     });
+  }
+
+  /**
+   * Hand a mail to the transport. A failure is thrown without the recipient: a mail server quotes the address in its
+   * answer, and a caller that only awaits the send leaves the error to the exception handler, which logs its message.
+   * `code` and `responseCode` stay on the error ({@link MailSendError}).
+   */
+  protected async transport(transporter: nodemailer.Transporter, mail: nodemailer.SendMailOptions): Promise<any> {
+    try {
+      const info = await transporter.sendMail(mail);
+      // A mail to several recipients succeeds as soon as one is accepted; the others are named in the result only
+      if (info?.rejected?.length) {
+        this.emailServiceLogger.warn(
+          `${info.rejected.length} recipient(s) of a mail were refused, the others were accepted: ` +
+            [...new Set((info.rejectedErrors ?? []).map(describeSendError))].join('; '),
+        );
+      }
+      return info;
+    } catch (error) {
+      // Always a MailSendError: Node's error for a missing sendmail binary carries the recipient in `spawnargs`
+      throw error instanceof MailSendError ? error : new MailSendError(error);
+    }
   }
 }

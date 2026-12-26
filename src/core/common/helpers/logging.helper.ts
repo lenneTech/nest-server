@@ -59,14 +59,150 @@ export function maskEmail(email: null | string | undefined): string {
   if (!email) {
     return 'none';
   }
+  // Several recipients in one string (`a@x.test, b@y.test`): each is masked, not only the first
+  const parts = email.split(/[,;\s]+/).filter(Boolean);
+  if (parts.length > 1) {
+    return parts.map(maskEmail).join(', ');
+  }
   const atIndex = email.indexOf('@');
   if (atIndex <= 0) {
     return '***';
   }
   const localPart = email.substring(0, atIndex);
-  const domain = email.substring(atIndex);
+  const domain = email.substring(email.lastIndexOf('@'));
   const visibleChars = Math.min(2, localPart.length);
   return `${localPart.substring(0, visibleChars)}***${domain}`;
+}
+
+/** An e-mail address inside free text: a quoted or plain local part, `@` (or `%40` in a URL), a domain with a TLD. */
+const EMAIL_IN_TEXT =
+  /(?:"[^"\r\n]{1,64}"|[\p{L}\p{N}_][\p{L}\p{N}_.!#$%&'*+?^~-]{0,63})(?:@|%40)(?:[\p{L}\p{N}-]{1,63}\.){1,8}(?:xn--[a-z0-9-]{1,59}|\p{L}{2,63})/giu;
+
+/**
+ * Masks every e-mail address in a free-form text, as {@link maskEmail} masks a single one.
+ *
+ * A version (`express@5.1.0`) is no address: the last label of the domain must consist of letters.
+ *
+ * @example
+ * maskEmailsInText('550 <john.doe@example.com> unknown') // '550 <jo***@example.com> unknown'
+ */
+export function maskEmailsInText(text: string): string {
+  return text
+    ? text.replace(EMAIL_IN_TEXT, (match) =>
+        match.startsWith('"') ? `***${match.slice(match.lastIndexOf('"') + 1)}` : maskEmail(match.replace(/%40/i, '@')),
+      )
+    : text;
+}
+
+/**
+ * The nodemailer codes of an error that may quote an address or a server's answer. Left out are those whose message
+ * names the cause and no recipient (`ECONFIG`, `ENOAUTH`, `EPROXY`, attachment access) and system codes such as `ENOENT`.
+ */
+const MAIL_TRANSPORT_CODES = new Set([
+  'EAUTH',
+  'ECONNECTION',
+  'EDNS',
+  'EENVELOPE',
+  'EMAXLIMIT',
+  'EMAXRECIPIENTS',
+  'EMESSAGE',
+  'EOAUTH2',
+  'EPROTOCOL',
+  'EREQUIRETLS',
+  'ESENDMAIL',
+  'ESES',
+  'ESOCKET',
+  'ESTREAM',
+  'ETIMEDOUT',
+  'ETLS',
+]);
+
+/** What a failed mail send may say outside the send itself — see {@link describeSendError}. */
+interface SendErrorCodes {
+  code?: string;
+  responseCode?: number;
+  statusCode?: number;
+}
+
+/** The codes of an error a mail server, nodemailer or Brevo reported; `undefined` for any other error. */
+function sendErrorCodes(error: unknown): SendErrorCodes | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const source = error as { body?: { code?: unknown }; code?: unknown; responseCode?: unknown; statusCode?: unknown };
+  const responseCode = typeof source.responseCode === 'number' ? source.responseCode : undefined;
+  const statusCode = typeof source.statusCode === 'number' ? source.statusCode : undefined;
+  // Brevo names the reason in the body (`invalid_parameter`). Only an identifier is taken, never a text.
+  const code = [source.code, source.body?.code].find(
+    (value): value is string => typeof value === 'string' && /^[a-z][a-z0-9_]{1,39}$/i.test(value),
+  );
+  if (responseCode === undefined && statusCode === undefined && !(code && MAIL_TRANSPORT_CODES.has(code))) {
+    return undefined;
+  }
+  return {
+    ...(code ? { code } : {}),
+    ...(responseCode === undefined ? {} : { responseCode }),
+    ...(statusCode === undefined ? {} : { statusCode }),
+  };
+}
+
+/**
+ * Describes a failed mail send for a log line or a stored error, without the recipient.
+ *
+ * A mail server and Brevo quote the recipient in their answer (`550 5.1.1 <john@example.com>: user unknown`), and
+ * nodemailer puts that answer into the error message, so logging the message writes the full address next to the
+ * masked one. Of such an error only the codes are named. An error that happened while the connection was being set up
+ * (`command: 'CONN'`, no answer of a server yet), a refused sender and any other error — a broken template — keep their
+ * message, with every address in it masked. Never the stack: its first line repeats the message.
+ *
+ * @example
+ * describeSendError(smtpError) // 'code EENVELOPE, responseCode 550'
+ */
+export function describeSendError(error: unknown): string {
+  if (error instanceof MailSendError) {
+    return error.message;
+  }
+  const codes = sendErrorCodes(error);
+  const message = maskEmailsInText(error instanceof Error ? error.message : String(error));
+  if (!codes) {
+    return message;
+  }
+  const named = Object.entries(codes)
+    .map(([name, value]) => `${name} ${value}`)
+    .join(', ');
+  // The sender is the project's own configuration, and only the message says that it is the one refused
+  const namesNoRecipient = (error as { command?: unknown }).command === 'CONN' || message.startsWith('Invalid sender ');
+  return namesNoRecipient && codes.responseCode === undefined ? `${named}: ${message}` : named;
+}
+
+/**
+ * What a failed mail send hands on to its caller: a {@link MailSendError} for an error of the mail server, nodemailer or
+ * Brevo and for one whose message names an address; every other error (a missing template, an `HttpException` a project
+ * throws) as it is, so its type still decides the response.
+ */
+export function toSendError(error: unknown): unknown {
+  if (error instanceof MailSendError) {
+    return error;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return sendErrorCodes(error) || maskEmailsInText(message) !== message ? new MailSendError(error) : error;
+}
+
+/**
+ * A failed mail send without its recipient: {@link describeSendError} as message, plus the codes a caller may decide by.
+ * It carries neither the original message nor the original error as `cause`, because whoever logs it
+ * further up (a framework's exception handler, the Hub) would print the recipient after all.
+ */
+export class MailSendError extends Error {
+  readonly code?: string;
+  readonly responseCode?: number;
+  readonly statusCode?: number;
+
+  constructor(error: unknown) {
+    super(`Mail could not be sent (${describeSendError(error)})`);
+    this.name = 'MailSendError';
+    Object.assign(this, sendErrorCodes(error));
+  }
 }
 
 /**
@@ -141,7 +277,8 @@ export function maskToken(token: null | string | undefined): string {
  * before truncation, so a truncation cut can never leak the prefix of a secret.
  *
  * Covers: JWTs anywhere in the line, `Authorization: Bearer …`, common `key=value` secrets
- * (password/token/secret/apiKey/client_secret/refresh_token/…), and cookie headers.
+ * (password/token/secret/apiKey/client_secret/refresh_token/…), cookie headers, the credentials of a
+ * connection URL and e-mail addresses.
  *
  * @param text - The log line to redact
  * @returns The line with secret values replaced by masked placeholders
@@ -153,8 +290,11 @@ export function redactSensitiveText(text: string): string {
   if (!text) {
     return text;
   }
-  return (
+  return maskEmailsInText(
     text
+      // credentials of a connection URL (`mongodb://user:password@host`) — before the addresses, which would read
+      // `password@host` as one and keep its first characters
+      .replace(/(\b[a-z][a-z0-9+.-]{1,30}:\/\/)[^\s/@:]{0,256}:[^\s/@]{1,512}@/gi, '$1***@')
       // JWTs anywhere in the line
       .replace(/eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{4,}/g, (match) => maskToken(match))
       // reset/verification/invite tokens carried as a URL PATH segment (e.g. /verify/<token>,
@@ -192,6 +332,6 @@ export function redactSensitiveText(text: string): string {
       .replace(
         /((?:password|passwd|pwd|token|secret|api[-_]?key|client[-_]?secret|refresh[-_]?token|access[-_]?token|private[-_]?key)["']?\s*[:=]\s*["']?)([^\s"',;&}]+)/gi,
         (_m, prefix, value) => `${prefix}${maskSensitive(value)}`,
-      )
+      ),
   );
 }

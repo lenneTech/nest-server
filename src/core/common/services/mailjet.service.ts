@@ -87,15 +87,16 @@ export class MailjetService {
       ) {
         throw new HttpException('Cannot connect to mailjet.', 502);
       }
+      // Which key is missing and which fields the mail had, never their values: one of the keys may be set, and the
+      // template data of an auth mail holds its link
+      const state = (key: string) => (this.configService.getFastButReadOnly(key) ? 'set' : 'missing');
       console.debug(
         JSON.stringify(
           {
-            'email.mailjet.api_key_private':
-              this.configService.getFastButReadOnly('email.mailjet.api_key_private') || 'missing',
-            'email.mailjet.api_key_public':
-              this.configService.getFastButReadOnly('email.mailjet.api_key_public') || 'missing',
+            'email.mailjet.api_key_private': state('email.mailjet.api_key_private'),
+            'email.mailjet.api_key_public': state('email.mailjet.api_key_public'),
             info: 'Mailjet credentials are missing',
-            templateData: templateData,
+            templateData: Object.keys(templateData ?? {}),
           },
           null,
           2,

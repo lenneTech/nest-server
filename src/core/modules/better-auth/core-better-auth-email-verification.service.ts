@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { isLocalEnv, isProductionLikeEnv, resolveAppUrlFromConfig } from '../../common/helpers/cookies.helper';
-import { maskEmail } from '../../common/helpers/logging.helper';
+import { describeSendError, maskEmail, toSendError } from '../../common/helpers/logging.helper';
 import { IBetterAuthEmailVerificationConfig } from '../../common/interfaces/server-options.interface';
 import { BrevoService } from '../../common/services/brevo.service';
 import { ConfigService } from '../../common/services/config.service';
@@ -255,9 +255,9 @@ export class CoreBetterAuthEmailVerificationService {
           }
         } catch (error) {
           this.logger.error(
-            `Failed to send verification email via Brevo to ${this.maskEmail(user.email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+            `Failed to send verification email via Brevo to ${this.maskEmail(user.email)}: ${describeSendError(error)}`,
           );
-          throw error;
+          throw toSendError(error);
         }
       }
 
@@ -294,9 +294,9 @@ export class CoreBetterAuthEmailVerificationService {
         this.logger.debug(`Verification email sent to ${this.maskEmail(user.email)}`);
       } catch (error) {
         this.logger.error(
-          `Failed to send verification email to ${this.maskEmail(user.email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          `Failed to send verification email to ${this.maskEmail(user.email)}: ${describeSendError(error)}`,
         );
-        throw error;
+        throw toSendError(error);
       }
     } finally {
       if (!sent) {
@@ -397,9 +397,9 @@ export class CoreBetterAuthEmailVerificationService {
           // the generic handler in better-auth.config.ts, which knows neither the user nor which
           // of the two mail paths failed.
           this.logger.error(
-            `Failed to send password-reset email via Brevo to ${this.maskEmail(user.email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+            `Failed to send password-reset email via Brevo to ${this.maskEmail(user.email)}: ${describeSendError(error)}`,
           );
-          throw error;
+          throw toSendError(error);
         }
       }
 
@@ -428,9 +428,9 @@ export class CoreBetterAuthEmailVerificationService {
         this.logger.debug(`Password-reset email sent to ${this.maskEmail(user.email)}`);
       } catch (error) {
         this.logger.error(
-          `Failed to send password-reset email to ${this.maskEmail(user.email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          `Failed to send password-reset email to ${this.maskEmail(user.email)}: ${describeSendError(error)}`,
         );
-        throw error;
+        throw toSendError(error);
       }
     } finally {
       if (!sent) {

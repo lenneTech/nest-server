@@ -152,7 +152,8 @@ nest-server carries `'minimatch@>=11.0.0 <11.0.13': '11.0.13'`, with no new advi
 carry the entry, raise key and target together. A project without it needs nothing as long as its lockfile resolves
 11.0.12 or newer (`pnpm update minimatch --depth Infinity`), because every requester asks a caret range.
 
-Since 11.49.0 the entry is `'minimatch@>=11.0.0 <11.0.21': '11.0.21'`:
+Since 11.50.0 the entry is `'minimatch@>=11.0.0 <11.0.23': '11.0.23'` (GHSA-69rp-mmxg-f33g covers 11.0.22 and older); from
+11.49.0 it was `'minimatch@>=11.0.0 <11.0.21': '11.0.21'`:
 [GHSA-x3pc-7mcg-p4r2](https://github.com/isaacs/minimatch/security/advisories/GHSA-x3pc-7mcg-p4r2) (medium, a repository
 advisory) covers 11.0.8 to 11.0.13, patched 11.0.14; it needs matcher options an attacker controls. Raise a copied entry
 the same way; without the entry, a lockfile that resolves 11.0.14 or newer is enough.

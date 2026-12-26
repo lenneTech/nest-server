@@ -197,7 +197,8 @@ export class HubLogBufferService implements OnModuleDestroy, OnModuleInit {
       typeof parts[parts.length - 1] === 'string' &&
       (parts[parts.length - 1] as string).includes('\n    at ')
     ) {
-      stack = (parts.pop() as string).slice(0, 2000);
+      // Redacted like the message, which its first line repeats
+      stack = redactSensitiveText((parts.pop() as string).slice(0, 6000)).slice(0, 2000);
     }
     const text = this.stringify(message, parts);
     const max = this.cfg?.maxMessageLength ?? 2048;

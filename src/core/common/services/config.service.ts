@@ -8,6 +8,7 @@ import { merge } from '../helpers/config.helper';
 // restricted.decorator, which reaches back here via core-tenant.helpers — that cycle is what the
 // extraction removed. See clone.helper's docblock.
 import { clone, deepFreeze } from '../helpers/clone.helper';
+import { FRAMEWORK_SECRET_FIELDS, redactSecrets } from '../helpers/redact-secrets.helper';
 import { IServerOptions } from '../interfaces/server-options.interface';
 
 /**
@@ -61,6 +62,12 @@ export class ConfigService {
 
   /**
    * Create config service or return singleton instance if exists
+   *
+   * `warn: true` prints the whole merged configuration when this is a second construction — a debugging aid, and an
+   * opt-in since 11.50.0 like it always was for `setConfig()` / `mergeConfig()`. As the default it wrote every secret
+   * in the config (JWT and Better-Auth secrets, database and Redis URIs, API keys) to stdout whenever
+   * `CoreModule.forRoot()` ran a second time in one process: tests, scripts, a second app. What is printed is redacted
+   * (`redactSecrets()`).
    */
   constructor(
     configObject?: Partial<IServerOptions> & { [key: string]: any },
@@ -68,7 +75,7 @@ export class ConfigService {
   ) {
     const config = {
       reInit: false,
-      warn: true,
+      warn: false,
       ...options,
     };
 
@@ -134,6 +141,30 @@ export class ConfigService {
    */
   static get configFastButReadOnly() {
     return ConfigService._frozenConfigSubject$.getValue();
+  }
+
+  /**
+   * Mask a configuration object with the framework's rules and the project's `security.secretFields`
+   */
+  protected static redact(
+    config: Record<string, any>,
+    projectSecretFields: unknown = config?.security?.secretFields,
+  ): Record<string, unknown> {
+    return redactSecrets(config, [
+      ...FRAMEWORK_SECRET_FIELDS,
+      ...(Array.isArray(projectSecretFields) ? projectSecretFields : []),
+    ]) as Record<string, unknown>;
+  }
+
+  /**
+   * Mask the value of a single property like the same value inside the whole configuration.
+   *
+   * The key is masked along with it, as the path it reads like: a plain string only shows by its key that it is a
+   * secret, and `credentials.user` only by its first segment.
+   */
+  protected static redactProperty(key: string, value: unknown): unknown {
+    const projectSecretFields = ConfigService.configFastButReadOnly?.security?.secretFields;
+    return _.get(ConfigService.redact(_.set({}, key, value), projectSecretFields), key);
   }
 
   /**
@@ -276,7 +307,8 @@ export class ConfigService {
 
     // Warn if requested
     if (config.warn) {
-      console.warn(`ConfigService ${activity}`, JSON.stringify(merged, null, 2));
+      // Redacted: this goes to stdout, and the merged configuration holds every secret of the deployment
+      console.warn(`ConfigService ${activity}`, JSON.stringify(ConfigService.redact(merged), null, 2));
     }
 
     // Return configuration
@@ -287,7 +319,7 @@ export class ConfigService {
    * Merge config property and set in ConfigService
    */
   mergeProperty(key: string, value: any, options?: { warn?: boolean }) {
-    return ConfigService.mergeProperty(key, options);
+    return ConfigService.mergeProperty(key, value, options);
   }
 
   /**
@@ -315,7 +347,8 @@ export class ConfigService {
 
     // Warn if requested
     if (config.warn) {
-      console.warn(`ConfigService ${key}:`, JSON.stringify(current[key], null, 2));
+      // Redacted, the key included: what was merged into may hold a secret, and the key may be what names it
+      console.warn(`ConfigService ${key}:`, JSON.stringify(ConfigService.redactProperty(key, current[key]), null, 2));
     }
 
     // Return configuration
@@ -368,7 +401,8 @@ export class ConfigService {
 
       // Warn if requested
       if (config.warn && !firstInitialization) {
-        console.warn('ConfigService reinitialized', JSON.stringify(configObject, null, 2));
+        // Redacted: this goes to stdout, and the configuration holds every secret of the deployment
+        console.warn('ConfigService reinitialized', JSON.stringify(ConfigService.redact(configObject || {}), null, 2));
       }
     }
 
@@ -402,7 +436,8 @@ export class ConfigService {
     current[key] = value;
     ConfigService._configSubject$.next(current);
     if (config.warn) {
-      console.warn(`ConfigService ${key}:`, JSON.stringify(value, null, 2));
+      // Redacted, the key included: a plain string only shows by its key that it is a secret
+      console.warn(`ConfigService ${key}:`, JSON.stringify(ConfigService.redactProperty(key, value), null, 2));
     }
 
     // Return config

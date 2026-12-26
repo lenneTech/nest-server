@@ -114,7 +114,8 @@ Every action writes an audit line: `[HUB-ACTION] <action> by user <id>`.
   The messages are centralized in `hub-action-messages.ts` (`HubActionMessage`) so the wording stays
   consistent and reviewable in one place.
 - **CSP**: strict per-request nonce; no `unsafe-inline`; `X-Frame-Options: DENY`; `no-store`.
-- **Secrets**: the config viewer deep-clones and masks by key pattern + `security.secretFields`.
+- **Secrets**: the config viewer deep-clones and masks by key pattern + `security.secretFields`, through the framework-wide
+  `redactSecrets()` that the `ConfigService` debug output uses too.
 - **Interceptor safety**: sidecars return pre-serialized JSON strings, so the global response
   interceptors never walk/mutate live config.
 - **Mailbox guard**: `mode: 'capture'` throws at startup in any **reachable** environment (anything
