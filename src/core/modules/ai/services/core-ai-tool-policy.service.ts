@@ -1,12 +1,14 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '../../../common/persistence/mongo/mongoose-compat.js';
 import type { Model } from 'mongoose';
 
 import { CrudService } from '../../../common/services/crud.service.js';
+import type { ServiceOptions } from '../../../common/interfaces/service-options.interface.js';
 import type { CoreModelConstructor } from '../../../common/types/core-model-constructor.type.js';
+import type { PlainObject } from '../../../common/types/plain-object.type.js';
 import { AiToolPolicyDocument, CoreAiToolPolicy } from '../models/core-ai-tool-policy.model.js';
 
-import { AI_TOOL_POLICY_CLASS, AI_TOOL_POLICY_MODEL } from '../core-ai.constants.js';
+import { AI_TOOL_POLICY_CLASS, AI_TOOL_POLICY_MODEL, AI_TOOL_POLICY_UNAVAILABLE_REASON } from '../core-ai.constants.js';
 
 /**
  * @deprecated Import from `../core-ai.constants` instead. Re-exported only so existing deep imports
@@ -52,6 +54,23 @@ export class CoreAiToolPolicyService extends CrudService<CoreAiToolPolicy, CoreA
     super();
   }
 
+  override async create(
+    input: PlainObject<CoreAiToolPolicy>,
+    serviceOptions?: ServiceOptions,
+  ): Promise<CoreAiToolPolicy> {
+    this.assertValidPatterns(input?.rules);
+    return super.create(input, serviceOptions);
+  }
+
+  override async update(
+    id: string,
+    input: PlainObject<CoreAiToolPolicy>,
+    serviceOptions?: ServiceOptions,
+  ): Promise<CoreAiToolPolicy> {
+    this.assertValidPatterns(input?.rules);
+    return super.update(id, input, serviceOptions);
+  }
+
   /**
    * Resolve the effective decision for a tool call. Returns the FIRST matching
    * decision in this precedence order across all matching policies:
@@ -59,6 +78,9 @@ export class CoreAiToolPolicyService extends CrudService<CoreAiToolPolicy, CoreA
    * (so a deny anywhere always wins; an ask wins over an allow). Returns
    * `undefined` when no policy applies — the caller then falls back to the
    * existing behaviour.
+   *
+   * Fails closed: when the policies cannot be read, the call is denied, and a `deny` or `ask` rule whose pattern does
+   * not compile counts as matching. An `allow` rule that does not compile is ignored.
    */
   async evaluate(
     tool: string,
@@ -66,6 +88,10 @@ export class CoreAiToolPolicyService extends CrudService<CoreAiToolPolicy, CoreA
     ctx: AiToolPolicyEvalContext,
   ): Promise<AiToolPolicyDecision | undefined> {
     if (!tool) {
+      return undefined;
+    }
+    // `database: false`: no policy can be stored, so there is none to enforce
+    if (this.dataStore.driver === 'none') {
       return undefined;
     }
     const refCandidates: { refId?: string; scope: string }[] = [
@@ -82,8 +108,11 @@ export class CoreAiToolPolicyService extends CrudService<CoreAiToolPolicy, CoreA
         enabled: { $ne: false },
         tool,
       })) as CoreAiToolPolicy[];
-    } catch {
-      return undefined;
+    } catch (err) {
+      this.logger.error(
+        `AI tool policies for "${tool}" could not be read, the call is denied: ${(err as Error).message}`,
+      );
+      return { decision: 'deny', reason: AI_TOOL_POLICY_UNAVAILABLE_REASON };
     }
     if (!policies.length) {
       return undefined;
@@ -102,13 +131,7 @@ export class CoreAiToolPolicyService extends CrudService<CoreAiToolPolicy, CoreA
         if (value === undefined || value === null) {
           continue;
         }
-        let re: RegExp;
-        try {
-          re = new RegExp(rule.pattern, rule.flags || '');
-        } catch {
-          continue;
-        }
-        if (!re.test(String(value))) {
+        if (!this.ruleMatches(tool, rule, String(value))) {
           continue;
         }
         if (rule.action === 'deny') {
@@ -121,5 +144,33 @@ export class CoreAiToolPolicyService extends CrudService<CoreAiToolPolicy, CoreA
       }
     }
     return denyDecision ?? askDecision ?? allowDecision;
+  }
+
+  /** Whether the rule's pattern matches; a pattern that does not compile matches for `deny` and `ask` only */
+  protected ruleMatches(tool: string, rule: NonNullable<CoreAiToolPolicy['rules']>[number], value: string): boolean {
+    let re: RegExp;
+    try {
+      re = new RegExp(rule.pattern, rule.flags || '');
+    } catch {
+      this.logger.error(`AI tool policy for "${tool}": the pattern of a "${rule.action}" rule is not a valid RegExp`);
+      return rule.action !== 'allow';
+    }
+    return re.test(value);
+  }
+
+  /** Reject a rule set with a pattern that does not compile when it is saved, instead of finding out at the call */
+  protected assertValidPatterns(rules: CoreAiToolPolicy['rules']): void {
+    for (const rule of Array.isArray(rules) ? rules : []) {
+      if (!rule?.pattern) {
+        continue;
+      }
+      try {
+        new RegExp(rule.pattern, rule.flags || '');
+      } catch {
+        throw new BadRequestException(
+          `Tool policy: the pattern for "${rule.argument}" is not a valid regular expression`,
+        );
+      }
+    }
   }
 }

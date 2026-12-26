@@ -246,7 +246,8 @@ const CONTAINERS = [
     ready: mysqlReady('mariadb'),
   },
   {
-    args: ['--replSet', 'rs0', '--bind_ip_all'],
+    // No server-side JavaScript, as the MongoDB security checklist advises: a query that needs it fails here
+    args: ['--replSet', 'rs0', '--bind_ip_all', '--noscripting'],
     host: MONGO_RS_HOST,
     image: 'mongo:8.0.4',
     name: 'nest-server-2985-mongo-rs',

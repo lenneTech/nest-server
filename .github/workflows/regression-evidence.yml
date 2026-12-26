@@ -56,11 +56,12 @@ jobs:
       fail-fast: false
       matrix:
         node-version: [ 24.x ]
-        mongodb-version: [ '7.0' ]
+        mongodb-version: [ '7.0.50' ]
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     # Same teardown contract as publish.yml / build.yml — a leftover container fails the NEXT job on a
     # name conflict on a self-hosted runner, so each shard names its own.
     env:
+      MONGO_CONTAINER: ci-mongo-${{ matrix.shard }}
       REDIS_CONTAINER: ci-redis-${{ matrix.shard }}
       RUSTFS_CONTAINER: ci-rustfs-${{ matrix.shard }}
     steps:
@@ -69,7 +70,7 @@ jobs:
 
       - name: Install pnpm
         # No version input: the exact version is read from package.json's packageManager field.
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v6
@@ -79,14 +80,11 @@ jobs:
           check-latest: true
           cache: 'pnpm'
 
-      - name: Start MongoDB
-        uses: supercharge/mongodb-github-action@1.12.1
-        with:
-          mongodb-version: ${{ matrix.mongodb-version }}
-
-      - name: Start test infrastructure (Redis + S3 + PostgreSQL)
+      - name: Start test infrastructure (MongoDB + Redis + S3 + SQL)
         uses: ./.github/actions/test-infra
         with:
+          mongo-name: ${{ env.MONGO_CONTAINER }}
+          mongo-version: ${{ matrix.mongodb-version }}
           redis-name: ${{ env.REDIS_CONTAINER }}
           rustfs-name: ${{ env.RUSTFS_CONTAINER }}
 
@@ -104,4 +102,4 @@ jobs:
 
       - name: Remove test infrastructure
         if: always()
-        run: docker rm -f "$REDIS_CONTAINER" "$RUSTFS_CONTAINER" 2>/dev/null || true
+        run: docker rm -f "$MONGO_CONTAINER" "$REDIS_CONTAINER" "$RUSTFS_CONTAINER" 2>/dev/null || true

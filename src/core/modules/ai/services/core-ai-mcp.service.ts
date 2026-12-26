@@ -10,6 +10,7 @@ import {
 import { AiToolContext, type AiToolResult, IAiTool } from '../interfaces/ai-tool.interface.js';
 import { AiToolRegistry, AiToolUser } from '../tools/ai-tool.registry.js';
 import type { AiToolPolicyDecision } from './core-ai-tool-policy.service.js';
+import { AI_TOOL_POLICY_UNAVAILABLE_REASON } from '../core-ai.constants.js';
 import { CoreAiToolPolicyService } from './core-ai-tool-policy.service.js';
 import { CoreAiUserSettingService } from './core-ai-user-setting.service.js';
 import { sanitizeToolResultForModel } from '../tools/ai-tool-result.helper.js';
@@ -339,7 +340,7 @@ export class CoreAiMcpService {
 
   /**
    * The admin's tool policy for this call (`aiToolPolicies`), as the chat orchestrator evaluates it. `undefined`
-   * without the policy service, without a matching rule, or when the evaluation fails (logged).
+   * without the policy service or without a matching rule; a failed evaluation denies the call (logged).
    */
   protected async evaluateToolPolicy(
     tool: IAiTool,
@@ -357,7 +358,7 @@ export class CoreAiMcpService {
       });
     } catch (err) {
       this.logger.warn(`AI tool-policy evaluation for "${tool.name}" failed: ${(err as Error).message}`);
-      return undefined;
+      return { decision: 'deny', reason: AI_TOOL_POLICY_UNAVAILABLE_REASON };
     }
   }
 
