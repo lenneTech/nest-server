@@ -8,7 +8,7 @@ import { looksLikeSystemRole, SYSTEM_ROLE_PREFIX } from '../../common/enums/role
 import { accessDeniedException } from '../../common/exceptions/access-denied.exception';
 import { resolveAppUrlFromConfig } from '../../common/helpers/cookies.helper';
 import { revalidateWsConnectionsOf } from '../../common/helpers/graphql-ws-connection.helper';
-import { maskEmail } from '../../common/helpers/logging.helper';
+import { maskEmail, maskEmailsInText } from '../../common/helpers/logging.helper';
 import { assignPlain, isQueryableString, prepareServiceOptionsForCreate } from '../../common/helpers/input.helper';
 import { ServiceOptions } from '../../common/interfaces/service-options.interface';
 import { ConfigService } from '../../common/services/config.service';
@@ -360,7 +360,7 @@ export abstract class CoreUserService<
           } catch (error) {
             // Log but don't fail - Legacy Auth password was updated successfully
             this.userServiceLogger.warn(
-              `Failed to sync password reset to IAM for ${maskEmail(dbObject.email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+              `Failed to sync password reset to IAM for ${maskEmail(dbObject.email)}: ${maskEmailsInText(error instanceof Error ? error.message : 'Unknown error')}`,
             );
           }
         }
@@ -707,10 +707,12 @@ export abstract class CoreUserService<
     ) {
       try {
         await this.options.betterAuthUserMapper.syncEmailChangeFromLegacy(oldEmail, input.email);
-        this.userServiceLogger.debug(`Synced email change from Legacy to IAM: ${oldEmail} → ${input.email}`);
+        this.userServiceLogger.debug(
+          `Synced email change from Legacy to IAM: ${maskEmail(oldEmail)} → ${maskEmail(input.email)}`,
+        );
       } catch (error) {
         this.userServiceLogger.error(
-          `Failed to sync email change to IAM: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          `Failed to sync email change to IAM: ${maskEmailsInText(error instanceof Error ? error.message : 'Unknown error')}`,
         );
         // Don't throw - email sync failure shouldn't block the update
       }
@@ -738,7 +740,7 @@ export abstract class CoreUserService<
         }
       } catch (error) {
         this.userServiceLogger.warn(
-          `Failed to sync password change to IAM for ${maskEmail(oldUser.email)}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          `Failed to sync password change to IAM for ${maskEmail(oldUser.email)}: ${maskEmailsInText(error instanceof Error ? error.message : 'Unknown error')}`,
         );
         // Don't throw - password sync failure shouldn't block the update
       }
@@ -865,7 +867,7 @@ export abstract class CoreUserService<
         }
       } catch (error) {
         this.userServiceLogger.error(
-          `Failed to cleanup IAM data for deleted user: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          `Failed to cleanup IAM data for deleted user: ${maskEmailsInText(error instanceof Error ? error.message : 'Unknown error')}`,
         );
         // Don't throw - cleanup failure shouldn't block the delete response
       }

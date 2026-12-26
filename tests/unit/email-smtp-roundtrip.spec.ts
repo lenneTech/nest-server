@@ -21,7 +21,8 @@
 import type { AddressInfo, Server } from 'node:net';
 
 import { createRequire } from 'node:module';
-import { afterEach, describe, expect, it } from 'vitest';
+import addressparser from 'nodemailer/lib/addressparser';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getEnvironmentObject } from '../../src/core/common/helpers/config.helper';
 import { ConfigService } from '../../src/core/common/services/config.service';
@@ -268,4 +269,70 @@ describe('EmailService — a real SMTP round trip', () => {
       ).toEqual({ email: { defaultReplyTo: 'support@nest-server.test' } });
     });
   });
+
+  /**
+   * @regression   `EmailService` put the sender name between quotes without escaping it, so a name with a quote ended
+   *   the quoted part early. nodemailer 10 guessed what was meant, nodemailer 11 refuses such a sender, and with it
+   *   every mail of the project.
+   * @seen-failing Leave the name unescaped in formatSender() in src/core/common/services/email.service.ts — registered
+   *   as mutation `sender-name-unescaped` in tests/regression-mutations.json.
+   */
+  it.each([
+    ['a comma and an umlaut', 'Müller, Söhne & Co.'],
+    ['quotes', 'Team "North"'],
+    ['a backslash and an address', 'a\\b" <evil@attacker.test>'],
+  ])('sends with %s in the sender name', async (_what, name) => {
+    const { service, smtp } = await setUp({}, { 'email.defaultSender.name': name });
+    await service.sendMail(RECIPIENT, 'Sender', { smtp: smtpOptions(smtp.port) as any, text: 'x' });
+    expect(smtp.received[0].session.envelope.mailFrom).toMatchObject({ address: 'noreply@nest-server.test' });
+    const [from] = addressparser(decodeWords(headerOf(smtp.received[0].raw, 'From')));
+    expect(from).toEqual({ address: 'noreply@nest-server.test', name });
+  });
+
+  /**
+   * @regression   A mail to several recipients counts as sent when one is accepted. Nothing said that the others got
+   *   none.
+   * @seen-failing Drop the warning about `info.rejected` in EmailService.transport() in
+   *   src/core/common/services/email.service.ts — registered as mutation `refused-recipients-unreported` in
+   *   tests/regression-mutations.json.
+   */
+  it('delivers to the accepted recipients and reports the refused ones, without their address', async () => {
+    const refused = 'gone@nest-server.test';
+    const { service, smtp } = await setUp({
+      onRcptTo(address: { address: string }, _session: unknown, callback: (e?: Error) => void) {
+        callback(address.address === refused ? new Error(`<${refused}> unknown`) : undefined);
+      },
+    });
+    const warnings: string[] = [];
+    vi.spyOn((service as any).emailServiceLogger, 'warn').mockImplementation((line) => warnings.push(String(line)));
+
+    const info = await service.sendMail([RECIPIENT, refused], 'Two', { smtp: smtpOptions(smtp.port) as any, text: 'x' });
+
+    expect(info).toMatchObject({ accepted: [RECIPIENT], rejected: [refused] });
+    expect(smtp.received).toHaveLength(1);
+    expect(warnings.join()).toContain('1 recipient(s) of a mail were refused');
+    expect(warnings.join()).toContain('responseCode 550');
+    expect(warnings.join()).not.toContain('gone@');
+  });
 });
+
+/** A header of a raw message, its folded lines joined */
+function headerOf(raw: string, name: string): string {
+  const unfolded = raw.split('\r\n\r\n')[0].replace(/\r\n[ \t]+/g, ' ');
+  return unfolded.split('\r\n').find((line) => line.startsWith(`${name}:`))!.slice(name.length + 1).trim();
+}
+
+/** Encoded words (`=?UTF-8?Q?…?=`) as text; one inside is quoted so a comma in it stays part of the name */
+function decodeWords(value: string): string {
+  return value.replace(/(?:=\?UTF-8\?([QB])\?([^?]*)\?=\s*)+/gi, (match) => {
+    const words = [...match.matchAll(/=\?UTF-8\?([QB])\?([^?]*)\?=/gi)].map(([, encoding, text]) =>
+      encoding.toUpperCase() === 'B'
+        ? Buffer.from(text, 'base64')
+        : Buffer.from(
+            text.replace(/_/g, ' ').replace(/=([0-9A-F]{2})/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16))),
+            'latin1',
+          ),
+    );
+    return `"${Buffer.concat(words).toString('utf8').replace(/["\\]/g, '\\$&')}" `;
+  });
+}

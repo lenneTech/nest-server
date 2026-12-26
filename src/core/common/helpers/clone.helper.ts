@@ -32,6 +32,14 @@ import rfdc = require('rfdc');
 import * as util from 'util';
 
 /**
+ * Names an object for the debug output of {@link clone}: its class and its keys, never its values. The server
+ * configuration is copied through `clone()`, so printing the object would print every secret of the deployment.
+ */
+function describe(object: any): string {
+  return `${object?.constructor?.name ?? typeof object} { ${Object.keys(object ?? {}).join(', ')} }`;
+}
+
+/**
  * Get clone of object
  *
  * @param object Object to clone
@@ -66,7 +74,7 @@ export function clone(object: any, options?: { checkResult?: boolean; circles?: 
   } catch (e) {
     if (!config.circles) {
       if (config.debug) {
-        console.debug(e, config, object, 'automatic try to use rfdc with circles');
+        console.debug(e, config, describe(object), 'automatic try to use rfdc with circles');
       }
       try {
         const clonedWithCircles = rfdc({
@@ -85,7 +93,7 @@ export function clone(object: any, options?: { checkResult?: boolean; circles?: 
       }
     } else {
       if (config.debug) {
-        console.debug(e, config, object, 'automatic try to use _.clone instead rfdc');
+        console.debug(e, config, describe(object), 'automatic try to use _.clone instead rfdc');
       }
       return _.cloneDeep(object);
     }

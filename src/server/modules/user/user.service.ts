@@ -4,6 +4,7 @@ import { PubSub } from 'graphql-subscriptions';
 import { Model } from 'mongoose';
 
 import { getTranslatablePropertyKeys, updateLanguage } from '../../../core/common/decorators/translatable.decorator';
+import { describeSendError } from '../../../core/common/helpers/logging.helper';
 import { ServiceOptions } from '../../../core/common/interfaces/service-options.interface';
 import { ConfigService } from '../../../core/common/services/config.service';
 import { EmailService } from '../../../core/common/services/email.service';
@@ -128,9 +129,8 @@ export class UserService extends CoreUserService<User, UserInput, UserCreateInpu
         },
       })
       .catch((error: unknown) => {
-        this.userServiceLogger.error(
-          `Failed to send the password-reset mail: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        // `describeSendError`, not the message: a mail server quotes the recipient in its answer
+        this.userServiceLogger.error(`Failed to send the password-reset mail: ${describeSendError(error)}`);
       });
 
     // Return user

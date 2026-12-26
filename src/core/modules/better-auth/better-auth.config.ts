@@ -9,6 +9,7 @@ import * as path from 'path';
 
 import { isLocalEnv, resolveServerUrls, strippedApiHostname } from '../../common/helpers/cookies.helper';
 import { revalidateWsConnectionsOf } from '../../common/helpers/graphql-ws-connection.helper';
+import { describeSendError, maskEmailsInText } from '../../common/helpers/logging.helper';
 import { IBetterAuth, ICorsConfig } from '../../common/interfaces/server-options.interface';
 import { ConfigService } from '../../common/services/config.service';
 import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper';
@@ -617,9 +618,9 @@ export function createBetterAuthInstance(options: CreateBetterAuthOptions): Crea
             // refusing the response would tell the user their reset did not work when it
             // half did. Report it instead.
             logger.error(
-              `Failed to mirror the password reset to the legacy store: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
+              `Failed to mirror the password reset to the legacy store: ${maskEmailsInText(
+                error instanceof Error ? error.message : String(error),
+              )}`,
             );
           }
         }) satisfies OnPasswordResetCallback,
@@ -635,10 +636,7 @@ export function createBetterAuthInstance(options: CreateBetterAuthOptions): Crea
             // logged rather than crash the process — see sendAuthEmailSafely.
             sendAuthEmailSafely(
               () => sendResetPasswordEmail(data),
-              (error) =>
-                logger.error(
-                  `Failed to send password-reset email: ${error instanceof Error ? error.message : String(error)}`,
-                ),
+              (error) => logger.error(`Failed to send password-reset email: ${describeSendError(error)}`),
             );
           },
         }),
@@ -936,11 +934,8 @@ function buildEmailVerificationConfig(
       // covers failures thrown outside the service's own try/catch.
       sendAuthEmailSafely(
         () => sendVerificationEmail(data),
-        (error) =>
-          logger.error(
-            `Failed to send verification email: ${error instanceof Error ? error.message : 'Unknown error'}`,
-            error instanceof Error ? error.stack : undefined,
-          ),
+        // No stack: its first line repeats the message, and with it the recipient a mail server quoted
+        (error) => logger.error(`Failed to send verification email: ${describeSendError(error)}`),
       );
     };
   }
