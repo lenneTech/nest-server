@@ -258,6 +258,8 @@ export * from './core/modules/file/core-file-info.model.js';
 export * from './core/modules/file/core-file.controller.js';
 export * from './core/modules/file/core-file.resolver.js';
 export * from './core/modules/file/core-file.service.js';
+export * from './core/modules/file/core-image-size.model.js';
+export * from './core/modules/file/core-image-variant.service.js';
 export * from './core/modules/file/file-access.helper.js';
 export * from './core/modules/file/file-metadata.models.js';
 export * from './core/modules/file/file-metadata.store.js';

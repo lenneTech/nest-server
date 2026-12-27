@@ -149,7 +149,7 @@ export interface ParityFixture {
 }
 
 export interface PlantOptions {
-  content: string;
+  content: Buffer | string;
   contentType?: string;
   filename: string;
   metadata?: Record<string, any>;
@@ -344,7 +344,7 @@ export async function createParityEnvironment(options: {
       const { content, contentType = 'text/plain', filename, metadata } = plantOptions;
       if (driver === 'filesystem') {
         const info = await FilesystemFileHelper.writeFile(directory, bucketFor('filesystem'), {
-          buffer: Buffer.from(content),
+          buffer: Buffer.from(content as string),
           contentType,
           filename,
           ...(metadata ? { metadata } : {}),
@@ -353,7 +353,7 @@ export async function createParityEnvironment(options: {
       }
       if (driver === 's3') {
         const info = await S3FileHelper.writeFile(s3Service, bucketFor('s3'), {
-          buffer: Buffer.from(content),
+          buffer: Buffer.from(content as string),
           contentType,
           filename,
           ...(metadata ? { metadata } : {}),

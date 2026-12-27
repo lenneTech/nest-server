@@ -19,6 +19,12 @@ import { CoreS3Service } from '../../common/services/core-s3.service.js';
 import { MaybePromise } from '../../common/types/maybe-promise.type.js';
 import { ErrorCode } from '../error-code/error-codes.js';
 import { CoreFileInfo } from './core-file-info.model.js';
+import type { CoreImageSize } from './core-image-size.model.js';
+import {
+  CoreImageVariantService,
+  type ImageVariantSource,
+  resolveImageVariantsConfig,
+} from './core-image-variant.service.js';
 import {
   decideFileAccess,
   fileAccessNeedsRawDocument,
@@ -111,6 +117,18 @@ export abstract class CoreFileService {
       hasPerFileRule: this.checkRights !== CoreFileService.prototype.checkRights,
       multiTenancyEnabled: !!config?.multiTenancy && config.multiTenancy.enabled !== false,
     });
+  }
+
+  /** `file.imageVariants`: undefined while it is off, null until it is asked for the first time */
+  private imageVariantService: CoreImageVariantService | null | undefined = null;
+
+  /** Makes the smaller versions of images, undefined while `file.imageVariants` is off */
+  protected get imageVariants(): CoreImageVariantService | undefined {
+    if (this.imageVariantService === null) {
+      const config = resolveImageVariantsConfig(ConfigService.configFastButReadOnly?.file?.imageVariants);
+      this.imageVariantService = config && new CoreImageVariantService(config);
+    }
+    return this.imageVariantService;
   }
 
   /**
@@ -711,6 +729,91 @@ export abstract class CoreFileService {
     return { info: await this.prepareOutput(gridFsInfo as unknown as CoreFileInfo, serviceOptions), store: 'gridfs' };
   }
 
+  /** Widths an image can be requested in (`file.imageVariants.widths`), empty while the feature is off. Since 12.24.1. */
+  get imageVariantWidths(): readonly number[] {
+    return this.imageVariants?.config.widths ?? [];
+  }
+
+  /**
+   * A stored image as WebP, at most `width` pixels wide and never enlarged (`file.imageVariants`).
+   *
+   * `null` means: deliver the stored file. That is the answer for a file that is no convertible image, for an image
+   * already smaller than its variant, for a width not in the list, on any failure, while the feature is off — and when
+   * the rights check refuses, as in `getFileStream()`, which then refuses as well.
+   *
+   * @param known what `resolveFile()` answered, when the caller has asked it already
+   * @since 12.24.1
+   */
+  async getImageVariant(
+    id: string | Types.ObjectId,
+    width: number,
+    serviceOptions?: FileServiceOptions,
+    known?: { info: CoreFileInfo; store: FileStorageDriver },
+  ): Promise<Buffer | null> {
+    if (!this.imageVariantWidths.includes(width)) {
+      return null;
+    }
+    const source = await this.imageSource(id, serviceOptions, known);
+    return source ? this.imageVariants.getVariant(source, width) : null;
+  }
+
+  /**
+   * Dimensions of a stored image as a browser shows it (`file.imageVariants`), so a page can reserve its space before
+   * the image is loaded. `null` when they are unknown, the feature is off or the rights check refuses.
+   *
+   * @since 12.24.1
+   */
+  async getImageSize(id: string | Types.ObjectId, serviceOptions?: FileServiceOptions): Promise<CoreImageSize | null> {
+    const source = this.imageVariants && id ? await this.imageSource(id, serviceOptions) : null;
+    return source ? this.imageVariants.getSize(source) : null;
+  }
+
+  /**
+   * `getImageSize()` for a response that also works without the dimensions: it waits `sizeTimeoutMs` at most and never
+   * throws. The lookup goes on in the background, and the next request finds its result.
+   *
+   * @param id file id as stored in a record; none, or anything that is no id, has no known dimensions
+   * @since 12.24.1
+   */
+  async getImageSizeInTime(
+    id: null | string | Types.ObjectId | undefined,
+    serviceOptions?: FileServiceOptions,
+  ): Promise<CoreImageSize | null> {
+    if (!id || !this.imageVariants) {
+      return null;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), this.imageVariants.config.sizeTimeoutMs);
+    });
+    const size = this.getImageSize(id, serviceOptions).catch((error: unknown) => {
+      this.logger.warn(`Dimensions of image ${id} unknown: ${(error as Error)?.message}`);
+      return null;
+    });
+    return Promise.race([size, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  /** The stored file as source of a variant, null when it does not exist or the rights check refuses */
+  private async imageSource(
+    id: string | Types.ObjectId,
+    serviceOptions?: FileServiceOptions,
+    known?: { info: CoreFileInfo; store: FileStorageDriver },
+  ): Promise<ImageVariantSource | null> {
+    // Neither belongs to the shared work: other requests wait for the same variant when this client leaves
+    const options = { ...serviceOptions, abortSignal: undefined, range: undefined };
+    const file = known ?? (await this.resolveFile(id, options));
+    if (!file?.info?.id) {
+      return null;
+    }
+    const { contentType, id: fileId, length } = file.info;
+    return {
+      contentType,
+      id: String(fileId),
+      length,
+      open: () => this.getFileStream(id, options, file.store),
+    };
+  }
+
   /**
    * Get a presigned download URL for a file stored in S3.
    *
@@ -894,7 +997,7 @@ export abstract class CoreFileService {
       try {
         const { imported } = await S3FileHelper.importFile(s3Service, this.s3Files, {
           _id: id,
-          body: () => this.files.openDownloadStream(doc._id),
+          body: () => GridFSHelper.openDownloadStream(this.files, doc._id),
           contentLength: doc.length,
           contentType: (doc as any).contentType ?? doc.metadata?.contentType,
           filename: doc.filename,

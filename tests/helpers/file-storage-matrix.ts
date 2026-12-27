@@ -330,6 +330,13 @@ export const PARITY_CASES: readonly ParityCase[] = [
     layer: 'http',
     title: 'answers a Range request with 206 and Content-Range, an unsatisfiable one with 416, on both routes',
   },
+  // `file.imageVariants`: the variant is made of whatever store holds the image
+  {
+    drivers: EVERY_COLUMN,
+    id: 'http.imageVariants',
+    layer: 'http',
+    title: 'answers ?w= with the image as WebP in that width on both routes, and refuses a non-owner like without',
+  },
   // A video player aborts a running range on every seek; on S3 the abort reaches the store first
   {
     drivers: EVERY_COLUMN,

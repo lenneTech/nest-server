@@ -670,6 +670,69 @@ What is served, and why:
 - **Presigned downloads** (`s3.presignedDownloads`) redirect before any of this: the browser sends its `Range` to S3,
   which answers it itself.
 
+### Images in the size a page shows them: `?w=` (12.24.1)
+
+Photos and logos are usually stored far larger than a page shows them. With `file.imageVariants` both download routes
+answer `?w=<width>` with the image as WebP, at most that many pixels wide and never enlarged:
+
+```typescript
+// config.env.ts
+file: {
+  downloadCaching: 'revalidate', // lets the browser keep images, see above
+  imageVariants: true, // or { widths: [400, 800], quality: 75 }
+},
+```
+
+```bash
+pnpm add sharp # optional peer; prebuilt for Alpine (musl) and glibc
+```
+
+```html
+<img
+  src="/files/id/<id>?w=640"
+  srcset="/files/id/<id>?w=320 320w, /files/id/<id>?w=640 640w"
+  width="1200"
+  height="462"
+/>
+```
+
+| Request                                                                                                                                              | Answer                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `w` from the list (default `160, 320, 640, 960, 1280, 1920`)                                                                                         | the image as `image/webp`, with an `ETag` of its own |
+| `w` not in the list                                                                                                                                  | 400                                                  |
+| no `w`, or the feature is off                                                                                                                        | the stored file, as before                           |
+| a GIF, an SVG, an animated image, a file that is no image; an image over a limit, broken, or already smaller; the server is busy; `sharp` is missing | the stored file                                      |
+
+- **Rights:** the role gate and `checkRights()` decide first and on every request, also when the variant is in memory.
+- **Presigned downloads:** the variant comes from the API; only the stored file is answered with a redirect.
+- **EXIF:** photos are turned upright, and the metadata (camera, place) is not part of the variant. It stays in the
+  original.
+- **Resources:** one image at a time per process, at most 40 waiting and none longer than 5 seconds. Images that would need
+  too much memory are delivered as stored: over 50 million pixels, a row over 64 KB, a variant over 5 million pixels (a
+  very tall image, or a width above about 2700 for a photo), and progressive, interlaced, rotated or WebP images over
+  48 MB decoded. Variants live in memory (32 MB per process), each
+  replica makes its own, and nothing is written to the store. The limits are options of `file.imageVariants`; an invalid
+  value takes its default, never "no limit".
+- `sharp` is configured for the whole process: no operation cache, one thread per image. A project that uses `sharp`
+  itself shares that setting.
+
+**Dimensions**, so that a page can reserve the space before the image is loaded and does not jump:
+
+```typescript
+@UnifiedField({ isOptional: true, type: () => CoreImageSize })
+logoSize?: CoreImageSize;
+
+// in the service
+partner.logoSize = await this.fileService.getImageSizeInTime(partner.logo, serviceOptions);
+```
+
+`getImageSizeInTime()` never throws and waits 1.5 s at most; `null` means unknown. Pass the `serviceOptions` of the
+request: the rights check refuses without a user under most rules.
+
+An overridden `getFileStream()` that returns different bytes per user must not be combined with this feature, because a
+variant is shared by everybody who may read the file. A project's own download route calls
+`fileService.getImageVariant(id, width, serviceOptions)`, or `sendImageVariant()` in a subclass of `CoreFileController`.
+
 ### Upload filtering
 
 Upload endpoints are project-specific, but the filter they install comes from the framework

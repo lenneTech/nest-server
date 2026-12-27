@@ -1515,6 +1515,79 @@ export interface IErrorCode {
  * runs on `fs.files` — the bucket is NOT tenant-scoped. A per-tenant rule must
  * therefore be expressed in `checkRights()`, not by a role name alone.
  */
+export interface IFileImageVariantsConfig {
+  /**
+   * `false` switches it off although the block is there.
+   * @default true (presence implies enabled)
+   */
+  enabled?: boolean;
+
+  /**
+   * Memory in bytes the finished variants may use together, per process. The least recently used go first.
+   * @default 33554432 (32 MB)
+   */
+  maxCacheBytes?: number;
+
+  /**
+   * Longest time in seconds one conversion may take.
+   * @default 10
+   */
+  maxConversionSeconds?: number;
+
+  /**
+   * Memory in bytes one image may need while it is decoded, if it cannot be read line by line (progressive JPEG,
+   * interlaced PNG, WebP, a photo rotated by its EXIF data). A larger one is delivered as stored.
+   * @default 50331648 (48 MB)
+   */
+  maxDecodeBytes?: number;
+
+  /**
+   * Largest image, in pixels, that is converted. Two limits are fixed, because no setting makes them harmless: a row of
+   * more than 64 KB (a very wide image) and a variant of more than 5 million pixels (a very tall one, or a width above
+   * about 2700 for an ordinary photo) are delivered as stored.
+   * @default 50000000
+   */
+  maxPixels?: number;
+
+  /**
+   * Largest stored file, in bytes, that is read for a conversion.
+   * @default 10485760 (10 MB)
+   */
+  maxSourceBytes?: number;
+
+  /**
+   * Images that may wait for their turn (one is processed at a time). Further requests get the stored file at once.
+   * @default 40
+   */
+  maxWaiting?: number;
+
+  /**
+   * Longest time in milliseconds a request waits for its image, the queue included. Then it gets the stored file; the
+   * conversion goes on, and the next request finds the result.
+   * @default 5000
+   */
+  maxWaitMs?: number;
+
+  /**
+   * WebP quality from 1 to 100.
+   * @default 82
+   */
+  quality?: number;
+
+  /**
+   * Longest time in milliseconds `getImageSizeInTime()` waits for the dimensions of an image.
+   * @default 1500
+   */
+  sizeTimeoutMs?: number;
+
+  /**
+   * Widths an image may be requested in: 1 to 20 whole numbers from 1 to 4096. A fixed list on purpose — a free number
+   * would let anybody make the server compute thousands of versions of one image.
+   * @default [160, 320, 640, 960, 1280, 1920]
+   */
+  widths?: number[];
+}
+
 export interface IFileConfig {
   /**
    * WHICH PROJECT CLASS this deployment is — the per-file rule, as a declaration instead of code.
@@ -1600,6 +1673,19 @@ export interface IFileConfig {
    * @default ['admin']
    */
   downloadRoles?: string[];
+
+  /**
+   * Smaller WebP versions of stored images: `GET /files/id/:id?w=640` and `GET /files/:filename?w=640` answer with the
+   * image at most that many pixels wide, `getImageSizeInTime()` of the file service with its dimensions.
+   *
+   * `true` or an object switches it on. Needs the OPTIONAL peer `sharp`; without it, and whenever an image cannot be
+   * converted, the stored file is delivered. The role gate and `checkRights()` decide first, exactly as without `w`.
+   * While it is off, `w` is ignored.
+   *
+   * @default undefined (off)
+   * @since 12.24.1
+   */
+  imageVariants?: boolean | IFileImageVariantsConfig;
 
   /**
    * Storage driver for CoreFileService. Three equivalent options:
