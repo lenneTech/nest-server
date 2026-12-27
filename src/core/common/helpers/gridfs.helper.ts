@@ -39,6 +39,13 @@ export interface GridFSWriteOptions {
   metadata?: Record<string, any>;
 }
 
+/**
+ * Bytes a download fetches from MongoDB at a time. Without a limit the driver's first batch holds up to 16 MB, so every
+ * open download kept nearly the whole file in memory, however slowly the client read: 40 slow downloads of 10 MB ended a
+ * container of 512 MB.
+ */
+const DOWNLOAD_BATCH_BYTES = 512 * 1024;
+
 type GridFSBucket = mongo.GridFSBucket;
 
 type GridFSBucketReadStream = mongo.GridFSBucketReadStream;
@@ -167,10 +174,9 @@ export class GridFSHelper {
       let downloadStream: GridFSBucketReadStream;
 
       if (options._id) {
-        const objectId = typeof options._id === 'string' ? new ObjectId(options._id) : options._id;
-        downloadStream = bucket.openDownloadStream(objectId);
+        downloadStream = GridFSHelper.openDownloadStream(bucket, options._id);
       } else if (options.filename) {
-        downloadStream = bucket.openDownloadStreamByName(options.filename);
+        downloadStream = GridFSHelper.openDownloadStreamByName(bucket, options.filename);
       } else {
         return reject(new Error('Either _id or filename must be provided'));
       }
@@ -289,14 +295,53 @@ export class GridFSHelper {
     range?: ByteRange,
   ): GridFSBucketReadStream {
     const objectId = typeof id === 'string' ? new ObjectId(id) : id;
-    return bucket.openDownloadStream(objectId, GridFSHelper.streamRange(range));
+    return GridFSHelper.limitBatches(bucket.openDownloadStream(objectId, GridFSHelper.streamRange(range)), range);
   }
 
   /**
    * Open download stream by name — with `range`, only those bytes (both inclusive)
    */
   static openDownloadStreamByName(bucket: GridFSBucket, filename: string, range?: ByteRange): GridFSBucketReadStream {
-    return bucket.openDownloadStreamByName(filename, GridFSHelper.streamRange(range));
+    return GridFSHelper.limitBatches(bucket.openDownloadStreamByName(filename, GridFSHelper.streamRange(range)), range);
+  }
+
+  /**
+   * Fetch the chunks of a download in small batches ({@link DOWNLOAD_BATCH_BYTES}). The driver has no option for it. Its
+   * `file` event comes when the cursor exists and has not read anything yet, the only moment the batch size can be set.
+   */
+  private static limitBatches(stream: GridFSBucketReadStream, range?: ByteRange): GridFSBucketReadStream {
+    return stream.once('file', (file: { chunkSize: number; length: number }) => {
+      // The driver's types leave its internal state out. Should it change, downloads work on, with the large batches
+      const { cursor } = (stream as any).s ?? {};
+      cursor?.batchSize(Math.max(1, Math.floor(DOWNLOAD_BATCH_BYTES / file.chunkSize)));
+      if (!range) {
+        // Without a range the driver sets a limit of 0, takes it literally and doubles the batch size with every batch.
+        // One chunk more than the file has, so that it still reports a surplus one.
+        cursor?.limit(Math.ceil(file.length / file.chunkSize) + 1);
+      }
+      GridFSHelper.closeCursorWithStream(stream, cursor);
+    });
+  }
+
+  /**
+   * Close the cursor of a download when its stream closes. The driver does not do so on `destroy()`: the session, the
+   * cursor and the unread batch of every aborted download would stay in memory for good, and the cursor open on the server.
+   *
+   * A read in flight is awaited first, closing during the first one leaves the cursor open on the server.
+   */
+  private static closeCursorWithStream(stream: GridFSBucketReadStream, cursor?: mongo.AbstractCursor): void {
+    if (!cursor) {
+      return;
+    }
+    const next = cursor.next.bind(cursor);
+    let pending: Promise<unknown> | undefined;
+    cursor.next = () => (pending = next());
+    stream.once('close', () => {
+      void Promise.resolve(pending)
+        .catch(() => undefined)
+        .then(() => cursor.close())
+        .catch(() => undefined);
+    });
   }
 
   /**
