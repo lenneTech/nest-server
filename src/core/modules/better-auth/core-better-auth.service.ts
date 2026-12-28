@@ -51,7 +51,7 @@ import {
 import type { IBetterAuthOpenApiDocument, IBetterAuthRuntime } from './core-better-auth-openapi.helper';
 import { takeBetterAuthDatabaseOutage } from './core-better-auth-outage.helper';
 import { cachedJwtSession, cachedJwtSessionRecord, rememberJwtSession } from './core-better-auth-jwt-session.cache';
-import { isJwtShaped } from './core-better-auth-token.helper';
+import { bearerTokenFromHeader, isJwtShaped } from './core-better-auth-token.helper';
 import { presentSessionTokens } from './core-better-auth-session-token.helper';
 import { BetterAuthSessionUser } from './core-better-auth-user.mapper';
 import {
@@ -1922,11 +1922,10 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
     sub: string;
   }> {
     if (!token) {
-      const authHeader = req.headers.authorization;
-      if (!authHeader?.startsWith('Bearer ')) {
+      token = bearerTokenFromHeader(req.headers.authorization) ?? undefined;
+      if (!token) {
         return null;
       }
-      token = authHeader.substring(7);
     }
 
     return this.verifyJwtToken(token, jwtVerificationContextFromRequest(req));

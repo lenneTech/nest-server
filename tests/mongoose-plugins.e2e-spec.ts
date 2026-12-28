@@ -363,6 +363,29 @@ describe('mongooseAuditFieldsPlugin — bulk operations (e2e)', () => {
     }
   });
 
+  /**
+   * @regression   11.52.1 — a document stored with `createdBy: null` could not be updated any more: the update carries
+   *   the null, the plugin took it for "not set" and added `$setOnInsert.createdBy`, and MongoDB refuses two operators
+   *   on one path. Every update of such a document answered 500.
+   * @seen-failing Take a flat `createdBy: null` for "not set" in updateWritesField()
+   *   (src/core/common/plugins/mongoose-audit-fields.plugin.ts) — registered as mutation
+   *   `audit-null-creator-conflicts` in tests/regression-mutations.json.
+   */
+  it('should update a document stored with createdBy null', async () => {
+    const [doc] = await userModel.insertMany([{ createdBy: null, email: 'null-creator@test.com' }]);
+    for (const update of [
+      { createdBy: null, email: 'null-creator-1@test.com' },
+      { $set: { createdBy: null, email: 'null-creator-2@test.com' } },
+    ] as any[]) {
+      await runAsRegularUser(() => userModel.findByIdAndUpdate(doc._id, update).exec());
+      await runAsRegularUser(() => userModel.bulkWrite([{ updateOne: { filter: { _id: doc._id }, update } }]));
+    }
+    const stored = await userModel.findById(doc._id).lean().exec();
+    expect(stored.email).toBe('null-creator-2@test.com');
+    expect(stored.createdBy).toBeNull();
+    expect(stored.updatedBy).toBe('regular-user');
+  });
+
   it('should not overwrite explicit createdBy on insertMany', async () => {
     await runAsRegularUser(() =>
       userModel.insertMany([{ email: 'explicit@test.com', createdBy: 'system' }]),
