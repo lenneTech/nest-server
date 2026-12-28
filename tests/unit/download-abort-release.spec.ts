@@ -91,6 +91,8 @@ describe('A download whose client leaves', () => {
   });
 
   it('releases its file at once, and its response closes', async () => {
+    // A retry must not count the downloads of the failed run
+    opened.splice(0).forEach(({ file }) => file.destroy());
     await Promise.all(
       Array.from(
         { length: 10 },
