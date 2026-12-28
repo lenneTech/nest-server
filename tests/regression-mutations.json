@@ -24,6 +24,61 @@
   ],
   "mutations": [
     {
+      "id": "restriction-check-walks-into-streams",
+      "defect": "Until 11.51.1 — the restriction check went through the response a download route returns, down to its socket, and Node skipped listeners when the client left: aborted downloads kept their file, socket or cursor.",
+      "file": "src/core/common/decorators/restricted.decorator.ts",
+      "find": "  if (isNodeStream(data)) {\n    return data;\n  }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/download-abort-release.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "process-deep-walks-into-streams",
+      "defect": "Until 11.51.1 — the security check went through the response a download route returns, down to its socket, and Node skipped listeners when the client left: aborted downloads kept their file, socket or cursor.",
+      "file": "src/core/common/helpers/input.helper.ts",
+      "find": "  if (isNodeStream(data)) {\n    return func(data);\n  }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/download-abort-release.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "gridfs-aborted-download-keeps-cursor",
+      "defect": "Before 11.51.1 was released — an aborted GridFS download kept its cursor, session and batch in memory for good, and the cursor open on the server.",
+      "file": "src/core/common/helpers/gridfs.helper.ts",
+      "find": "      GridFSHelper.closeCursorWithStream(stream, cursor);\n",
+      "replace": "",
+      "specs": [
+        "tests/gridfs-download-batches.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "gridfs-cursor-closed-during-read",
+      "defect": "Before 11.51.1 was released — closing the cursor of an aborted GridFS download while its first read was on the way left it open on the server.",
+      "file": "src/core/common/helpers/gridfs.helper.ts",
+      "find": "Promise.resolve(pending)",
+      "replace": "Promise.resolve()",
+      "specs": [
+        "tests/gridfs-download-batches.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "gridfs-download-unlimited-batches",
+      "defect": "Until 11.51.1 — a GridFS download fetched up to 16 MB at once, so every open download held nearly the whole file: 40 slow ones of 10 MB ended a container of 512 MB.",
+      "file": "src/core/common/helpers/gridfs.helper.ts",
+      "find": "      cursor?.batchSize(",
+      "replace": "      if (cursor) return;\n      cursor?.batchSize(",
+      "specs": [
+        "tests/gridfs-download-batches.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "ai-retry-usage-not-merged",
       "defect": "11.41.0 — the reasoning retry returned ONLY the second call's `LlmResponse`, dropping the starved call's `usage`. That call is the expensive one: by definition it burned the entire `max_tokens` allowance. `CoreAiService` accumulates solely from what `chat()` returns, that total becomes the audit record's `totalTokens`, and `CoreAiBudgetService` enforces `ai.budget` by summing exactly that field — so on a model that starves on every call (the shipped case: Mistral-Medium-3.5, Qwen3.6), a configured token limit was enforced against roughly a quarter of the real spend, and the `budget` summary returned to the client understated it by the same factor. The failure path was already correct; only the happy path lost it.",
       "file": "src/core/modules/ai/providers/openai-compatible.provider.ts",

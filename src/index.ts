@@ -57,6 +57,7 @@ export * from './core/common/helpers/input.helper';
 export * from './core/common/helpers/logging.helper';
 export * from './core/common/helpers/meta.helper';
 export * from './core/common/helpers/model.helper';
+export * from './core/common/helpers/node-stream.helper';
 export * from './core/common/helpers/outbound-url.helper';
 export * from './core/common/helpers/process-diagnostics.helper';
 export * from './core/common/helpers/redact-secrets.helper';

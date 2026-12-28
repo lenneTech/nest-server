@@ -18,7 +18,7 @@ overrides:
   brace-expansion@>=2.0.0 <2.1.8: 2.1.8
   brace-expansion@<1.1.22: 1.1.22
   minimatch@>=9.0.0 <10.2.6: 10.2.6
-  minimatch@>=11.0.0 <11.0.23: 11.0.23
+  minimatch@>=11.0.0 <11.0.27: 11.0.27
   js-yaml@>=4.0.0 <4.3.3: 4.3.3
   js-yaml@>=5.0.0 <5.4.3: 5.4.3
   fast-uri@<3.1.9: 3.1.9
@@ -81,8 +81,8 @@ importers:
         specifier: 2.1.4
         version: 2.1.4(supports-color@8.1.1)
       '@tus/server':
-        specifier: 2.4.9
-        version: 2.4.9(supports-color@8.1.1)
+        specifier: 2.4.11
+        version: 2.4.11(supports-color@8.1.1)
       '@types/supertest':
         specifier: 7.2.1
         version: 7.2.1
@@ -162,8 +162,8 @@ importers:
         specifier: 6.0.11
         version: 6.0.11(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       nodemailer:
-        specifier: 11.3.1
-        version: 11.3.1
+        specifier: 11.4.1
+        version: 11.4.1
       object-path:
         specifier: 0.11.8
         version: 0.11.8
@@ -229,8 +229,8 @@ importers:
         specifier: 1.16.32
         version: 1.16.32
       '@tus/s3-store':
-        specifier: 2.1.2
-        version: 2.1.2(supports-color@8.1.1)
+        specifier: 2.1.5
+        version: 2.1.5(supports-color@8.1.1)
       '@types/busboy':
         specifier: 1.5.5
         version: 1.5.5
@@ -271,8 +271,8 @@ importers:
         specifier: 1.7.32
         version: 1.7.32(mongodb@7.9.1)(vitest@4.1.12)
       bullmq:
-        specifier: 6.9.2
-        version: 6.9.2(ioredis@6.2.0(supports-color@8.1.1))
+        specifier: 6.9.3
+        version: 6.9.3(ioredis@6.2.0(supports-color@8.1.1))
       cross-env:
         specifier: 10.1.0
         version: 10.1.0
@@ -298,8 +298,8 @@ importers:
         specifier: 6.1.6
         version: 6.1.6
       smtp-server:
-        specifier: 3.23.2
-        version: 3.23.2
+        specifier: 3.23.4
+        version: 3.23.4
       ts-node:
         specifier: 10.9.2
         version: 10.9.2(@swc/core@1.16.32)(@types/node@26.6.12)(typescript@5.9.3)
@@ -1020,8 +1020,8 @@ packages:
   '@ioredis/commands@2.4.0':
     resolution: {integrity: sha512-fyu7ZM5RvtsYZ3pz4DFlPqSGB3aoVD9ir0vL6/TLtRo8EMuC7f0Z+qGBskDkUL/gJs5fzelxityZAfNNUCrVrQ==}
 
-  '@isaacs/nonrecursive-glob-match@1.1.11':
-    resolution: {integrity: sha512-sOusAQgGncjOTVw+B4F9fZOiyW4Azu+iMCg7zGOSCCUE6G3NgYL7FITkl2vb1sKbSTbZq+7vbd9OYqcGi4ls2g==}
+  '@isaacs/nonrecursive-glob-match@1.1.13':
+    resolution: {integrity: sha512-ap2HdFYRGVOtvlEWco4U6rroKG8eFIjVCZPggbCBzctGQ/b/U6AFpfYiQazEkpo7aHxf6e7rJjjuRttbcgCylQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2078,16 +2078,16 @@ packages:
     resolution: {integrity: sha512-vPgzF1fxdslr0Dt3xrUMRoDmNMH6k/rVsADboh0n5i/ofHaNHWEOlyQOm56/JL0jjY/vnZCUZcvSg6uXGZ6mpQ==}
     engines: {node: '>=20.19.0'}
 
-  '@tus/s3-store@2.1.2':
-    resolution: {integrity: sha512-/knD4yjBLO+NeY73nVfh/JHwuM3t0/eoPetZ6vQNOD1dKjFlR6fpokmbc5RsdQpTxE7swUnrC9z6BciNzZkxdw==}
+  '@tus/s3-store@2.1.5':
+    resolution: {integrity: sha512-Qxhac6fzwxRXyBM2KIYnSvYfoX02Na7iBFN33gIDuwaWYnE367Yd7V6Evme1XvOCEasQZXXrTkLCvQUA7xiBQg==}
     engines: {node: '>=20.19.0'}
 
-  '@tus/server@2.4.9':
-    resolution: {integrity: sha512-TK2qdsPbmW9nlkafD93innasdRkElo8Djh4i/O56YxYpGKM9j1AXKGwmoZLvAT78Sc2iaAhebQLey288gEP0CA==}
+  '@tus/server@2.4.11':
+    resolution: {integrity: sha512-AGyC4ydVghfqh6mbWopX+m7PG+4sd1XihCa7d0MWc8hAML9Iw2OdXuNG9mtLdAWy0Ba3hU7T0YxyMIuIj6f3QQ==}
     engines: {node: '>=20.19.0'}
 
-  '@tus/utils@0.7.5':
-    resolution: {integrity: sha512-VuZ74IdNebeuRD0MPigIheY8Y9rDebIENYfRcmpO+RyOYpFBywAD+936eOwjed5C/7Hpf/1d/BkM4hvjNmw6wQ==}
+  '@tus/utils@0.7.6':
+    resolution: {integrity: sha512-KJAsL+jckdEcHHRdG52OYGhdtB62D3T2OL3f13Zoaz/4KFRvvIBJUQIVjkZb+CI8KzNJtrbh0K5c9EtOVBgOGQ==}
     engines: {node: '>=20.19.0'}
 
   '@types/body-parser@2.2.0':
@@ -2605,8 +2605,8 @@ packages:
   buffer@5.7.1:
     resolution: {integrity: sha512-EHcyIPBQ4BSGlvjB16k5KgAJ27CIsHY/2JBmCRReo48y9rQ3MaUzWX3KVlBa4U7MyX02HdVj0K7C3WaB3ju7FQ==}
 
-  bullmq@6.9.2:
-    resolution: {integrity: sha512-jZegPBQTfbl4OqFqacO0q7FkKb9koPgtd4eASAZFF8kJnWB9/2lpL6kKfZZvkagqUp6MCGd6W1bNc6hvswRPUg==}
+  bullmq@6.9.3:
+    resolution: {integrity: sha512-QSe+NThkI9LxFArUq68UQ81SkklQv7AMbuKIJjetUYHZDO3FEkjQutwvZ3fKkj8ybv03N4TxUBFV12hObINY9A==}
     engines: {node: '>=14.18.0'}
     peerDependencies:
       bullmq-otel: '>=2.0.0'
@@ -2838,8 +2838,8 @@ packages:
   create-require@1.1.1:
     resolution: {integrity: sha512-dcKFX3jn0MpIaXjisoRvexIJVEKzaq7z2rZKxf+MSr9TkdmHmsU4m2lcLojrj/FHl8mk5VxMmYA+ftRkP/3oKQ==}
 
-  cron-parser@5.10.7:
-    resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
+  cron-parser@5.11.0:
+    resolution: {integrity: sha512-xdyeE3iQWwgRPaS3DJfVD/ZJ5doAdR6xZ8nSXxwWhfupKAUJ32kJKSYGycYl7BWNWoZUXsXKnizs/GcR2DkHyA==}
     engines: {node: '>=18'}
 
   cron@4.4.0:
@@ -3766,8 +3766,8 @@ packages:
     resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
     engines: {node: 18 || 20 || >=22}
 
-  minimatch@11.0.23:
-    resolution: {integrity: sha512-WHiydKyU5ZyO/Oyu3Cvgzx/P6Gxh8B7Gef9f+AprkOKVyFkCFuxPxvf1zCG1RUiQ1XkKINqazRCtpQSWgAm4Hw==}
+  minimatch@11.0.27:
+    resolution: {integrity: sha512-HQaSFmoT5Cy7s1cXEk2XeYHHywac41rzs7TKboATQgUyaXmgEt+V+MEBknUdMkDTSaEdjUm4UPmOCrWUafR9/Q==}
     engines: {node: 20 || >=22}
 
   minimatch@3.1.5:
@@ -3952,12 +3952,12 @@ packages:
     resolution: {integrity: sha512-y/7KPRPlbPTIQqq+nXYiP3FPcnKP/9jGrMDENgjy72T2S6XhtnSjry0wbQhi7h/CR5BuR5Q4gN7zURnq9BEWIA==}
     engines: {node: '>=18'}
 
-  nodemailer@11.2.0:
-    resolution: {integrity: sha512-JZ4P/tTPelOob20ST41L/4VxkE8PST2lAgTSPsWds0mzy0tT/k3gT7tQiAYrhT72YHIY5wgx4qGGNM/pQgT6Tg==}
+  nodemailer@11.4.0:
+    resolution: {integrity: sha512-QBKGdTjfrPZQaqVYiq8fORsH4/kDb3gSoYtARkD0RPTP51OXm1eZdWW1lBapbTpHWq5vQrrL7vj60O3fYZzUSw==}
     engines: {node: '>=20.0.0'}
 
-  nodemailer@11.3.1:
-    resolution: {integrity: sha512-DAur3Vqla2idljS3GmoZ4Kyi92bgGnBUx588LMG8m/oJhCNZYCp3P69AazGky1MZhzP9U2xO4P/xMrVZu1/GHQ==}
+  nodemailer@11.4.1:
+    resolution: {integrity: sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==}
     engines: {node: '>=20.0.0'}
 
   nodemon@3.1.14:
@@ -4387,8 +4387,8 @@ packages:
     resolution: {integrity: sha512-g9Q1haeby36OSStwb4ntCGGGaKsaVSjQ68fBxoQcutl5fS1vuY18H3wSt3jFyFtrkx+Kz0V1G85A4MyAdDMi2Q==}
     engines: {node: '>=8'}
 
-  smtp-server@3.23.2:
-    resolution: {integrity: sha512-EGrqfDC3OsVAylPf4xnVCBXYz7p7l9bMm7w9pS0+lGs5RWa3cUwytiDRhu1UghjkbKZAUQyVHKwzbrqPxChd5g==}
+  smtp-server@3.23.4:
+    resolution: {integrity: sha512-6UTKX2QE3UiC9EVn9Q8QcUbOpEDpWm6uLo4gZG44HvjC0k07eo85yzLtGU0LJzSte+MaWlSLZ7JPTLS+DgP1+Q==}
     engines: {node: '>=20.0.0'}
 
   sort-keys-length@1.0.1:
@@ -5716,7 +5716,7 @@ snapshots:
 
   '@ioredis/commands@2.4.0': {}
 
-  '@isaacs/nonrecursive-glob-match@1.1.11': {}
+  '@isaacs/nonrecursive-glob-match@1.1.13': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -6531,7 +6531,7 @@ snapshots:
 
   '@ts-morph/common@0.29.1':
     dependencies:
-      minimatch: 11.0.23
+      minimatch: 11.0.27
       path-browserify: 1.0.1
       tinyglobby: 0.2.17
 
@@ -6545,7 +6545,7 @@ snapshots:
 
   '@tus/file-store@2.1.4(supports-color@8.1.1)':
     dependencies:
-      '@tus/utils': 0.7.5
+      '@tus/utils': 0.7.6
       debug: 4.4.3(supports-color@8.1.1)
     optionalDependencies:
       '@redis/client': 5.12.5
@@ -6554,18 +6554,18 @@ snapshots:
       - '@opentelemetry/api'
       - supports-color
 
-  '@tus/s3-store@2.1.2(supports-color@8.1.1)':
+  '@tus/s3-store@2.1.5(supports-color@8.1.1)':
     dependencies:
       '@aws-sdk/client-s3': 3.1197.0
-      '@tus/utils': 0.7.5
+      '@tus/utils': 0.7.6
       debug: 4.4.3(supports-color@8.1.1)
       multistream: 4.1.0
     transitivePeerDependencies:
       - supports-color
 
-  '@tus/server@2.4.9(supports-color@8.1.1)':
+  '@tus/server@2.4.11(supports-color@8.1.1)':
     dependencies:
-      '@tus/utils': 0.7.5
+      '@tus/utils': 0.7.6
       debug: 4.4.3(supports-color@8.1.1)
       lodash.throttle: 4.1.1
       srvx: 0.11.22
@@ -6577,7 +6577,7 @@ snapshots:
       - '@opentelemetry/api'
       - supports-color
 
-  '@tus/utils@0.7.5': {}
+  '@tus/utils@0.7.6': {}
 
   '@types/body-parser@2.2.0':
     dependencies:
@@ -7180,9 +7180,9 @@ snapshots:
       base64-js: 1.5.1
       ieee754: 1.2.1
 
-  bullmq@6.9.2(ioredis@6.2.0(supports-color@8.1.1)):
+  bullmq@6.9.3(ioredis@6.2.0(supports-color@8.1.1)):
     dependencies:
-      cron-parser: 5.10.7
+      cron-parser: 5.11.0
       msgpackr: 2.1.4
       node-abort-controller: 3.1.1
       semver: 7.8.6
@@ -7386,7 +7386,7 @@ snapshots:
 
   create-require@1.1.1: {}
 
-  cron-parser@5.10.7:
+  cron-parser@5.11.0:
     dependencies:
       luxon: 3.7.2
 
@@ -7788,7 +7788,7 @@ snapshots:
 
   glob@15.0.9:
     dependencies:
-      minimatch: 11.0.23
+      minimatch: 11.0.27
       path-scurry: 4.1.4
 
   gopd@1.2.0: {}
@@ -8266,9 +8266,9 @@ snapshots:
     dependencies:
       brace-expansion: 5.1.6
 
-  minimatch@11.0.23:
+  minimatch@11.0.27:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.11
+      '@isaacs/nonrecursive-glob-match': 1.1.13
       brace-expansion: 5.1.6
 
   minimatch@3.1.5:
@@ -8396,9 +8396,9 @@ snapshots:
 
   node-releases@2.0.70: {}
 
-  nodemailer@11.2.0: {}
+  nodemailer@11.4.0: {}
 
-  nodemailer@11.3.1: {}
+  nodemailer@11.4.1: {}
 
   nodemon@3.1.14:
     dependencies:
@@ -8852,9 +8852,9 @@ snapshots:
 
   slash@3.0.0: {}
 
-  smtp-server@3.23.2:
+  smtp-server@3.23.4:
     dependencies:
-      nodemailer: 11.2.0
+      nodemailer: 11.4.0
       punycode.js: 2.3.1
 
   sort-keys-length@1.0.1:

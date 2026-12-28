@@ -1347,6 +1347,9 @@ When `process()` is called from within another `process()` call (service cascade
 2. Output authorization (step 6) runs at the outermost call
 3. `CheckSecurityInterceptor` (Safety Net) runs on the final HTTP response
 
+A Node stream is no data: the interceptors leave the response a download route returns (`return pipeFileToResponse(stream, res)`)
+and any stream inside other data untouched. Going through one would replace the listeners of its socket.
+
 **Important:** Code running at depth > 0 (cron jobs, queue consumers, event handlers outside the HTTP cycle) must NOT return data directly to external consumers without either an outer depth-0 `process()` call or manual `checkRights` — the output rights check is skipped at depth > 0.
 
 See [process() Performance Optimization](process-performance-optimization.md) for details.

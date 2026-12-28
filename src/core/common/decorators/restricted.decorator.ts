@@ -43,6 +43,7 @@ import {
 // Import from the id.helper LEAF, never from db.helper: db.helper imports input.helper, which
 // imports this file back — that cycle is what the extraction removed. See id.helper's docblock.
 import { equalIds, getIncludedIds } from '../helpers/id.helper';
+import { isNodeStream } from '../helpers/node-stream.helper';
 import { RequestContext } from '../services/request-context.service';
 import { RequireAtLeastOne } from '../types/required-at-least-one.type';
 import { checkRoleAccess, resolveGlobalAndTenantRoles } from '../../modules/tenant/core-tenant.helpers';
@@ -254,6 +255,11 @@ export function checkRestricted(
   // outside — and a document carrying it disabled every field-level check for that object, silently,
   // on the output path. See restrictions-checked.marker.ts.
   if (!data || typeof data !== 'object' || (config.noteCheckedObjects && hasRestrictionsCheckedMarker(data))) {
+    return data;
+  }
+
+  // A stream carries no restricted field, and going through its internals would break it (see isNodeStream())
+  if (isNodeStream(data)) {
     return data;
   }
 
