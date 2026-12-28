@@ -5,7 +5,7 @@ import { hasApiTokenCredential } from '../api-token/core-api-token.helpers.js';
 import { resolveJwtCookieName } from './better-auth-cookie-prefix.helper.js';
 import { reportJwtWhileOff } from './core-better-auth-jwt-default.helper.js';
 import { isIamSignOutRequest } from './core-better-auth-outage.helper.js';
-import { isLegacyJwt } from './core-better-auth-token.helper.js';
+import { bearerTokenFromHeader, isLegacyJwt } from './core-better-auth-token.helper.js';
 import { BetterAuthSessionUser, CoreBetterAuthUserMapper, MappedUser } from './core-better-auth-user.mapper.js';
 import { convertExpressHeaders, extractSessionToken } from './core-better-auth-web.helper.js';
 import { CoreBetterAuthService } from './core-better-auth.service.js';
@@ -72,7 +72,7 @@ export class CoreBetterAuthMiddleware implements NestMiddleware {
     if (req.headers.authorization) {
       try {
         const authHeader = req.headers.authorization;
-        const token = authHeader.startsWith('Bearer ') ? authHeader.substring(7) : authHeader;
+        const token = bearerTokenFromHeader(authHeader) ?? authHeader;
         const tokenParts = token.split('.').length;
         const isLegacy = tokenParts === 3 && isLegacyJwt(token);
 

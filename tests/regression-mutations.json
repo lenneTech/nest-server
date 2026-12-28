@@ -11749,6 +11749,28 @@
         "tests/better-auth-jwt-session.e2e-spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "bearer-scheme-one-spelling",
+      "defect": "12.24.5 — a client that sent its token as `Authorization: bearer …` was signed in by the role guard, but the middleware knew `Bearer …` only: the request had no session, and signing out ended nothing.",
+      "file": "src/core/modules/better-auth/core-better-auth-token.helper.ts",
+      "find": "/^bearer\\s+(\\S+)$/i",
+      "replace": "/^Bearer\\s+(\\S+)$/",
+      "specs": [
+        "tests/better-auth-jwt-session.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "audit-null-creator-conflicts",
+      "defect": "12.24.5 — a record stored with createdBy null could not be updated: the audit stamp added $setOnInsert.createdBy next to the createdBy the update carries, and MongoDB refuses two operators on one path (500).",
+      "file": "src/core/common/persistence/policies/audit.policy.ts",
+      "find": "    update[field] !== undefined ||\n",
+      "replace": "    !!update[field] ||\n",
+      "specs": [
+        "tests/unit/persistence-policies.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

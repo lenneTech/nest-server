@@ -99,7 +99,10 @@ describe('persistence policies', () => {
       };
 
       // An expired session or a public route: nobody is signed in, signing in is the remedy
-      expect(refusal({ fromRequest: true })).toEqual({ message: expect.stringMatching(/^Tenant context required/), status: 401 });
+      expect(refusal({ fromRequest: true })).toEqual({
+        message: expect.stringMatching(/^Tenant context required/),
+        status: 401,
+      });
       // Signed in, but without a tenant context: a permission problem, signing in again changes nothing
       expect(refusal({ currentUser: user('u1'), fromRequest: true }).status).toBe(403);
       // Work the server does on its own inside a context of its own (no request): no client to tell anything
@@ -221,6 +224,26 @@ describe('persistence policies', () => {
       const update: Record<string, any> = { $set: { createdBy: 'u0' } };
       stampAuditOnUpdate(update, 'u1', both);
       expect(update.$setOnInsert).toBeUndefined();
+    });
+
+    /**
+     * @regression   12.24.5 — a record stored with `createdBy: null` could not be updated any more: the update carries
+     *   the null, the policy took it for "not set" and added `$setOnInsert.createdBy`, and MongoDB refuses two
+     *   operators on one path. Every update of such a record answered 500.
+     * @seen-failing Take a flat `createdBy: null` for "not set" in updateWritesField()
+     *   (src/core/common/persistence/policies/audit.policy.ts) — registered as mutation
+     *   `audit-null-creator-conflicts` in tests/regression-mutations.json.
+     */
+    it('does not add $setOnInsert.createdBy when the update writes createdBy null or unsets it', () => {
+      for (const update of [
+        { createdBy: null, name: 'x' },
+        { $set: { createdBy: null } },
+        { $unset: { createdBy: 1 } },
+      ] as Record<string, any>[]) {
+        stampAuditOnUpdate(update, 'u1', both);
+        expect(update.$setOnInsert).toBeUndefined();
+        expect(update.updatedBy).toBe('u1');
+      }
     });
 
     it('stamps a replacement, keeping an existing createdBy', () => {

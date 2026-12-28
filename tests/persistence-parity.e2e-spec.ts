@@ -955,6 +955,16 @@ for (const driver of PERSISTENCE_DRIVERS) {
       expect(record).toMatchObject({ createdBy: '651f00010203040506070809', updatedBy: '651f00010203040506070809' });
     });
 
+    persistenceIt('audit-null-creator-updatable', driver, async () => {
+      const record = await items.insert({ createdBy: null, name: 'a' } as any);
+      const actor = { currentUser: user('651f00010203040506070809') };
+      await run(actor, () => items.updateById(record.id, { createdBy: null, name: 'b' } as any));
+      await run(actor, () => items.updateById(record.id, { $set: { createdBy: null, name: 'c' } } as any));
+      const stored = await items.findById(record.id);
+      expect(stored).toMatchObject({ name: 'c', updatedBy: '651f00010203040506070809' });
+      expect(stored.createdBy ?? null).toBeNull();
+    });
+
     persistenceIt('password-hashed', driver, async () => {
       const record = await items.insert({ name: 'a', password: 'plaintext' });
       expect((await items.findById(record.id)).password).toMatch(/^\$2[aby]\$/);

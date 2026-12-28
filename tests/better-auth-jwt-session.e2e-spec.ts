@@ -115,6 +115,33 @@ describe('Better-Auth JWT: bound to its session (e2e)', () => {
   });
 
   /**
+   * @regression   12.24.5 — the role guard read `Authorization: bearer …` in lower case, the middleware only `Bearer …`: the
+   *   request had a user but no session, so signing out answered success and ended nothing.
+   * @seen-failing Match the scheme `Bearer` in one spelling only in bearerTokenFromHeader()
+   *   (src/core/modules/better-auth/core-better-auth-token.helper.ts) — registered as mutation
+   *   `bearer-scheme-one-spelling` in tests/regression-mutations.json.
+   */
+  it.each(['bearer', 'BEARER'])('ends the session of a JWT sent with the scheme %s', async (scheme) => {
+    for (const signOut of [
+      (jwt: string) => request(app.getHttpServer()).post('/iam/sign-out').set('Authorization', `${scheme} ${jwt}`),
+      (jwt: string) =>
+        request(app.getHttpServer())
+          .post('/graphql')
+          .set('Authorization', `${scheme} ${jwt}`)
+          .send({ query: 'mutation { betterAuthSignOut }' }),
+    ]) {
+      const signIn = await request(app.getHttpServer()).post('/iam/sign-in/email').send({ email, password });
+      const jwt = signIn.body?.token as string;
+      expect((await readOwnUser(jwt)).status).toBe(200);
+
+      await signOut(jwt);
+
+      expect((await readOwnUser(jwt)).status, 'signed out: the JWT is refused at once').toBe(401);
+    }
+    expect((await readOwnUser(jwtB)).status, 'the other device is still signed in').toBe(200);
+  });
+
+  /**
    * @regression   12.11.1 — `POST /iam/two-factor/disable` creates a session, deletes the request's session and
    *   answered `{ status: true }` without a token. A JWT client then held the JWT of a deleted session (401) and,
    *   without a session cookie, could fetch no other: turning 2FA off signed it out.

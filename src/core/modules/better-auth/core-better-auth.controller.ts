@@ -47,7 +47,7 @@ import { applyBetterAuthClientIp } from './core-better-auth-client-ip.helper.js'
 import { BetterAuthCookieHelper, createCookieHelper } from './core-better-auth-cookie.helper.js';
 import { CoreBetterAuthEmailVerificationService } from './core-better-auth-email-verification.service.js';
 import { CoreBetterAuthSignUpValidatorService } from './core-better-auth-signup-validator.service.js';
-import { isJwtShaped, isSessionToken } from './core-better-auth-token.helper.js';
+import { bearerTokenFromHeader, isJwtShaped, isSessionToken } from './core-better-auth-token.helper.js';
 import { presentTwoFactorMethods } from './core-better-auth-two-factor.helper.js';
 import { BetterAuthSessionUser, CoreBetterAuthUserMapper } from './core-better-auth-user.mapper.js';
 import { convertExpressHeaders, toWebRequest } from './core-better-auth-web.helper.js';
@@ -1021,12 +1021,9 @@ export class CoreBetterAuthController {
    */
   protected extractSessionToken(req: Request): null | string {
     // Check Authorization header - only return session tokens, not JWTs
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith('Bearer ')) {
-      const bearerToken = authHeader.substring(7);
-      if (isSessionToken(bearerToken)) {
-        return bearerToken;
-      }
+    const bearerToken = bearerTokenFromHeader(req.headers.authorization);
+    if (bearerToken && isSessionToken(bearerToken)) {
+      return bearerToken;
     }
 
     // Check cookies - Better-Auth native cookie first, then legacy token

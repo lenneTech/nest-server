@@ -74,7 +74,7 @@ import {
   type JwtVerificationContext,
   jwtVerificationContextFromRequest,
 } from './core-better-auth-jwt-rejection.helper.js';
-import { isJwtShaped } from './core-better-auth-token.helper.js';
+import { bearerTokenFromHeader, isJwtShaped } from './core-better-auth-token.helper.js';
 import { BetterAuthSessionUser } from './core-better-auth-user.mapper.js';
 import { presentSessionTokens } from './core-better-auth-session-token.helper.js';
 import {
@@ -2275,11 +2275,10 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
     sub: string;
   }> {
     if (!token) {
-      const authHeader = req.headers.authorization;
-      if (!authHeader?.startsWith('Bearer ')) {
+      token = bearerTokenFromHeader(req.headers.authorization) ?? undefined;
+      if (!token) {
         return null;
       }
-      token = authHeader.substring(7);
     }
 
     return this.verifyJwtToken(token, jwtVerificationContextFromRequest(req));

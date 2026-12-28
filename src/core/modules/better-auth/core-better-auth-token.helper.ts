@@ -92,6 +92,18 @@ export function analyzeToken(token: string): TokenAnalysisResult {
 }
 
 /**
+ * The token of an `Authorization` header with the scheme `Bearer`, or `null` for every other value.
+ *
+ * The scheme is matched in any case (RFC 9110 §11.1): `bearer <token>` is the same credential as `Bearer <token>`.
+ * Every reader of the header has to agree on that. A reader that knows one spelling only finds no credential where
+ * another one signed the caller in, so the request had a user and no session, and signing out ended nothing.
+ */
+export function bearerTokenFromHeader(header: unknown): null | string {
+  const value = Array.isArray(header) ? header[0] : header;
+  return typeof value === 'string' ? (/^bearer\s+(\S+)$/i.exec(value.trim())?.[1] ?? null) : null;
+}
+
+/**
  * Extracts user ID from a token based on its type.
  *
  * @param token - The token string
