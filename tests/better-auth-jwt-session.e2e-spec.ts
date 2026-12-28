@@ -93,6 +93,28 @@ describe('Better-Auth JWT: bound to its session (e2e)', () => {
   });
 
   /**
+   * @regression   12.24.4 — the GraphQL mutation `betterAuthSignOut` handed Better-Auth the request headers alone, and
+   *   Better-Auth reads the session cookie only: a JWT client got `true`, but its session and its JWT lived on.
+   * @seen-failing Leave the validated session out of CoreBetterAuthResolver.betterAuthSignOut()
+   *   (src/core/modules/better-auth/core-better-auth.resolver.ts) — registered as mutation
+   *   `graphql-sign-out-reads-cookie-only` in tests/regression-mutations.json.
+   */
+  it('ends the session of the JWT that signs out over GraphQL, and no other', async () => {
+    const signIn = await request(app.getHttpServer()).post('/iam/sign-in/email').send({ email, password });
+    const jwt = signIn.body?.token as string;
+    expect((await readOwnUser(jwt)).status).toBe(200);
+
+    const signOut = await request(app.getHttpServer())
+      .post('/graphql')
+      .set('Authorization', `Bearer ${jwt}`)
+      .send({ query: 'mutation { betterAuthSignOut }' });
+    expect(signOut.body?.data?.betterAuthSignOut, JSON.stringify(signOut.body)).toBe(true);
+
+    expect((await readOwnUser(jwt)).status, 'signed out: the JWT is refused at once').toBe(401);
+    expect((await readOwnUser(jwtB)).status, 'the other device is still signed in').toBe(200);
+  });
+
+  /**
    * @regression   12.11.1 — `POST /iam/two-factor/disable` creates a session, deletes the request's session and
    *   answered `{ status: true }` without a token. A JWT client then held the JWT of a deleted session (401) and,
    *   without a session cookie, could fetch no other: turning 2FA off signed it out.

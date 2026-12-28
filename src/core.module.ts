@@ -1091,8 +1091,8 @@ export class CoreModule implements NestModule {
    * with a bearer token was refused as "Invalid or expired session". `getSession()` stays as the
    * last resort, so a project that added the bearer plugin itself resolves exactly as before.
    *
-   * A JWT is checked statelessly (signature, expiry), as on HTTP: signing out ends the session
-   * behind it, not the JWT, which lapses on its own (`betterAuth.jwt.expiresIn`, 15 min by default).
+   * A JWT authenticates only while the session it was issued from exists, as on HTTP (`verifyJwtToken()`): signing out
+   * ends both.
    */
   private static async authenticateIamWsToken(
     betterAuthService: Pick<

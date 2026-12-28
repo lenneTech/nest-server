@@ -30,6 +30,7 @@ import {
 import { CoreBetterAuthSignUpValidatorService } from './core-better-auth-signup-validator.service.js';
 import { BetterAuthSessionUser, CoreBetterAuthUserMapper, MappedUser } from './core-better-auth-user.mapper.js';
 import { convertExpressHeaders } from './core-better-auth-web.helper.js';
+import type { CoreBetterAuthRequest } from './core-better-auth.middleware.js';
 import { CoreBetterAuthService } from './core-better-auth.service.js';
 import { registerBetterAuthHandlerClass } from './core-better-auth.registry.js';
 
@@ -565,6 +566,13 @@ export class CoreBetterAuthResolver {
     }
 
     try {
+      // The session the middleware validated — for a JWT its own, for a bearer session token that session. Better-Auth's
+      // signOut() reads the session cookie alone, so until 12.24.4 a client without the cookie got `true` while its
+      // session, and every JWT issued from it, lived on.
+      const sessionToken = (ctx.req as CoreBetterAuthRequest).betterAuthSession?.session?.token;
+      if (sessionToken && !(await this.betterAuthService.revokeSession(sessionToken))) {
+        return false;
+      }
       const headers = this.convertHeaders(ctx.req.headers);
       await api.signOut({ headers });
       return true;

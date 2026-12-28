@@ -11727,6 +11727,28 @@
         "tests/unit/image-variants.spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "iam-index-conflict-reported",
+      "defect": "12.24.4 — an index Better-Auth had created under its own name was reported as a failure on every boot, in one warning for all indexes that hid a missing TTL index.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "return existing.some((index) => servesIndex(index, key, options));",
+      "replace": "return existing.length < 0;",
+      "specs": [
+        "tests/unit/better-auth-ensure-indices.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "graphql-sign-out-reads-cookie-only",
+      "defect": "12.24.4 — the GraphQL mutation betterAuthSignOut ended no session for a client without the session cookie: a JWT client got true, and its session and JWT lived on.",
+      "file": "src/core/modules/better-auth/core-better-auth.resolver.ts",
+      "find": "      if (sessionToken && !(await this.betterAuthService.revokeSession(sessionToken))) {\n",
+      "replace": "      if (sessionToken && !sessionToken) {\n",
+      "specs": [
+        "tests/better-auth-jwt-session.e2e-spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

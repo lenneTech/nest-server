@@ -1307,8 +1307,10 @@ starts listening. Both are `protected`, so a subclass can override either — **
 ### 1. `ensureIndices()` — performance
 
 Idempotent indices on `session`, `users`, `account` and `verification`, including a TTL index that
-expires unconsumed verification and password-reset documents. Failures are logged at `warn` and do
-not block the boot: these help speed, not correctness.
+expires unconsumed verification and password-reset documents. An index on the same key that already
+exists under another name, such as Better-Auth's own `account_userId_idx`, is used as it is. A
+failure is logged at `warn` with the collection and fields of that index and does not block the
+boot; without the TTL index on `verification(expiresAt)` those documents are never deleted.
 
 ### 2. The account issuer — correctness (depends on the INSTALLED better-auth)
 

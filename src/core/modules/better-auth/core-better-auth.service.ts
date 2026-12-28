@@ -155,6 +155,26 @@ interface JwtPluginOptions {
   adapter?: { getJwks?: unknown };
   jwks?: { gracePeriod?: number; keyPairConfig?: { alg?: string }; rotationInterval?: number };
 }
+
+/**
+ * Whether an existing index does the work of the wanted one: the same key in the same order, usable for every document
+ * and every comparison, and for a TTL index the same expiry (an index without it never deletes anything).
+ */
+function servesIndex(
+  existing: Record<string, any>,
+  key: Record<string, 1>,
+  options?: { expireAfterSeconds?: number; sparse?: boolean },
+): boolean {
+  return (
+    JSON.stringify(existing.key) === JSON.stringify(key) &&
+    existing.expireAfterSeconds === options?.expireAfterSeconds &&
+    !existing.partialFilterExpression &&
+    !existing.collation &&
+    !existing.hidden &&
+    (!existing.sparse || !!options?.sparse)
+  );
+}
+
 /**
  * CoreBetterAuthService provides a NestJS-friendly wrapper around the better-auth instance.
  *
@@ -676,40 +696,66 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
   }
 
   /**
-   * Ensure performance indices exist on the session, users, account and verification collections.
-   * Indices are idempotent — calling createIndex on an existing index is a no-op.
+   * Ensures the indices this module relies on exist on the session, users, account and verification collections.
+   *
+   * Better-Auth creates indices of its own, under its own names (`account_userId_idx`, `session_token_uidx`, …), and
+   * MongoDB refuses a second index on the same key under another name. An index that already serves the purpose is
+   * therefore left alone, whoever created it. Every index is ensured and reported on its own: one warning for all of
+   * them hid whether the TTL index was missing.
    */
   protected async ensureIndices(): Promise<void> {
-    if (!this.connection?.db) return;
+    const db = this.connection?.db;
+    if (!db) return;
 
-    try {
-      const db = this.connection.db;
+    const wanted: {
+      collection: string;
+      key: Record<string, 1>;
+      options?: { expireAfterSeconds?: number; sparse?: boolean };
+    }[] = [
+      // Session: token lookup (getSessionByToken) and user+expiry lookup (getActiveSessionForUser)
+      { collection: 'session', key: { token: 1 } },
+      { collection: 'session', key: { userId: 1, expiresAt: 1 } },
+      // Users: iamId lookup (mapSessionUser uses $or with email and iamId)
+      { collection: 'users', key: { iamId: 1 }, options: { sparse: true } },
+      // Account: userId lookup ($lookup in getMigrationStatus) and providerId filtering
+      { collection: 'account', key: { userId: 1 } },
+      { collection: 'account', key: { providerId: 1, userId: 1 } },
+      // Verification: identifier lookup (findVerificationValue runs on every verify/reset).
+      { collection: 'verification', key: { identifier: 1 } },
+      // Verification TTL — this one is correctness, not just speed. Better-Auth writes a
+      // verification document per email-verification AND per password-reset request, and removes
+      // it only when the token is CONSUMED. `POST /iam/request-password-reset` is unauthenticated,
+      // so every un-clicked request left a row that nothing would ever delete. The documents
+      // already carry `expiresAt`; `expireAfterSeconds: 0` makes MongoDB honour it.
+      { collection: 'verification', key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
+    ];
 
-      // All indices are idempotent (no-op if already exists) and independent — run in parallel
-      await Promise.all([
-        // Session: token lookup (getSessionByToken) and user+expiry lookup (getActiveSessionForUser)
-        db.collection('session').createIndex({ token: 1 }),
-        db.collection('session').createIndex({ userId: 1, expiresAt: 1 }),
-        // Users: iamId lookup (mapSessionUser uses $or with email and iamId)
-        db.collection('users').createIndex({ iamId: 1 }, { sparse: true }),
-        // Account: userId lookup ($lookup in getMigrationStatus) and providerId filtering
-        db.collection('account').createIndex({ userId: 1 }),
-        db.collection('account').createIndex({ providerId: 1, userId: 1 }),
-        // Verification: identifier lookup (findVerificationValue runs on every verify/reset).
-        db.collection('verification').createIndex({ identifier: 1 }),
-        // Verification TTL — this one is correctness, not just speed. Better-Auth writes a
-        // verification document per email-verification AND per password-reset request, and removes
-        // it only when the token is CONSUMED. `POST /iam/request-password-reset` is unauthenticated,
-        // so every un-clicked request left a row that nothing would ever delete. The documents
-        // already carry `expiresAt`; `expireAfterSeconds: 0` makes MongoDB honour it.
-        db.collection('verification').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-      ]);
-
-      this.logger.debug('Performance indices ensured on session, users, account, and verification collections');
-    } catch (error) {
-      // Non-fatal: indices improve performance but are not required for correctness
-      this.logger.warn(`Could not create performance indices: ${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    // Independent of each other — run in parallel
+    await Promise.all(
+      wanted.map(async ({ collection, key, options }) => {
+        const target = db.collection(collection);
+        const isServed = async () => {
+          try {
+            const existing = await target.indexes();
+            return existing.some((index) => servesIndex(index, key, options));
+          } catch {
+            // No collection yet, or not readable: createIndex decides
+            return false;
+          }
+        };
+        try {
+          if (await isServed()) return;
+          await target.createIndex(key, options ?? {});
+        } catch (error) {
+          // Better-Auth or another replica may have created it in the meantime
+          if (await isServed()) return;
+          // Non-fatal: the server works without the index
+          this.logger.warn(
+            `Could not create the index on ${collection}(${Object.keys(key).join(', ')}): ${error instanceof Error ? error.message : 'unknown'}`,
+          );
+        }
+      }),
+    );
   }
 
   /**
