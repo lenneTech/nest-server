@@ -50,6 +50,7 @@ import {
 } from './core-better-auth-openapi.helper';
 import type { IBetterAuthOpenApiDocument, IBetterAuthRuntime } from './core-better-auth-openapi.helper';
 import { takeBetterAuthDatabaseOutage } from './core-better-auth-outage.helper';
+import { cachedJwtSession, cachedJwtSessionRecord, rememberJwtSession } from './core-better-auth-jwt-session.cache';
 import { isJwtShaped } from './core-better-auth-token.helper';
 import { presentSessionTokens } from './core-better-auth-session-token.helper';
 import { BetterAuthSessionUser } from './core-better-auth-user.mapper';
@@ -919,13 +920,21 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
    * framework's own sign-in keeps it in an httpOnly cookie only, and as the raw token where sign-in hands out a JWT.
    * See `presentSessionTokens()` (`core-better-auth-session-token.helper.ts`) for the rules.
    *
+   * `requestSessionToken` is the session token the request was forwarded with (11.52.0): an answer that replaced that
+   * session without naming a token (two-factor disable) then carries the JWT of the new session where the body may carry
+   * a token.
+   *
    * Override to present tokens differently; keep the cookie-mode rule, it is what keeps the session out of scripts.
    */
-  async presentSessionTokens(response: globalThis.Response): Promise<globalThis.Response> {
+  async presentSessionTokens(
+    response: globalThis.Response,
+    options?: { requestSessionToken?: null | string },
+  ): Promise<globalThis.Response> {
     const cookiesConfig = ConfigService.configFastButReadOnly?.cookies as boolean | ICookiesConfig | undefined;
     return presentSessionTokens(response, {
       cookieName: await this.sessionCookieNameOfInstance(),
       isSessionToken: async (token) => !!(await this.getSessionByToken(token))?.session,
+      requestSessionToken: options?.requestSessionToken,
       resolveJwt: (sessionToken) => this.resolveJwtToken(sessionToken),
       tokenInBody: !isCookiesEnabled(cookiesConfig) || isExposeTokenInBodyEnabled(cookiesConfig),
     });
@@ -952,9 +961,14 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
   /**
    * Sends a response of Better-Auth's handler to the client, through {@link presentSessionTokens}. Every place that
    * forwards to the handler (the API middleware, the controller's catch-all) sends through here, so a forwarded route
-   * cannot hand a client a token the framework's own sign-in would not.
+   * cannot hand a client a token the framework's own sign-in would not. Pass the session token the request was
+   * forwarded with (`requestSessionToken`), so an answer that replaced that session carries the new one's JWT (11.52.0).
    */
-  async sendBetterAuthResponse(res: ExpressResponse, response: globalThis.Response): Promise<void> {
+  async sendBetterAuthResponse(
+    res: ExpressResponse,
+    response: globalThis.Response,
+    options?: { requestSessionToken?: null | string },
+  ): Promise<void> {
     // A failure of Better-Auth's own route because the database is unreachable answers 503, like every other route
     // (11.47.0): thrown, the outage reaches DatabaseUnavailableFilter
     if (response.status >= 500) {
@@ -963,7 +977,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
         throw outage;
       }
     }
-    await sendWebResponse(res, await this.presentSessionTokens(response));
+    await sendWebResponse(res, await this.presentSessionTokens(response, options));
   }
 
   /**
@@ -1613,23 +1627,154 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleIn
       const alg = header.alg;
       const kid = header.kid;
 
-      // For HS256 (symmetric), verify with the BetterAuth secret
+      let payload: null | { [key: string]: any; email?: string; sub: string } = null;
       if (alg === 'HS256') {
-        return this.verifyHs256Token(token);
+        // For HS256 (symmetric), verify with the BetterAuth secret
+        payload = await this.verifyHs256Token(token);
+      } else if (kid && this.connection) {
+        // For asymmetric algorithms (EdDSA, RS256, ES256), use JWKS
+        payload = await this.verifyJwksToken(token, kid, alg, context);
+      } else {
+        this.logger.debug(`JWT verification: unsupported algorithm=${alg} or missing kid`);
+        return null;
       }
 
-      // For asymmetric algorithms (EdDSA, RS256, ES256), use JWKS
-      if (kid && this.connection) {
-        return this.verifyJwksToken(token, kid, alg, context);
-      }
-
-      this.logger.debug(`JWT verification: unsupported algorithm=${alg} or missing kid`);
-      return null;
+      // A signature and an expiry are not enough (11.52.0): the session the JWT was issued from must still live
+      return payload && (await this.isJwtSessionLive(payload)) ? payload : null;
     } catch (error) {
       rethrowDatabaseOutage(error);
       this.logger.debug(`JWT verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return null;
     }
+  }
+
+  /**
+   * The session a Better-Auth JWT was issued from, with its user (11.52.0) — what the middleware hands Better-Auth's
+   * plugin routes (`req.betterAuthSession`) for a JWT request.
+   *
+   * Before 11.52.0 the middleware took the user's NEWEST active session instead (`getActiveSessionForUser()`), whatever
+   * session the JWT came from: `POST /iam/sign-out` with the JWT of one device signed out the device that signed in
+   * last, and the first device's JWT kept working. Asked through Better-Auth's own adapter by the JWT's `sid`, and
+   * cached with the liveness answer of {@link isJwtSessionLive} for {@link jwtSessionCacheTtlMs}.
+   *
+   * @returns the session and its user, or nulls for a JWT without `sid`, a session that is gone, expired or belongs to
+   *   another user, and a failed lookup
+   */
+  async getJwtSession(payload: { [key: string]: any; sub: string } | null | undefined): Promise<SessionResult> {
+    const none: SessionResult = { session: null, user: null };
+    const sessionId: unknown = payload?.sid;
+    const userId = payload?.sub ? String(payload.sub) : '';
+    if (!this.isEnabled() || typeof sessionId !== 'string' || !sessionId || !userId) {
+      return none;
+    }
+    const now = Date.now();
+    if (this.jwtSessionCacheTtlMs > 0) {
+      const cached = cachedJwtSessionRecord(sessionId, userId, now) as SessionResult | undefined;
+      if (cached) {
+        return cached;
+      }
+    }
+    try {
+      const context = await (this.getInstance() as { $context?: Promise<any> } | null)?.$context;
+      const session = await context?.adapter?.findOne?.({
+        model: 'session',
+        where: [{ field: 'id', value: sessionId }],
+      });
+      const expiresAt = session?.expiresAt ? new Date(session.expiresAt).getTime() : NaN;
+      if (!session || String(session.userId) !== userId || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        return none;
+      }
+      const user = await context.internalAdapter?.findUserById?.(userId);
+      if (!user) {
+        return none;
+      }
+      const result: SessionResult = {
+        session: {
+          expiresAt: new Date(expiresAt),
+          id: String(session.id),
+          token: session.token,
+          userId,
+        },
+        user: { email: user.email, emailVerified: user.emailVerified, id: String(user.id), name: user.name },
+      };
+      if (this.jwtSessionCacheTtlMs > 0) {
+        rememberJwtSession(sessionId, userId, true, Math.min(now + this.jwtSessionCacheTtlMs, expiresAt), result);
+      }
+      return result;
+    } catch (error) {
+      rethrowDatabaseOutage(error);
+      this.logger.debug(`getJwtSession error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      return none;
+    }
+  }
+
+  /**
+   * How long the answer "this JWT's session lives" is kept before the session is asked again, in milliseconds
+   * (11.52.0). A session deleted by this process is forgotten at once, so this bounds what its deletion hook does not
+   * report — a session ended on another replica or removed directly in the database. A subclass may set another value; `0`
+   * asks for every request.
+   */
+  protected jwtSessionCacheTtlMs = 10_000;
+
+  /**
+   * Whether the session a Better-Auth JWT was issued from still lives (11.52.0): it exists, belongs to the token's
+   * subject and has not expired.
+   *
+   * Before 11.52.0 the JWT carried no reference to its session and was accepted on its signature and expiry alone:
+   * after `POST /iam/sign-out`, a revoked session or a deleted user it kept reading and writing for the rest of its
+   * lifetime (15 minutes by default), and so did a copy of it. A JWT without `sid` — issued before 11.52.0 — is refused;
+   * a client fetches a new one with its session (`GET /iam/token`), which the frontend libraries do on the 401.
+   *
+   * Asked through Better-Auth's own adapter by the session id, so it reads wherever Better-Auth keeps its sessions;
+   * with sessions held only in `secondaryStorage` through the user's session list. The answer is cached for
+   * {@link jwtSessionCacheTtlMs} in `core-better-auth-jwt-session.cache.ts`, and a session deleted by
+   * this process is forgotten there at once. A failed lookup refuses the JWT and is not cached.
+   */
+  protected async isJwtSessionLive(payload: { [key: string]: any; sub: string }): Promise<boolean> {
+    const sessionId: unknown = payload.sid;
+    const userId = String(payload.sub);
+    if (typeof sessionId !== 'string' || !sessionId) {
+      this.logger.debug('JWT without a session reference refused (issued before 11.52.0)');
+      return false;
+    }
+    const now = Date.now();
+    const cached = this.jwtSessionCacheTtlMs > 0 ? cachedJwtSession(sessionId, userId, now) : undefined;
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    let session: undefined | { expiresAt?: unknown; id?: unknown; userId?: unknown };
+    try {
+      const context = await (this.getInstance() as { $context?: Promise<any> } | null)?.$context;
+      if (!context) {
+        return false;
+      }
+      const options = context.options ?? {};
+      if (options.secondaryStorage && !options.session?.storeSessionInDatabase) {
+        const sessions: unknown = await context.internalAdapter?.listSessions?.(userId, { onlyActiveSessions: true });
+        session = (Array.isArray(sessions) ? sessions : []).find(
+          (candidate: { id?: unknown }) => String(candidate?.id) === sessionId,
+        );
+      } else {
+        session =
+          (await context.adapter?.findOne?.({ model: 'session', where: [{ field: 'id', value: sessionId }] })) ??
+          undefined;
+      }
+    } catch (error) {
+      rethrowDatabaseOutage(error);
+      this.logger.warn(
+        `JWT refused: its session could not be looked up (${error instanceof Error ? error.message : 'Unknown error'})`,
+      );
+      return false;
+    }
+
+    const expiresAt = session?.expiresAt ? new Date(session.expiresAt as Date | number | string).getTime() : NaN;
+    const live = !!session && String(session.userId) === userId && Number.isFinite(expiresAt) && expiresAt > Date.now();
+    if (this.jwtSessionCacheTtlMs > 0) {
+      const until = Math.min(now + this.jwtSessionCacheTtlMs, live ? expiresAt : Number.POSITIVE_INFINITY);
+      rememberJwtSession(sessionId, userId, live, until);
+    }
+    return live;
   }
 
   /**

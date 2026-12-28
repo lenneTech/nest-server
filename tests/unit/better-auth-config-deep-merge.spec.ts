@@ -223,9 +223,9 @@ describe('BetterAuth Config Deep-Merge', () => {
 
 describe('resolveCrossSubDomainCookies', () => {
   const resolvedUrlsWithBaseUrl = {
-    appUrl: 'https://dev.turbo-ops.de',
-    baseUrl: 'https://api.dev.turbo-ops.de',
-    rpId: 'turbo-ops.de',
+    appUrl: 'https://dev.example.org',
+    baseUrl: 'https://api.dev.example.org',
+    rpId: 'example.org',
     warnings: [],
   };
 
@@ -288,8 +288,8 @@ describe('resolveCrossSubDomainCookies', () => {
         { crossSubDomainCookies: true } as any,
         resolvedUrlsWithBaseUrl,
       );
-      // appUrl = 'https://dev.turbo-ops.de' → domain = 'dev.turbo-ops.de' (NOT api.dev.turbo-ops.de)
-      expect(result).toEqual({ domain: 'dev.turbo-ops.de', enabled: true });
+      // appUrl = 'https://dev.example.org' → domain = 'dev.example.org' (NOT api.dev.example.org)
+      expect(result).toEqual({ domain: 'dev.example.org', enabled: true });
     });
 
     it('should derive domain from appUrl hostname when {}', () => {
@@ -297,7 +297,7 @@ describe('resolveCrossSubDomainCookies', () => {
         { crossSubDomainCookies: {} } as any,
         resolvedUrlsWithBaseUrl,
       );
-      expect(result).toEqual({ domain: 'dev.turbo-ops.de', enabled: true });
+      expect(result).toEqual({ domain: 'dev.example.org', enabled: true });
     });
 
     it('should strip api. prefix from baseUrl when appUrl is not available', () => {

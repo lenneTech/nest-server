@@ -88,6 +88,8 @@ describe('CoreBetterAuthService — warning on rejected JWTs', () => {
 
   it('accepts a token with the expected issuer without a warning', async () => {
     const { logger, service } = createService();
+    // 11.52.0 binds a JWT to its session; this case is about the signature and the claims, so the session is live
+    vi.spyOn(service as any, 'isJwtSessionLive').mockResolvedValue(true);
 
     const payload = await service.verifyJwtToken(await signToken(), context);
 

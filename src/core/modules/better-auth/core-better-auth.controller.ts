@@ -762,8 +762,10 @@ export class CoreBetterAuthController {
     }
 
     try {
-      // Get session token from cookies or authorization header
-      const sessionToken = this.extractSessionToken(req);
+      // The session the middleware validated first — for a JWT request the JWT's own session (11.52.0) —, then the
+      // session cookie. Until 11.52.0 a JWT client's sign-out read the cookie alone, found none and ended nothing: the
+      // answer said success, and the session and every JWT issued from it lived on.
+      const sessionToken = this.getSessionTokenFromRequest(req);
 
       if (sessionToken) {
         await this.betterAuthService.revokeSession(sessionToken);
@@ -924,7 +926,7 @@ export class CoreBetterAuthController {
    *
    * JWTs in the Authorization header are NOT returned here because they cannot
    * be used as session tokens for BetterAuth's plugin endpoints (2FA, Passkey, etc.).
-   * The middleware resolves JWTs to sessions separately via getActiveSessionForUser().
+   * The middleware resolves a JWT to its own session separately via getJwtSession().
    */
   protected extractSessionToken(req: Request): null | string {
     // Check Authorization header - only return session tokens, not JWTs
@@ -1117,7 +1119,7 @@ export class CoreBetterAuthController {
 
       // Send the response back
       // Through the token policy: a forwarded route must not hand out what sign-in would not (11.43.7)
-      await this.betterAuthService.sendBetterAuthResponse(res, response);
+      await this.betterAuthService.sendBetterAuthResponse(res, response, { requestSessionToken: sessionToken });
     } catch (error) {
       rethrowDatabaseOutage(error);
       this.logger.error(`Better Auth handler error: ${error instanceof Error ? error.message : 'Unknown error'}`);
