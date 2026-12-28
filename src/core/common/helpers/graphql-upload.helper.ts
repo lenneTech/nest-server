@@ -136,6 +136,34 @@ function ignoreStream(stream: Readable): void {
 }
 
 /**
+ * Keeps a read stream of fs-capacitor from reading the same position for good.
+ *
+ * On a full disk the system stores part of a chunk and reports success, and the library counts the whole chunk. Its
+ * stream repeats the read until it reaches that count, which the file never holds: one CPU core busy, the temporary
+ * file kept, also after the client left, until the process ends. Once everything is written, a second read at one
+ * position means that the first found nothing, so the file is shorter than expected and the stream fails.
+ */
+function failOnShortFile(capacitor: WriteStream, stream: Readable): Readable {
+  /* oxlint-disable no-underscore-dangle -- the positions and the read itself have no public name */
+  const positions = { read: stream as unknown as { _pos: number }, written: capacitor as unknown as { _pos: number } };
+  const read = stream._read.bind(stream);
+  let readAt = -1;
+  stream._read = (size: number): void => {
+    if (capacitor.writableFinished && positions.read._pos < positions.written._pos) {
+      if (readAt === positions.read._pos) {
+        stream.destroy(new Error('The uploaded file could not be stored completely in the temporary directory'));
+        return;
+      }
+      readAt = positions.read._pos;
+    }
+    // Never 0 bytes: such a read finds nothing however much is left
+    read(size || 65536);
+  };
+  /* oxlint-enable no-underscore-dangle */
+  return stream;
+}
+
+/**
  * How many elements setting `key` in `container` adds to an array, the way object-path's `set()` sees it. object-path
  * reads a key that `parseInt()` turns back into the same string as a NUMBER, and creates an array — not an object —
  * for a missing container whose key is a number. Setting index i makes an array of length n i + 1 long when i ≥ n,
@@ -452,7 +480,7 @@ export function processGraphQlUploadRequest(
             if (error) {
               throw error;
             }
-            return capacitor.createReadStream(options);
+            return failOnShortFile(capacitor, capacitor.createReadStream(options));
           },
           capacitor,
         };

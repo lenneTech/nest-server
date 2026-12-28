@@ -8366,6 +8366,17 @@
       "driverSpecific": false
     },
     {
+      "id": "graphql-upload-short-write-read-forever",
+      "defect": "12.24.2 — on a full disk the system stores part of a chunk and reports success while fs-capacitor counts the whole chunk: its stream repeats the read until that count is reached and read the same position for good, also after the client left.",
+      "file": "src/core/common/helpers/graphql-upload.helper.ts",
+      "find": "            return failOnShortFile(capacitor, capacitor.createReadStream(options));\n",
+      "replace": "            return capacitor.createReadStream(options);\n",
+      "specs": [
+        "tests/unit/graphql-upload-process-request.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "graphql-upload-map-path-unchecked",
       "defect": "12.10.0 \u2014 graphql-upload 17.1.0's processRequest (GHSA-5vm7-vc2x-p3w2) set an Upload at any `map` path: a path into a placed upload replaced its `reject` / `file` (an uncaught TypeError in the parser's `finish` or the response's `close` handler, the process exits), a `__proto__` key forged an Upload. Both checks of graphql-upload 18.0.2 gone.",
       "file": "src/core/common/helpers/graphql-upload.helper.ts",
