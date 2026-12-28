@@ -171,12 +171,13 @@ describe('the boot step follows the INSTALLED better-auth', () => {
 
   it('on 1.7.0–1.7.2: backfills and leaves the index alone', async () => {
     line.legacy = true;
-    const { indexes, service } = buildService({});
+    const { service } = buildService({});
+    const drop = vi.spyOn(service as any, 'dropLegacyAccountIssuerIndex');
     const backfill = vi.spyOn(service as any, 'backfillAccountIssuers');
 
     await service.onModuleInit();
 
     expect(backfill).toHaveBeenCalled();
-    expect(indexes).not.toHaveBeenCalled();
+    expect(drop).not.toHaveBeenCalled();
   });
 });
