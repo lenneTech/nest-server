@@ -5,6 +5,7 @@ import { Connection, Types } from 'mongoose';
 import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
 import { isQueryableString } from '../../common/helpers/input.helper';
 import { BetterAuthenticatedUser } from './better-auth.types';
+import { bearerTokenFromHeader } from './core-better-auth-token.helper';
 import { CoreBetterAuthService } from './core-better-auth.service';
 
 /**
@@ -65,12 +66,9 @@ export class BetterAuthTokenService {
   }): TokenExtractionResult {
     // Try Authorization header first
     const authHeader = request.headers?.authorization || request.headers?.Authorization;
-    const headerValue = Array.isArray(authHeader) ? authHeader[0] : authHeader;
-
-    if (headerValue) {
-      if (headerValue.startsWith('Bearer ') || headerValue.startsWith('bearer ')) {
-        return { source: 'header', token: headerValue.substring(7) };
-      }
+    const headerToken = bearerTokenFromHeader(authHeader);
+    if (headerToken) {
+      return { source: 'header', token: headerToken };
     }
 
     // Try cookies - Better-Auth native cookie first, then legacy.

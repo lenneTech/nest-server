@@ -62,7 +62,7 @@ export function mongooseAuditFieldsPlugin(schema) {
 
       // Handle upsert: set createdBy on insert via $setOnInsert
       // Only add if createdBy is not already in the update (avoids MongoDB path conflict)
-      if (hasCreatedBy && !update['createdBy'] && !update.$set?.['createdBy']) {
+      if (hasCreatedBy && !updateWritesField(update, 'createdBy')) {
         if (!update.$setOnInsert) {
           update.$setOnInsert = {};
         }
@@ -139,7 +139,7 @@ export function mongooseAuditFieldsPlugin(schema) {
             update.$set['updatedBy'] = currentUser.id;
           }
         }
-        if (hasCreatedBy && !update['createdBy'] && !update.$set?.['createdBy']) {
+        if (hasCreatedBy && !updateWritesField(update, 'createdBy')) {
           if (!update.$setOnInsert) update.$setOnInsert = {};
           if (!update.$setOnInsert['createdBy']) {
             update.$setOnInsert['createdBy'] = currentUser.id;
@@ -155,4 +155,18 @@ export function mongooseAuditFieldsPlugin(schema) {
       }
     }
   });
+}
+
+/**
+ * Whether an update writes `field` itself, flat or in an operator. `null` counts: it is a value the update writes, and
+ * an update object that `CrudService.update()` builds from a stored `null` names the field exactly like that.
+ * `$setOnInsert` is left out, because that is where the caller of this function adds the field.
+ */
+function updateWritesField(update: Record<string, any>, field: string): boolean {
+  return (
+    update[field] !== undefined ||
+    Object.entries(update).some(
+      ([operator, paths]) => operator.startsWith('$') && operator !== '$setOnInsert' && paths?.[field] !== undefined,
+    )
+  );
 }
