@@ -4180,6 +4180,28 @@
       "driverSpecific": false
     },
     {
+      "id": "graphql-upload-stream-ends-early",
+      "defect": "11.51.2 — fs-capacitor 6.2.0 ends a read stream when a read issued before the write reports back after it: under load a file uploaded through GraphQL arrived empty or without its last part, with no error.",
+      "file": "src/core/common/helpers/graphql-upload.helper.ts",
+      "find": "            return readToTheEnd(capacitor, capacitor.createReadStream(options));\n",
+      "replace": "            return capacitor.createReadStream(options);\n",
+      "specs": [
+        "tests/unit/graphql-upload-process-request.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "graphql-upload-short-write-read-forever",
+      "defect": "11.51.2 — on a full disk the system stores part of a chunk and reports success while fs-capacitor counts the whole chunk: a stream repeating its read until that count is reached reads the same position for good, also after the client left.",
+      "file": "src/core/common/helpers/graphql-upload.helper.ts",
+      "find": "      if (repeatedAt === positions.read._pos) {\n",
+      "replace": "      if (repeatedAt === Number.NaN) {\n",
+      "specs": [
+        "tests/unit/graphql-upload-process-request.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "graphql-upload-map-path-unchecked",
       "defect": "11.x backport of 12.10.0 — graphql-upload 15.0.2's processRequest (GHSA-5vm7-vc2x-p3w2) set an Upload at any `map` path: a path into a placed upload replaced its `reject` / `file` (an uncaught TypeError in the parser's `finish` or the response's `close` handler, the process exits), a `__proto__` key forged an Upload. Both checks of graphql-upload 18.0.2 gone.",
       "file": "src/core/common/helpers/graphql-upload.helper.ts",

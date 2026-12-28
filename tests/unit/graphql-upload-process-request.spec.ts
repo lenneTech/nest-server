@@ -2,10 +2,11 @@ import express from 'express';
 import graphqlUploadExpress = require('graphql-upload/graphqlUploadExpress.js');
 import Upload = require('graphql-upload/Upload.js');
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   GRAPHQL_UPLOAD_MAX_PATH_KEYS,
@@ -538,6 +539,83 @@ describe('processGraphQlUploadRequest (GHSA-5vm7-vc2x-p3w2, GHSA-qwwm-252j-9whw)
       expect(response.status, response.body.slice(0, 300)).toBe(200);
       const delivered = (JSON.parse(response.body).files as Array<{ content: string }>).map((file) => file.content);
       expect(delivered).toEqual(files.map((file) => file.content));
+    });
+  });
+
+  describe('a read that overtakes the write', () => {
+    /**
+     * @regression   11.51.2 — fs-capacitor 6.2.0 ended an upload's stream when a read issued before the write reported
+     *   back after it: under load the file reached the resolver empty or without its last part, with no error anywhere.
+     * @seen-failing Return fs-capacitor's stream unchanged from createReadStream()
+     *   (src/core/common/helpers/graphql-upload.helper.ts) — registered as mutation
+     *   `graphql-upload-stream-ends-early` in tests/regression-mutations.json.
+     */
+    it('still delivers the whole file', async () => {
+      const content = 'x'.repeat(200_000);
+      const read = fs.read;
+      let overtaken = 0;
+      // The first read of the file finds nothing yet and reports so only once the file is completely written
+      const spy = vi.spyOn(fs, 'read').mockImplementation(((...args: unknown[]) => {
+        if (overtaken === 0) {
+          overtaken++;
+          setTimeout(() => (args.at(-1) as (error: null, bytesRead: number) => void)(null, 0), 200);
+          return;
+        }
+        (read as (...values: unknown[]) => void)(...args);
+      }) as never);
+      try {
+        const response = await postMultipart(
+          port,
+          '/graphql',
+          graphQlMultipart({ variables: { file: null } }, { '1': ['variables.file'] }, [{ content, name: '1' }]),
+        );
+        expect(response.status, response.body.slice(0, 300)).toBe(200);
+        expect(overtaken).toBe(1);
+        expect(JSON.parse(response.body).file.content.length).toBe(content.length);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    /**
+     * @regression   11.51.2 — a full disk stores part of a chunk and reports success, fs-capacitor counts the whole
+     *   chunk: a stream that repeats its read until it reaches that count reads the same position for good, also after
+     *   the client left.
+     * @seen-failing Repeat the read without a limit in readToTheEnd()
+     *   (src/core/common/helpers/graphql-upload.helper.ts) — registered as mutation
+     *   `graphql-upload-short-write-read-forever` in tests/regression-mutations.json.
+     */
+    it('fails on a file the disk had no room for, instead of reading it for good', async () => {
+      const content = 'x'.repeat(1000);
+      const read = fs.read;
+      const write = fs.write;
+      let reads = 0;
+      const readSpy = vi.spyOn(fs, 'read').mockImplementation(((...args: unknown[]) => {
+        // Ends the endless loop of the defect, so that it shows as a failed assertion and not as a busy worker
+        if (++reads > 50) {
+          (args.at(-1) as (error: Error) => void)(new Error('read for good'));
+          return;
+        }
+        (read as (...values: unknown[]) => void)(...args);
+      }) as never);
+      // (fd, buffer, offset, length, position, callback): stores 400 bytes and reports success
+      const writeSpy = vi.spyOn(fs, 'write').mockImplementation(((...args: unknown[]) => {
+        args[3] = Math.min(args[3] as number, 400);
+        (write as (...values: unknown[]) => void)(...args);
+      }) as never);
+      try {
+        const response = await postMultipart(
+          port,
+          '/graphql',
+          graphQlMultipart({ variables: { file: null } }, { '1': ['variables.file'] }, [{ content, name: '1' }]),
+        );
+        expect(response.status, response.body.slice(0, 300)).not.toBe(200);
+        expect(response.body).toContain('could not be stored completely');
+        expect(reads).toBeLessThan(10);
+      } finally {
+        readSpy.mockRestore();
+        writeSpy.mockRestore();
+      }
     });
   });
 

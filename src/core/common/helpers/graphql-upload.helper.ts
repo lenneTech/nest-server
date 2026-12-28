@@ -154,6 +154,40 @@ function ignoreStream(stream: Readable): void {
 }
 
 /**
+ * Keeps a read stream of fs-capacitor 6.2.0 from ending before it has delivered the whole file.
+ *
+ * The library ends the stream when a read returned no bytes and the file is completely written by then. Under load the
+ * read can run before the write and report back after it: the stream ended although the bytes were there, and the
+ * upload arrived empty, or without its last part, with no error anywhere. fs-capacitor 7+ compares the positions before
+ * it ends the stream, but is ESM-only; graphql-upload 15 stays on 6.2.0, so the comparison is made here.
+ *
+ * One repeat per position is enough, because the file is complete by then. If it finds nothing either, the file is
+ * shorter than what was written to it: on a full disk the system stores part of a chunk and reports success, and the
+ * library counts the whole chunk. The stream then fails instead of reading the same position for good.
+ */
+function readToTheEnd(capacitor: WriteStream, stream: Readable): Readable {
+  /* oxlint-disable no-underscore-dangle -- the positions and the repeated read have no public name */
+  const positions = { read: stream as unknown as { _pos: number }, written: capacitor as unknown as { _pos: number } };
+  const push = stream.push.bind(stream);
+  let repeatedAt = -1;
+  stream.push = (chunk: any, encoding?: BufferEncoding): boolean => {
+    if (chunk === null && !stream.destroyed && positions.read._pos < positions.written._pos) {
+      if (repeatedAt === positions.read._pos) {
+        stream.destroy(new Error('The uploaded file could not be stored completely in the temporary directory'));
+        return false;
+      }
+      repeatedAt = positions.read._pos;
+      // Never 0 bytes: such a read finds nothing however much is left
+      stream._read(stream.readableHighWaterMark || 65536);
+      return true;
+    }
+    return push(chunk, encoding);
+  };
+  /* oxlint-enable no-underscore-dangle */
+  return stream;
+}
+
+/**
  * How many elements setting `key` in `container` adds to an array, the way object-path's `set()` sees it. object-path
  * reads a key that `parseInt()` turns back into the same string as a NUMBER, and creates an array — not an object —
  * for a missing container whose key is a number. Setting index i makes an array of length n i + 1 long when i ≥ n,
@@ -470,7 +504,7 @@ export function processGraphQlUploadRequest(
             if (error) {
               throw error;
             }
-            return capacitor.createReadStream(options);
+            return readToTheEnd(capacitor, capacitor.createReadStream(options));
           },
           capacitor,
         };
