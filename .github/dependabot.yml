@@ -11,3 +11,13 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+  # The maintenance line. Dependabot reads this file from the default branch only, so its entry lives here.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    target-branch: release/11.x
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

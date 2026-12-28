@@ -324,12 +324,10 @@ describe('File storage parity — download routes (e2e)', () => {
       });
 
       /**
-       * @regression   12.9.4 — every download the client aborted on S3 logged `ERROR File download failed: aborted` with
-       *   a stack: `downloadAbortSignal()` aborts the S3 request before pipeFileToResponse() has seen the client leave,
-       *   and the SDK fails the body inside that dispatch. A video player aborts a running range on every seek.
-       * @seen-failing Count only the response's own close as the client leaving in pipeFileToResponse()'s error
-       *   handler (src/core/modules/file/core-file.controller.ts) — registered as mutation
-       *   `download-route-logs-abort-after-client-left` in tests/regression-mutations.json.
+       * 12.9.4 — every download the client aborted on S3 logged `ERROR File download failed: aborted` with a stack. A
+       * video player aborts a running range on every seek. Which event reports the leaving client first is up to Node,
+       * so this case asserts the outcome through the real route; the order that caused the defect is pinned in
+       * tests/unit/core-file.controller.spec.ts (mutation `pipe-file-logs-abort-after-client-left`).
        */
       parityIt('http.abortedDownloadLogsNoError', column, async () => {
         // Large enough that every response is still streaming when its client leaves

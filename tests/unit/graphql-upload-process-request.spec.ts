@@ -2,10 +2,12 @@ import express from 'express';
 import graphqlUploadExpress from 'graphql-upload/graphqlUploadExpress.mjs';
 import Upload from 'graphql-upload/Upload.mjs';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   GRAPHQL_UPLOAD_MAX_PATH_KEYS,
@@ -519,6 +521,53 @@ describe('processGraphQlUploadRequest (GHSA-5vm7-vc2x-p3w2, GHSA-qwwm-252j-9whw)
       expect(response.status, response.body.slice(0, 300)).toBe(200);
       const delivered = (JSON.parse(response.body).files as Array<{ content: string }>).map((file) => file.content);
       expect(delivered).toEqual(files.map((file) => file.content));
+    });
+  });
+
+  describe('a full temporary directory', () => {
+    /**
+     * @regression   12.24.2 — a full disk stores part of a chunk and reports success, fs-capacitor counts the whole
+     *   chunk and repeats its read until it reaches that count: the stream read the same position for good, also after
+     *   the client left.
+     * @seen-failing Return fs-capacitor's stream unchanged from createReadStream()
+     *   (src/core/common/helpers/graphql-upload.helper.ts) — registered as mutation
+     *   `graphql-upload-short-write-read-forever` in tests/regression-mutations.json.
+     */
+    it('fails the upload instead of reading the short file for good', async () => {
+      const read = fs.read;
+      const write = fs.write;
+      let reads = 0;
+      const readSpy = vi.spyOn(fs, 'read').mockImplementation(((...args: unknown[]) => {
+        // Ends the endless loop of the defect, so that it shows as a failed assertion and not as a busy worker
+        if (++reads > 50) {
+          (args.at(-1) as (error: Error) => void)(new Error('read for good'));
+          return;
+        }
+        (read as (...values: unknown[]) => void)(...args);
+      }) as never);
+      // (fd, buffer, offset, length, position, callback): stores 400 bytes and reports success
+      const writeSpy = vi.spyOn(fs, 'write').mockImplementation(((...args: unknown[]) => {
+        args[3] = Math.min(args[3] as number, 400);
+        (write as (...values: unknown[]) => void)(...args);
+      }) as never);
+      // fs-capacitor imports `read` and `write` by name; without this it keeps the originals
+      syncBuiltinESMExports();
+      try {
+        const response = await postMultipart(
+          port,
+          '/graphql',
+          graphQlMultipart({ variables: { file: null } }, { '1': ['variables.file'] }, [
+            { content: 'x'.repeat(1000), name: '1' },
+          ]),
+        );
+        expect(response.body).toContain('could not be stored completely');
+        expect(response.status).not.toBe(200);
+        expect(reads).toBeLessThan(10);
+      } finally {
+        readSpy.mockRestore();
+        writeSpy.mockRestore();
+        syncBuiltinESMExports();
+      }
     });
   });
 
