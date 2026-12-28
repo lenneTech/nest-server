@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-26 (v12.24.0)
+> Auto-generated from source code as of 2026-12-26 (v12.24.1)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -176,6 +176,7 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
   - `downloadCaching?`: `"none" | "revalidate"` (default: `'none'`) — Browser caching of file downloads (`GET /files/id/:id`, `GET /files/:filename`).
   - `downloadIdleTimeoutMs?`: `number` (default: `30000`) — Time in milliseconds a download stream from `CoreFileService.getFileStream()` / `getFileStreamByName()` may
   - `downloadRoles?`: `string[]` (default: `['admin']`) — Roles allowed to DOWNLOAD files and read file info
+  - `imageVariants?`: `boolean | IFileImageVariantsConfig` (default: `undefined (off)`) — Smaller WebP versions of stored images: `GET /files/id/:id?w=640` and `GET /files/:filename?w=640` answer with the
   - `storage?`: `"filesystem" | "gridfs" | "s3"` (default: `derived — see above`) — Storage driver for CoreFileService. Three equivalent options:
   - `storageDir?`: `string` (default: `'uploads/files'`) — Directory for the `'filesystem'` storage driver.
   - `uploadRoles?`: `string[]` (default: `['admin']`) — Roles allowed to UPLOAD files (`uploadFile` / `uploadFiles` mutations).

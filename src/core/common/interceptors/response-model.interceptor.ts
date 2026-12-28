@@ -3,6 +3,7 @@ import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 import { resolveResponseModelClass } from '../helpers/interceptor.helper.js';
+import { isNodeStream } from '../helpers/node-stream.helper.js';
 import { CoreModel } from '../models/core-model.model.js';
 import { ConfigService } from '../services/config.service.js';
 import { ModelRegistry } from '../services/model-registry.service.js';
@@ -39,7 +40,7 @@ export class ResponseModelInterceptor implements NestInterceptor {
 
     return next.handle().pipe(
       map((data) => {
-        if (!modelClass || data === null || data === undefined || typeof data !== 'object') {
+        if (!modelClass || data === null || data === undefined || typeof data !== 'object' || isNodeStream(data)) {
           return data;
         }
 

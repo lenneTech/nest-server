@@ -26,6 +26,7 @@ import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { MongoClient, ObjectId } from 'mongodb';
 import mongoose, { Connection } from 'mongoose';
+import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, vi } from 'vitest';
 
 import { TestGraphQLType, TestHelper } from '../src';
@@ -283,6 +284,43 @@ describe('File storage parity — download routes (e2e)', () => {
           expect(res.statusCode, url).toBe(200);
           expect(res.data).toBe(ownContent);
         }
+      });
+
+      parityIt('http.imageVariants', column, async () => {
+        const image = await sharp({
+          create: { background: 'white', channels: 3, height: 200, noise: { mean: 128, sigma: 40, type: 'gaussian' }, width: 400 },
+        })
+          .png()
+          .toBuffer();
+        const planted = await env.plant(driver, {
+          content: image,
+          contentType: 'image/png',
+          filename: `${testId}-${slug}-photo.png`,
+          metadata: { ownerId: owner.id },
+        });
+
+        for (const url of [`/files/id/${planted.id}`, `/files/${planted.filename}`]) {
+          const { headers, statusCode } = await testHelper.download(`${url}?w=160`, { token: owner.token });
+          expect([statusCode, headers['content-type']], url).toEqual([200, 'image/webp']);
+          expect(headers['cache-control']).toBe('private, no-store');
+          const variant = await testHelper.downloadBuffer(`${url}?w=160`, { token: owner.token });
+          expect(variant.length).toBe(Number(headers['content-length']));
+          expect(await sharp(variant).metadata()).toMatchObject({ format: 'webp', height: 80, width: 160 });
+
+          // The original stays what it was
+          const original = await testHelper.downloadBuffer(url, { token: owner.token });
+          expect(original.equals(image), `${url} without w`).toBe(true);
+
+          expect((await testHelper.download(`${url}?w=161`, { token: owner.token })).statusCode).toBe(400);
+          // The variant is in memory by now, and still nobody else gets it
+          const refused = await testHelper.download(`${url}?w=160`, { token: stranger.token });
+          expect(refused.statusCode, `${url} for a stranger`).toBe(404);
+          expect(refused.data).toBe((await testHelper.download(url, { token: stranger.token })).data);
+        }
+
+        // No image: the stored file, as without `w`
+        const text = await testHelper.download(`/files/id/${ownFile.id}?w=160`, { token: owner.token });
+        expect([text.statusCode, text.data]).toEqual([200, ownContent]);
       });
 
       /**

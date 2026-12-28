@@ -140,7 +140,7 @@ const config: { [env: string]: IServerOptions } = {
     // from an `<img>` / `<a download>` when the session travels as a COOKIE on a
     // same-site request. A Bearer-only frontend has to fetch such URLs programmatically
     // and build an object URL.
-    file: { downloadRoles: [RoleEnum.S_USER] },
+    file: { downloadRoles: [RoleEnum.S_USER], imageVariants: true },
     filter: {
       maxLimit: null,
     },
@@ -274,7 +274,7 @@ const config: { [env: string]: IServerOptions } = {
     execAfterInit: 'pnpm run docs:bootstrap',
     // Coarse download gate widened to any signed-in user; the per-file rule lives in
     // `FileService.checkRights()`. Full rationale in the `ci` block above.
-    file: { downloadRoles: [RoleEnum.S_USER] },
+    file: { downloadRoles: [RoleEnum.S_USER], imageVariants: true },
     filter: {
       maxLimit: null,
     },
@@ -429,7 +429,7 @@ const config: { [env: string]: IServerOptions } = {
     execAfterInit: 'pnpm run docs:bootstrap',
     // Coarse download gate widened to any signed-in user; the per-file rule lives in
     // `FileService.checkRights()`. Full rationale in the `ci` block above.
-    file: { downloadRoles: [RoleEnum.S_USER] },
+    file: { downloadRoles: [RoleEnum.S_USER], imageVariants: true },
     filter: {
       maxLimit: null,
     },
@@ -599,7 +599,7 @@ const config: { [env: string]: IServerOptions } = {
     execAfterInit: 'pnpm run docs:bootstrap',
     // Coarse download gate widened to any signed-in user; the per-file rule lives in
     // `FileService.checkRights()`. Full rationale in the `ci` block above.
-    file: { downloadRoles: [RoleEnum.S_USER] },
+    file: { downloadRoles: [RoleEnum.S_USER], imageVariants: true },
     filter: {
       maxLimit: null,
     },
@@ -750,7 +750,7 @@ const config: { [env: string]: IServerOptions } = {
     // `FileService.checkRights()`. Full rationale in the `ci` block above. Deliberately the
     // SAME value as every other environment: a per-file rule that only runs outside
     // production is a rule nobody has actually tested where it matters.
-    file: { downloadRoles: [RoleEnum.S_USER] },
+    file: { downloadRoles: [RoleEnum.S_USER], imageVariants: true },
     filter: {
       maxLimit: null,
     },

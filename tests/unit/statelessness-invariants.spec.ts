@@ -660,6 +660,53 @@ const INVENTORY: StateEntry[] = [
     name: 'translations',
   },
   {
+    because:
+      'Finished WebP versions of images (12.24.1), at most `maxCacheBytes` per process. A second replica computes its own '
+      + 'from the same stored bytes, which never change under an id; the rights are checked on every request before it is read.',
+    classification: 'bounded',
+    file: 'modules/file/core-image-variant.service.ts',
+    name: 'variants',
+  },
+  {
+    because:
+      'Conversions under way in this process, so simultaneous requests share one. A second replica at worst converts the '
+      + 'same image once more; an entry leaves when its conversion ends.',
+    classification: 'local',
+    file: 'modules/file/core-image-variant.service.ts',
+    name: 'running',
+  },
+  {
+    because:
+      'Dimensions read from the image itself, at most 500 files. The bytes under an id never change, so two replicas cannot '
+      + 'disagree.',
+    classification: 'derived',
+    file: 'modules/file/core-image-variant.service.ts',
+    name: 'sizes',
+  },
+  {
+    because:
+      'Lookups of dimensions under way in this process, like `running`.',
+    classification: 'local',
+    file: 'modules/file/core-image-variant.service.ts',
+    name: 'runningSizes',
+  },
+  {
+    because:
+      'Files that are no image to convert, at most 500, so they are not read on every request. A replica that ran into a '
+      + 'timeout delivers the stored file while another delivers the variant — both are the same image.',
+    classification: 'bounded',
+    file: 'modules/file/core-image-variant.service.ts',
+    name: 'notConvertible',
+  },
+  {
+    because:
+      'Variants larger than the stored file or beyond the memory limit, at most 500 — the result of a computation every replica repeats '
+      + 'identically.',
+    classification: 'derived',
+    file: 'modules/file/core-image-variant.service.ts',
+    name: 'notPossible',
+  },
+  {
     because: 'Memoized source resolution, recomputed per replica from the same inputs.',
     classification: 'derived',
     file: 'modules/hub/services/core-hub-sources.service.ts',

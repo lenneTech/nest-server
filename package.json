@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nest-server",
-  "version": "12.24.0",
+  "version": "12.24.1",
   "type": "module",
   "description": "Server framework in TypeScript on top of NestJS: GraphQL and REST APIs on MongoDB, PostgreSQL, MySQL or MariaDB, with authentication, field-level permissions, multi-tenancy, offline sync and an AI assistant.",
   "keywords": [
@@ -120,7 +120,7 @@
     "@nestjs/terminus": "12.2.1",
     "@nestjs/throttler": "6.8.0",
     "@tus/file-store": "2.1.4",
-    "@tus/server": "2.4.9",
+    "@tus/server": "2.4.11",
     "@types/supertest": "7.2.1",
     "bcrypt": "6.0.0",
     "busboy": "1.6.0",
@@ -145,7 +145,7 @@
     "lodash": "4.18.1",
     "multer": "2.5.0",
     "node-mailjet": "6.0.11",
-    "nodemailer": "11.3.1",
+    "nodemailer": "11.4.1",
     "object-path": "0.11.8",
     "passport": "0.7.0",
     "passport-jwt": "4.0.1",
@@ -179,6 +179,7 @@
     "mongoose": ">=9.13.5 <10",
     "mysql2": ">=3.26.0 <4",
     "pg": ">=8.23.0 <9",
+    "sharp": ">=0.35.5 <0.36.0",
     "typeorm": ">=1.1.0 <2"
   },
   "peerDependenciesMeta": {
@@ -242,6 +243,9 @@
     "pg": {
       "optional": true
     },
+    "sharp": {
+      "optional": true
+    },
     "typeorm": {
       "optional": true
     }
@@ -262,7 +266,7 @@
     "@nestjs/testing": "12.7.6",
     "@swc/cli": "0.8.2",
     "@swc/core": "1.16.32",
-    "@tus/s3-store": "2.1.2",
+    "@tus/s3-store": "2.1.5",
     "@types/busboy": "1.5.5",
     "@types/compression": "1.8.1",
     "@types/cookie-parser": "1.4.10",
@@ -278,7 +282,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "ai": "7.1.20",
     "better-auth": "1.7.32",
-    "bullmq": "6.9.2",
+    "bullmq": "6.9.3",
     "cross-env": "10.1.0",
     "drizzle-orm": "1.0.0-rc.5",
     "ioredis": "6.2.0",
@@ -294,7 +298,8 @@
     "pg": "8.23.1",
     "playwright-core": "1.66.1",
     "rimraf": "6.1.6",
-    "smtp-server": "3.23.2",
+    "sharp": "0.35.6",
+    "smtp-server": "3.23.4",
     "tsx": "4.23.16",
     "tus-js-client": "4.3.1",
     "typeorm": "1.1.4",

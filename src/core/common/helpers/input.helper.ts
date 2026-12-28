@@ -12,6 +12,7 @@ import { ErrorCode } from '../../modules/error-code/error-codes.js';
 import { clone } from './clone.helper.js';
 import { merge } from './config.helper.js';
 import { equalIds } from './id.helper.js';
+import { isNodeStream } from './node-stream.helper.js';
 
 /**
  * `clone` and `deepFreeze` moved to `./clone.helper` and are re-exported here so every existing
@@ -757,6 +758,11 @@ function processDeepInternal(
     return func(data.map((item) => processDeepInternal(item, func, options)));
   }
 
+  // A stream is no data: the function sees it, its internals stay as they are
+  if (isNodeStream(data)) {
+    return func(data);
+  }
+
   // Process object
   if (typeof data === 'object') {
     if (
@@ -816,8 +822,8 @@ export function removePropertiesDeep(
     return data.map((item) => removePropertiesDeep(item, properties, { processedObjects }));
   }
 
-  // Process object
-  if (typeof data === 'object') {
+  // Process object, a stream is none
+  if (typeof data === 'object' && !isNodeStream(data)) {
     for (const prop of properties) {
       delete data[prop];
     }

@@ -10,6 +10,7 @@ import {
   Res,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { ApiQuery } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { Readable } from 'stream';
 
@@ -23,7 +24,9 @@ import { StreamIdleTimeoutError } from '../../common/helpers/idle-stream.helper.
 import { ConfigService } from '../../common/services/config.service.js';
 import { ErrorCode } from '../error-code/error-codes.js';
 import { ResolveTenantSelection, SkipTenantCheck } from '../tenant/core-tenant.decorators.js';
+import type { CoreFileInfo } from './core-file-info.model.js';
 import { CoreFileService } from './core-file.service.js';
+import type { FileStorageDriver } from './file-storage.helper.js';
 import type { FileServiceOptions } from './interfaces/file-service-options.interface.js';
 
 // Moved to common in 12.17.2 so the AI module can end a run whose client left; the names stay public here
@@ -506,6 +509,12 @@ export abstract class CoreFileController {
    * See `src/core/modules/file/README.md` § Access control for the full model
    * and the 11.32.4 → 11.33.0 migration guide for why the default changed.
    */
+  @ApiQuery({
+    description: 'Maximum width of an image in pixels, one of `file.imageVariants.widths`; ignored while that is off',
+    name: 'w',
+    required: false,
+    type: Number,
+  })
   @Get('id/:id')
   @Roles(RoleEnum.ADMIN)
   async getFileById(
@@ -528,6 +537,10 @@ export abstract class CoreFileController {
     const file = resolved?.info;
     if (!file) {
       throw new NotFoundException(ErrorCode.FILE_NOT_FOUND);
+    }
+    // `?w=640`: the image in that width, if there is one. Decided after the rights check above, like everything below.
+    if (await this.sendImageVariant(res, file, serviceOptions, resolved)) {
+      return res;
     }
     // Authorized above; a client that already holds these bytes gets 304 without the store being read
     if (this.answerNotModified(res, file)) {
@@ -588,6 +601,12 @@ export abstract class CoreFileController {
    * id route when widening: this one resolves the FIRST match for a name a
    * caller may be able to guess, so it leaks across files that share a name.
    */
+  @ApiQuery({
+    description: 'Maximum width of an image in pixels, one of `file.imageVariants.widths`; ignored while that is off',
+    name: 'w',
+    required: false,
+    type: Number,
+  })
   @Get(':filename')
   @Roles(RoleEnum.ADMIN)
   async getFile(
@@ -604,6 +623,9 @@ export abstract class CoreFileController {
     const file = await this.fileService.getFileInfoByName(filename, serviceOptions);
     if (!file) {
       throw new NotFoundException(ErrorCode.FILE_NOT_FOUND);
+    }
+    if (await this.sendImageVariant(res, file, serviceOptions)) {
+      return res;
     }
     if (this.answerNotModified(res, file)) {
       return res;
@@ -629,6 +651,55 @@ export abstract class CoreFileController {
     this.setFileHeaders(res, file);
     this.setDownloadRangeHeaders(res, range, file.length);
     return this.pipeFileToResponse(filestream, res);
+  }
+
+  /**
+   * Answer a request with `?w=<width>` with the image in that width, as WebP (`file.imageVariants`).
+   *
+   * Call it only AFTER the file was resolved with the rights check. Answers `true` when the response is done, `false`
+   * when the stored file has to be delivered: no `w`, the feature is off, no convertible image, or a failure. Bytes come
+   * from this process, also for a file in S3 with presigned downloads — a redirect would lead to the original.
+   *
+   * A width that is not in the list is answered with 400: it is a mistake in the page, and silently sending the large
+   * original would hide it.
+   */
+  protected async sendImageVariant(
+    res: Response,
+    file: CoreFileInfo,
+    serviceOptions?: FileServiceOptions,
+    known?: { info: CoreFileInfo; store: FileStorageDriver },
+  ): Promise<boolean> {
+    const widths = this.fileService.imageVariantWidths;
+    const requested = res.req?.query?.w;
+    if (!widths?.length || requested === undefined) {
+      return false;
+    }
+    const width = widths.find((allowed) => String(allowed) === requested);
+    if (!width) {
+      throw new BadRequestException(`${ErrorCode.INVALID_FIELD_FORMAT} [w: ${widths.join(', ')}]`);
+    }
+    // A validator of its own, because the bytes differ from the stored file
+    const variantTag = { id: `${file.id}-w${width}` };
+    if (this.answerNotModified(res, variantTag)) {
+      return true;
+    }
+    const variant = await this.fileService.getImageVariant(file.id, width, serviceOptions, known);
+    if (!variant) {
+      return false;
+    }
+    if (isResponseGone(res)) {
+      return true;
+    }
+    this.setCacheHeaders(res, variantTag);
+    res.header('Content-Type', 'image/webp');
+    res.header(
+      'Content-Disposition',
+      buildContentDisposition(`${(file.filename || 'image').replace(/\.[^.]*$/, '')}.webp`),
+    );
+    res.header('Content-Length', String(variant.length));
+    res.header('X-Content-Type-Options', 'nosniff');
+    res.end(variant);
+    return true;
   }
 
   /**

@@ -24,6 +24,28 @@
   ],
   "mutations": [
     {
+      "id": "restriction-check-walks-into-streams",
+      "defect": "Until 12.24.1 — the restriction check went through the response a download route returns, down to its socket, and Node skipped listeners when the client left: aborted downloads kept their file, socket or cursor.",
+      "file": "src/core/common/decorators/restricted.decorator.ts",
+      "find": "  if (isNodeStream(data)) {\n    return data;\n  }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/download-abort-release.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "process-deep-walks-into-streams",
+      "defect": "Until 12.24.1 — the security check went through the response a download route returns, down to its socket, and Node skipped listeners when the client left: aborted downloads kept their file, socket or cursor.",
+      "file": "src/core/common/helpers/input.helper.ts",
+      "find": "  if (isNodeStream(data)) {\n    return func(data);\n  }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/download-abort-release.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "ai-retry-usage-not-merged",
       "defect": "11.41.0 \u2014 the reasoning retry returned ONLY the second call's `LlmResponse`, dropping the starved call's `usage`. That call is the expensive one: by definition it burned the entire `max_tokens` allowance. `CoreAiService` accumulates solely from what `chat()` returns, that total becomes the audit record's `totalTokens`, and `CoreAiBudgetService` enforces `ai.budget` by summing exactly that field \u2014 so on a model that starves on every call (the shipped case: Mistral-Medium-3.5, Qwen3.6), a configured token limit was enforced against roughly a quarter of the real spend, and the `budget` summary returned to the client understated it by the same factor. The failure path was already correct; only the happy path lost it.",
       "file": "src/core/modules/ai/providers/openai-compatible.provider.ts",
@@ -11574,6 +11596,138 @@
       "replace": "",
       "specs": [
         "tests/unit/filter-regex-pattern.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-ignores-held-memory",
+      "defect": "12.24.1 — an image that cannot be decoded line by line (a 16-bit interlaced PNG) is held in memory as a whole and ended a container of 512 MB.",
+      "file": "src/core/modules/file/core-image-variant.service.ts",
+      "find": "function heldBytes(metadata: ImageMetadata, bytes: Buffer): number {\n",
+      "replace": "function heldBytes(metadata: ImageMetadata, bytes: Buffer): number {\n  if (metadata) return 0;\n",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-trusts-declared-type",
+      "defect": "12.24.1 — the declared type decided what is decoded: an SVG uploaded as \"image/png\" was rendered and kept the queue busy for 140 seconds.",
+      "file": "src/core/modules/file/core-image-variant.service.ts",
+      "find": "function hasConvertibleSignature(bytes: Buffer): boolean {\n",
+      "replace": "function hasConvertibleSignature(bytes: Buffer): boolean {\n  if (bytes) return true;\n",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-queue-bypassed",
+      "defect": "12.24.1 — a hundred lookups of dimensions at once held a hundred files in memory, more than 700 MB.",
+      "file": "src/core/modules/file/core-image-variant.service.ts",
+      "find": "    const result = queue.tail.then(task)",
+      "replace": "    const result = Promise.resolve().then(task)",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-skips-rights-check",
+      "defect": "12.24.1 — a variant kept in memory must not be the way around the rights check: getImageVariant() asks it on every call.",
+      "file": "src/core/modules/file/core-file.service.ts",
+      "find": "    const file = known ?? (await this.resolveFile(id, options));",
+      "replace": "    const file = known ?? { info: { id: String(id) } as CoreFileInfo, store: undefined };",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-row-unlimited",
+      "defect": "12.24.1 — sharp holds several rows of a very wide image: one PNG of 100000 x 250 pixels ended a container of 512 MB.",
+      "file": "src/core/modules/file/core-image-variant.service.ts",
+      "find": "const MAX_ROW_BYTES = 64 * 1024;",
+      "replace": "const MAX_ROW_BYTES = Number.MAX_SAFE_INTEGER;",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-result-unlimited",
+      "defect": "12.24.1 — the WebP encoder holds the whole result: one PNG of 1920 x 13020 pixels ended a container of 512 MB.",
+      "file": "src/core/modules/file/core-image-variant.service.ts",
+      "find": "const MAX_VARIANT_PIXELS = 5_000_000;",
+      "replace": "const MAX_VARIANT_PIXELS = Number.MAX_SAFE_INTEGER;",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-trusts-is-progressive",
+      "defect": "12.24.1 — sharp calls every JPEG with a gain map not progressive: one of 587 KB took 350 MB although `maxDecodeBytes` promises 48 MB.",
+      "file": "src/core/modules/file/core-image-variant.service.ts",
+      "find": "(metadata.isProgressive || isMultiScanJpeg(bytes))",
+      "replace": "metadata.isProgressive",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "gridfs-aborted-download-keeps-cursor",
+      "defect": "Before 12.24.1 was released — an aborted GridFS download kept its cursor, session and batch in memory for good, and the cursor open on the server.",
+      "file": "src/core/common/helpers/gridfs.helper.ts",
+      "find": "      GridFSHelper.closeCursorWithStream(stream, cursor);\n",
+      "replace": "",
+      "specs": [
+        "tests/gridfs-download-batches.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "gridfs-cursor-closed-during-read",
+      "defect": "Before 12.24.1 was released — closing the cursor of an aborted GridFS download while its first read was on the way left it open on the server.",
+      "file": "src/core/common/helpers/gridfs.helper.ts",
+      "find": "Promise.resolve(pending)",
+      "replace": "Promise.resolve()",
+      "specs": [
+        "tests/gridfs-download-batches.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "gridfs-download-unlimited-batches",
+      "defect": "Until 12.24.1 — a GridFS download fetched up to 16 MB at once, so every open download held nearly the whole file: 40 slow ones of 10 MB ended a container of 512 MB.",
+      "file": "src/core/common/helpers/gridfs.helper.ts",
+      "find": "      cursor?.batchSize(",
+      "replace": "      if (cursor) return;\n      cursor?.batchSize(",
+      "specs": [
+        "tests/gridfs-download-batches.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-png-profile-unlimited",
+      "defect": "12.24.1 — the colour profile of a PNG is compressed: a file of 107 KB with a profile of 49 MB ended a container of 512 MB.",
+      "file": "src/core/modules/file/core-image-variant.service.ts",
+      "find": "function isSmallPngPart(type: string, data: Buffer): boolean {\n",
+      "replace": "function isSmallPngPart(type: string, data: Buffer): boolean {\n  if (type) return true;\n",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "image-variant-png-not-reduced",
+      "defect": "12.24.1 — libpng unpacks every compressed text of a PNG while it reads the header: a file of 300 KB ended a container of 512 MB.",
+      "file": "src/core/modules/file/core-image-variant.service.ts",
+      "find": "bytes[0] === PNG_FIRST_BYTE ? (reducePng(bytes) ?? refuse()) : bytes",
+      "replace": "bytes",
+      "specs": [
+        "tests/unit/image-variants.spec.ts"
       ],
       "driverSpecific": false
     }
