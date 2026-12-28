@@ -41,8 +41,22 @@ export function stampAuditOnWrite(
 }
 
 /**
+ * Whether an update writes `field` itself, flat or in an operator. `null` counts: it is a value the update writes, and
+ * an update object that `CrudService.update()` builds from a stored `null` names the field exactly like that.
+ * `$setOnInsert` is left out, because that is where the caller of this function adds the field.
+ */
+function updateWritesField(update: Record<string, any>, field: string): boolean {
+  return (
+    update[field] !== undefined ||
+    Object.entries(update).some(
+      ([operator, paths]) => operator.startsWith('$') && operator !== '$setOnInsert' && paths?.[field] !== undefined,
+    )
+  );
+}
+
+/**
  * Stamp an update object: `updatedBy` flat and inside `$set`, and `createdBy` via `$setOnInsert` for
- * the upsert case — unless the update already sets `createdBy`, which would make the two operators
+ * the upsert case — unless the update writes `createdBy` itself (`null` included), which would make the two operators
  * collide on one path.
  */
 export function stampAuditOnUpdate(update: Record<string, any>, actorId: string, fields: AuditFieldPresence): void {
@@ -52,7 +66,7 @@ export function stampAuditOnUpdate(update: Record<string, any>, actorId: string,
       update.$set['updatedBy'] = actorId;
     }
   }
-  if (fields.createdBy && !update['createdBy'] && !update.$set?.['createdBy']) {
+  if (fields.createdBy && !updateWritesField(update, 'createdBy')) {
     if (!update.$setOnInsert) {
       update.$setOnInsert = {};
     }

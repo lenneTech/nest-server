@@ -4,7 +4,7 @@ import { Request, Response } from 'express';
 
 import { resolveBetterAuthSessionCookieName } from './better-auth-cookie-prefix.helper.js';
 import { applyBetterAuthClientIp } from './core-better-auth-client-ip.helper.js';
-import { isSessionToken } from './core-better-auth-token.helper.js';
+import { bearerTokenFromHeader, isSessionToken } from './core-better-auth-token.helper.js';
 
 /**
  * Cookie names used by Better Auth and nest-server
@@ -87,12 +87,9 @@ export function extractSessionToken(
   // When skipAuthHeader is true, go directly to cookies (used by cookie fallback
   // when the Authorization header token already failed verification).
   if (!options?.skipAuthHeader) {
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith('Bearer ')) {
-      const bearerToken = authHeader.substring(7);
-      if (isSessionToken(bearerToken)) {
-        return bearerToken;
-      }
+    const bearerToken = bearerTokenFromHeader(req.headers.authorization);
+    if (bearerToken && isSessionToken(bearerToken)) {
+      return bearerToken;
     }
   }
 

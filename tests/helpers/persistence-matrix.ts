@@ -188,6 +188,11 @@ export const PERSISTENCE_CASES: readonly PersistenceCase[] = [
     title: 'pushToArray and pullFromArray on another tenant’s record leave it unchanged',
   },
   { drivers: ALL, id: 'audit-stamps-actor', title: 'createdBy and updatedBy carry the acting user' },
+  {
+    drivers: ALL,
+    id: 'audit-null-creator-updatable',
+    title: 'a record stored with createdBy null can be updated, and stays without a creator',
+  },
   { drivers: ALL, id: 'password-hashed', title: 'a password is stored hashed, never in plaintext' },
   { drivers: ALL, id: 'system-role-refused', title: 'a system role is never stored' },
   { drivers: ALL, id: 'role-change-stripped', title: 'a role change by a non-admin is stripped' },
