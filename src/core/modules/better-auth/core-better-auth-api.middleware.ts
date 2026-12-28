@@ -295,7 +295,7 @@ export class CoreBetterAuthApiMiddleware implements NestMiddleware {
       // Extract session token from cookies or Authorization header.
       // In JWT mode, extractSessionToken correctly returns null for JWTs.
       // Fall back to the session resolved by CoreBetterAuthMiddleware (which
-      // resolves JWTs to DB sessions via getActiveSessionForUser).
+      // resolves a JWT to its own DB session via getJwtSession()).
       let sessionToken = extractSessionToken(req, basePath);
       if (!sessionToken) {
         const betterAuthReq = req as any;
@@ -435,7 +435,9 @@ export class CoreBetterAuthApiMiddleware implements NestMiddleware {
           this.logger.debug(`Stored challenge mapping with ID: ${challengeId.substring(0, 8)}...`);
 
           // Send the enhanced response
-          await this.betterAuthService.sendBetterAuthResponse(res, enhancedResponse);
+          await this.betterAuthService.sendBetterAuthResponse(res, enhancedResponse, {
+            requestSessionToken: sessionToken,
+          });
 
           return;
         } else {
@@ -496,7 +498,9 @@ export class CoreBetterAuthApiMiddleware implements NestMiddleware {
               });
 
               this.logger.debug('Enriched passkey verify response with user data');
-              await this.betterAuthService.sendBetterAuthResponse(res, enrichedResponse);
+              await this.betterAuthService.sendBetterAuthResponse(res, enrichedResponse, {
+                requestSessionToken: sessionToken,
+              });
               return;
             }
           }
@@ -516,7 +520,7 @@ export class CoreBetterAuthApiMiddleware implements NestMiddleware {
 
       // Convert Web Standard Response to Express response, through the token policy (11.43.7): a forwarded route must
       // not hand out what the framework's own sign-in would not
-      await this.betterAuthService.sendBetterAuthResponse(res, response);
+      await this.betterAuthService.sendBetterAuthResponse(res, response, { requestSessionToken: sessionToken });
     } catch (error) {
       // A database outage answers 503 through DatabaseUnavailableFilter (11.47.0)
       rethrowDatabaseOutage(error);

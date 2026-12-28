@@ -1262,6 +1262,13 @@ curl -X GET https://api.example.com/iam/token \
 }
 ```
 
+**A JWT is bound to the session it was issued from (11.52.0, claim `sid`).** The API refuses it (401) once that
+session is signed out, revoked, expired or its user deleted: at once in the process that ended the session, within 10
+seconds on other replicas. A JWT without `sid` (issued before 11.52.0) is refused. `POST /iam/sign-out` with a JWT ends
+that JWT's own session. Turning two-factor authentication on or off replaces the session; where tokens are part of the
+answer (`cookies: false`), it carries the JWT of the new session, and the client continues with that one. A service that
+verifies JWTs itself through JWKS checks the signature only and does not see a sign-out.
+
 **Use case:** Microservice authentication - pass the JWT to other services that verify tokens via JWKS (`/iam/jwks`) without database access.
 
 ### Social Login Endpoints

@@ -215,6 +215,154 @@ describe('presentSessionTokens()', () => {
   });
 });
 
+describe('a response that rotated the session (11.52.0)', () => {
+  const OLD_SESSION_TOKEN = 'Old0Session0Token0Deleted0By0Enable';
+
+  /**
+   * @regression   11.52.0 — the first verify-totp while enabling 2FA creates a new session, sets its cookie,
+   *   deletes the old one and answers with the OLD token. Neither the cookie nor the session store recognised it, so
+   *   the token of the replaced session still reached the body.
+   * @seen-failing Never treat a token next to a newly set session cookie as rotated in presentSessionTokens() in
+   *   src/core/modules/better-auth/core-better-auth-session-token.helper.ts — registered as mutation
+   *   `rotated-session-token-kept` in tests/regression-mutations.json.
+   */
+  it('drops the token of the replaced session in cookie mode', async () => {
+    const { options } = policy(false);
+    const presented = await presentSessionTokens(
+      betterAuthResponse({ token: OLD_SESSION_TOKEN, user: USER }, { setsSession: true }),
+      options,
+    );
+
+    expect(await presented.json()).toEqual({ user: USER });
+    expect(sessionTokenFromSetCookie(presented, COOKIE)).toBe(SESSION_TOKEN);
+  });
+
+  it('presents the JWT of the NEW session where the body carries a token', async () => {
+    const { options, resolveJwt } = policy(true);
+    const presented = await presentSessionTokens(
+      betterAuthResponse({ token: OLD_SESSION_TOKEN, user: USER }, { setsSession: true }),
+      options,
+    );
+
+    expect(await presented.json()).toEqual({ token: JWT, user: USER });
+    expect(resolveJwt).toHaveBeenCalledWith(SESSION_TOKEN);
+    expect(resolveJwt).not.toHaveBeenCalledWith(OLD_SESSION_TOKEN);
+  });
+
+  /** A rotation during which the session was due for a refresh: the refreshed OLD cookie first, the new one after it */
+  function rotatedAfterRefresh(): Response {
+    const headers = new Headers({ 'content-type': 'application/json' });
+    headers.append('set-cookie', `${COOKIE}=${encodeURIComponent(`${OLD_SESSION_TOKEN}.c2lnbmF0dXJl`)}; Path=/`);
+    headers.append('set-cookie', `${COOKIE}=${encodeURIComponent(`${SESSION_TOKEN}.c2lnbmF0dXJl`)}; Path=/`);
+    return new Response(JSON.stringify({ token: OLD_SESSION_TOKEN, user: USER }), { headers, status: 200 });
+  }
+
+  /**
+   * @regression   11.52.0 — Better-Auth's verify-totp reads the session through getSessionFromCtx(), which sets the
+   *   refreshed cookie of the CURRENT session once per updateAge. Enabling 2FA then sets the new session's cookie
+   *   after it, and the browser keeps the last one; the helper read the first, missed the rotation and, with the
+   *   token in the body, tried the deleted session and handed out no token at all.
+   * @seen-failing Return the FIRST session cookie in sessionTokenFromSetCookie() in
+   *   src/core/modules/better-auth/core-better-auth-session-token.helper.ts — registered as mutation
+   *   `session-cookie-first-of-several-read` in tests/regression-mutations.json.
+   */
+  it('reads the session cookie the browser keeps when a refresh set the old one first', async () => {
+    expect(sessionTokenFromSetCookie(rotatedAfterRefresh(), COOKIE)).toBe(SESSION_TOKEN);
+
+    const { options, resolveJwt } = policy(true);
+    const presented = await presentSessionTokens(rotatedAfterRefresh(), options);
+
+    expect(await presented.json()).toEqual({ token: JWT, user: USER });
+    expect(resolveJwt).toHaveBeenCalledWith(SESSION_TOKEN);
+    expect(resolveJwt).not.toHaveBeenCalledWith(OLD_SESSION_TOKEN);
+  });
+
+  /**
+   * @regression   11.52.0 — a session refresh sets the session cookie on ANY session-protected request, so a
+   *   plugin's own token can sit next to it: `/one-time-token/generate` answers `{ token }`. Read as a rotation, the
+   *   one-time token was dropped in cookie mode and replaced by the session JWT with the token in the body.
+   * @seen-failing Treat every opaque token next to another session cookie as rotated, without the `{ token, user }`
+   *   shape, in presentSessionTokens() in src/core/modules/better-auth/core-better-auth-session-token.helper.ts —
+   *   registered as mutation `plugin-token-read-as-rotation` in tests/regression-mutations.json.
+   */
+  it.each([
+    ['cookie mode', false],
+    ['token in body', true],
+  ])("keeps a plugin's own token next to a refreshed session cookie in %s", async (_mode, tokenInBody) => {
+    const ONE_TIME_TOKEN = 'One0Time0Token0For0A0Handoff0abcd';
+    const { options, resolveJwt } = policy(tokenInBody);
+    const presented = await presentSessionTokens(
+      betterAuthResponse({ token: ONE_TIME_TOKEN }, { setsSession: true }),
+      options,
+    );
+
+    expect(await presented.json()).toEqual({ token: ONE_TIME_TOKEN });
+    expect(resolveJwt).not.toHaveBeenCalled();
+  });
+
+  /**
+   * @regression   11.52.0 — two-factor disable (and enable with OTP or `skipVerificationOnEnable`) creates a session,
+   *   sets its cookie, deletes the request's session and answers `{ status: true }` / `{ method }` without a token. A
+   *   rotation was recognised only in the shape `{ token, user }`, so with the token in the body a JWT client kept the
+   *   JWT of the deleted session (401 since 11.52.0) and, without a session cookie, had no way to a new one.
+   * @seen-failing Never treat a session cookie for another session than the request's as a rotation in
+   *   presentSessionTokens() in src/core/modules/better-auth/core-better-auth-session-token.helper.ts — registered as
+   *   mutation `disable-2fa-request-session-replaced-without-token` in tests/regression-mutations.json.
+   */
+  it.each([
+    ['two-factor disable', { status: true }],
+    ['two-factor enable with OTP', { method: 'otp' }],
+    [
+      'two-factor enable without verification',
+      { backupCodes: ['a1b2c-d3e4f'], method: 'totp', totpURI: 'otpauth://x' },
+    ],
+  ])("gives the answer of %s, which replaced the request's session, the JWT of the new one", async (_route, body) => {
+    const { options, resolveJwt } = policy(true);
+    const presented = await presentSessionTokens(betterAuthResponse(body, { setsSession: true }), {
+      ...options,
+      requestSessionToken: OLD_SESSION_TOKEN,
+    });
+
+    expect(await presented.json()).toEqual({ ...body, token: JWT });
+    expect(resolveJwt).toHaveBeenCalledWith(SESSION_TOKEN);
+    expect(sessionTokenFromSetCookie(presented, COOKIE), 'the new session cookie stays').toBe(SESSION_TOKEN);
+  });
+
+  it('leaves such an answer unchanged in cookie mode, where the new session lives in the cookie', async () => {
+    const { options, resolveJwt } = policy(false);
+    const response = betterAuthResponse({ status: true }, { setsSession: true });
+    const presented = await presentSessionTokens(response, { ...options, requestSessionToken: OLD_SESSION_TOKEN });
+
+    expect(presented).toBe(response);
+    expect(resolveJwt).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the cookie of the request's own session (a refresh)", SESSION_TOKEN],
+    ['no session named for the request', undefined],
+    ['an empty request session', ''],
+  ])('adds no token to an answer that sets %s', async (_case, requestSessionToken) => {
+    const { options, resolveJwt } = policy(true);
+    const response = betterAuthResponse({ status: true }, { setsSession: true });
+    const presented = await presentSessionTokens(response, { ...options, requestSessionToken });
+
+    expect(presented).toBe(response);
+    expect(resolveJwt).not.toHaveBeenCalled();
+  });
+
+  it("keeps a plugin's own token next to another session's cookie", async () => {
+    const ONE_TIME_TOKEN = 'One0Time0Token0For0A0Handoff0abcd';
+    const { options, resolveJwt } = policy(true);
+    const presented = await presentSessionTokens(betterAuthResponse({ token: ONE_TIME_TOKEN }, { setsSession: true }), {
+      ...options,
+      requestSessionToken: OLD_SESSION_TOKEN,
+    });
+
+    expect(await presented.json()).toEqual({ token: ONE_TIME_TOKEN });
+    expect(resolveJwt).not.toHaveBeenCalled();
+  });
+});
+
 describe('session records (list-sessions), 11.43.8', () => {
   const SESSIONS = [
     { expiresAt: '2026-11-13T00:00:00.000Z', id: 's1', token: SESSION_TOKEN, userId: 'u1' },
@@ -487,6 +635,27 @@ describe('CoreBetterAuthService.sendBetterAuthResponse()', () => {
 
     expect(body()).toEqual({ session: { id: 's1' }, token: JWT });
   });
+
+  /**
+   * @regression   11.52.0 — the policy can tell a replaced session from a refresh only when it knows the request's
+   *   session; built without it, two-factor disable kept answering `{ status: true }` to a JWT client.
+   * @seen-failing Build the policy without `requestSessionToken` in presentSessionTokens() in
+   *   src/core/modules/better-auth/core-better-auth.service.ts — registered as mutation
+   *   `request-session-token-not-presented` in tests/regression-mutations.json.
+   */
+  it("hands the policy the session the request was forwarded with, so a replaced session's JWT reaches the body", async () => {
+    ConfigService.setConfig({ ...(previous as object), cookies: false } as any, { reInit: true, warn: false });
+    const { body, res } = expressResponse();
+
+    await CoreBetterAuthService.prototype.sendBetterAuthResponse.call(
+      service(),
+      res as any,
+      betterAuthResponse({ status: true }, { setsSession: true }),
+      { requestSessionToken: 'Old0Session0Token0Deleted0By0Disable' },
+    );
+
+    expect(body()).toEqual({ status: true, token: JWT });
+  });
 });
 
 describe('every place that forwards to Better-Auth sends through the token policy', () => {
@@ -498,5 +667,17 @@ describe('every place that forwards to Better-Auth sends through the token polic
 
     expect(source).not.toMatch(/\bsendWebResponse\s*\(/);
     expect(source).toMatch(/sendBetterAuthResponse\(res,/);
+  });
+
+  it.each([
+    'src/core/modules/better-auth/core-better-auth.controller.ts',
+    'src/core/modules/better-auth/core-better-auth-api.middleware.ts',
+  ])("%s names the request's session in every sendBetterAuthResponse() call (11.52.0)", (file) => {
+    const calls = readFileSync(join(process.cwd(), file), 'utf8').match(/sendBetterAuthResponse\(res,[^;]*;/g) ?? [];
+
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) {
+      expect(call).toContain('requestSessionToken: sessionToken');
+    }
   });
 });

@@ -13,6 +13,7 @@ import { describeSendError, maskEmailsInText } from '../../common/helpers/loggin
 import { IBetterAuth, ICorsConfig } from '../../common/interfaces/server-options.interface';
 import { ConfigService } from '../../common/services/config.service';
 import { detectCookiePrefixDrift, resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper';
+import { jwtSessionEnded } from './core-better-auth-jwt-session.cache';
 import { withBetterAuthOutageNote, type IBetterAuthLoggerOptions } from './core-better-auth-outage.helper';
 import { projectProvidesOpenApiPlugin } from './core-better-auth-openapi.helper';
 import { normalizeBetterAuthSecrets } from './core-better-auth-signing-secret.helper';
@@ -813,7 +814,8 @@ export function createBetterAuthInstance(options: CreateBetterAuthOptions): Crea
 
 /**
  * Ends the GraphQL WebSocket connections that rode on a session the moment the session is deleted —
- * a sign-out, a revoked session, a password reset with `revokeSessionsOnPasswordReset`, a deleted user.
+ * a sign-out, a revoked session, a password reset with `revokeSessionsOnPasswordReset`, a deleted user — and, since
+ * 11.52.0, the JWTs issued from it (`jwtSessionEnded()`).
  *
  * Without it such a connection stays open until `graphQl.subscriptionRevalidationMs` (30 s by
  * default) catches it on its next event. Better-Auth's `onPasswordReset` cannot do this job: all
@@ -836,8 +838,12 @@ export function wsSessionRevocationPlugin(): BetterAuthPlugin {
         databaseHooks: {
           session: {
             delete: {
-              after: async (session: { userId?: unknown }) => {
+              after: async (session: { id?: unknown; userId?: unknown }) => {
                 try {
+                  // A JWT issued from this session stops working at once (11.52.0), not when it expires.
+                  if (session?.id) {
+                    jwtSessionEnded(String(session.id));
+                  }
                   if (session?.userId) {
                     revalidateWsConnectionsOf({ iamId: String(session.userId) });
                   }
@@ -985,6 +991,10 @@ function buildPlugins(
     plugins.push(
       jwt({
         jwt: {
+          // The id of the session the JWT is issued from (11.52.0): verifyJwtToken() accepts the JWT only while that
+          // session lives (core-better-auth-jwt-session.cache.ts). The rest of the payload is Better-Auth's default,
+          // the session user.
+          definePayload: ({ session, user }) => ({ ...user, sid: session.id }),
           expirationTime: jwtConfig.expiresIn || '15m',
         },
       }),
