@@ -43,7 +43,8 @@ import { createFixtureDir, removeFixtureDir } from './helpers/tmp-fixtures';
  *   nothing but the explicit cleanup reclaims it: a regression leaves a full second copy of every
  *   finished upload in the staging bucket.
  * @seen-failing Registered as mutation `tus-staged-objects-not-deleted` in
- *   tests/regression-mutations.json.
+ *   tests/regression-mutations.json. Proven by the case that simulates an older `@tus/s3-store`: 2.1.5
+ *   deletes the staged objects in `remove()` itself, older versions in the supported peer range (2.1.2) do not.
  */
 const FILE_BUCKET = `nest-server-tus-final-${Date.now()}-p${process.pid}`;
 const STAGING_BUCKET = `${FILE_BUCKET}-staging`;
@@ -71,6 +72,16 @@ class TestTusService extends CoreTusService {
     const decision = super.canCopyWithinS3(upload);
     this.copyDecisions.push(decision);
     return decision;
+  }
+
+  /** Let the store's own removal fail as @tus/s3-store 2.1.2 did for a finished upload; returns the ids asked for */
+  refuseStoreRemoval(): string[] {
+    const ids: string[] = [];
+    this.s3Store.remove = async (id: string) => {
+      ids.push(id);
+      throw Object.assign(new Error('The specified multipart upload does not exist'), { name: 'NoSuchUpload' });
+    };
+    return ids;
   }
 }
 
@@ -247,6 +258,19 @@ describe('TUS finalization into every file storage driver (real RustFS)', () => 
 
     // Nothing left in staging — neither the object nor its `.info` sidecar. A completed upload is
     // not an incomplete multipart, so no lifecycle rule would ever reclaim these.
+    expect(await stagedObjectExists(uploadId)).toBe(false);
+    expect(await stagedObjectExists(`${uploadId}.info`)).toBe(false);
+  }, 120_000);
+
+  it('clears the staging bucket although an older @tus/s3-store leaves a finished upload there', async () => {
+    applyConfig({ storage: 's3' });
+    const { service, url } = await startTus('to-s3-old-store');
+    // What remove() of 2.1.2 did: it aborts the multipart upload first, S3 no longer knows it, nothing is deleted
+    const removed = service.refuseStoreRemoval();
+
+    const { uploadId } = await uploadFully(url, `${testId}-to-s3-old-store.txt`, Buffer.from('finished upload'));
+
+    expect(removed).toEqual([uploadId]);
     expect(await stagedObjectExists(uploadId)).toBe(false);
     expect(await stagedObjectExists(`${uploadId}.info`)).toBe(false);
   }, 120_000);
