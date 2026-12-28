@@ -60,6 +60,7 @@ export * from './core/common/helpers/input.helper.js';
 export * from './core/common/helpers/logging.helper.js';
 export * from './core/common/helpers/meta.helper.js';
 export * from './core/common/helpers/model.helper.js';
+export * from './core/common/helpers/node-stream.helper.js';
 export * from './core/common/helpers/outbound-url.helper.js';
 export * from './core/common/helpers/process-diagnostics.helper.js';
 export * from './core/common/helpers/redact-secrets.helper.js';

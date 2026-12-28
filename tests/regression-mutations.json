@@ -24,6 +24,28 @@
   ],
   "mutations": [
     {
+      "id": "restriction-check-walks-into-streams",
+      "defect": "Until 12.24.1 — the restriction check went through the response a download route returns, down to its socket, and Node skipped listeners when the client left: aborted downloads kept their file, socket or cursor.",
+      "file": "src/core/common/decorators/restricted.decorator.ts",
+      "find": "  if (isNodeStream(data)) {\n    return data;\n  }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/download-abort-release.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "process-deep-walks-into-streams",
+      "defect": "Until 12.24.1 — the security check went through the response a download route returns, down to its socket, and Node skipped listeners when the client left: aborted downloads kept their file, socket or cursor.",
+      "file": "src/core/common/helpers/input.helper.ts",
+      "find": "  if (isNodeStream(data)) {\n    return func(data);\n  }\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/download-abort-release.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "ai-retry-usage-not-merged",
       "defect": "11.41.0 \u2014 the reasoning retry returned ONLY the second call's `LlmResponse`, dropping the starved call's `usage`. That call is the expensive one: by definition it burned the entire `max_tokens` allowance. `CoreAiService` accumulates solely from what `chat()` returns, that total becomes the audit record's `totalTokens`, and `CoreAiBudgetService` enforces `ai.budget` by summing exactly that field \u2014 so on a model that starves on every call (the shipped case: Mistral-Medium-3.5, Qwen3.6), a configured token limit was enforced against roughly a quarter of the real spend, and the `budget` summary returned to the client understated it by the same factor. The failure path was already correct; only the happy path lost it.",
       "file": "src/core/modules/ai/providers/openai-compatible.provider.ts",
