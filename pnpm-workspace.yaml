@@ -126,7 +126,13 @@ overrides:
   # 2026-12-28 (nest-server 12.24.1): raised 11.0.23 -> 11.0.27, key with it. It clears GHSA-p9q2-3w37-w9wr (medium,
   # < 11.0.25). 11.0.27 (published 2026-12-26 01:35 UTC, provenance) is the newest 11.0.x past minimumReleaseAge.
   # @nestjs/cli 12.1.0 (newest) still exact-pins 11.0.10.
-  'minimatch@>=11.0.0 <11.0.27': '11.0.27'
+  # 2026-12-29 (nest-server 12.24.9): raised 11.0.27 -> 11.0.28, key with it. No new advisory is the reason; the old key
+  # matched the `^11` ranges of @ts-morph/common and glob and held them one release back. 11.0.28 (published 2026-12-27
+  # 01:10 UTC) is the newest 11.0.x past minimumReleaseAge. GHSA-j45f-28x4-x885 (low, 11.0.0 to 11.0.30, patched
+  # 11.0.31: a crafted pattern blocks the process; a repository advisory only) still covers it; 11.0.31 appeared on this
+  # day, and no consumer here takes a pattern from outside. Raise it with the next release. @nestjs/cli 12.1.0 still
+  # exact-pins 11.0.10.
+  'minimatch@>=11.0.0 <11.0.28': '11.0.28'
   # GHSA-rx28-c24h-x234 (high: an incomplete message sent in fragments keeps a large backing buffer alive per fragment,
   # memory exhaustion) and GHSA-w7p6-25gg-jppr (high: timed frames trigger an uncaught TypeError that ends the process),
   # both ws >= 8.0.0 < 8.23.2, patched 8.23.2 (published 2026-12-09 20:45 UTC); repository advisories only, not in
@@ -172,10 +178,6 @@ minimumReleaseAge: 1440
 # Empty since 2026-12-23 (nest-server 12.20.1): `nodemailer@10.6.11` (12.20.0, GHSA-ppgq-hq5v-jvjg) left once that
 # version, published 2026-12-22 11:00 UTC, was older than the hold-back.
 # Cleared 2026-12-26: the four @tus/* entries (GHSA-f992-pxwm-gwc9) went inert that day at 08:54 UTC. Cleared
-# 2026-12-28: `nodemailer@11.3.1` (GHSA-7pv9-32cg-2c45), followed by the entry below.
-minimumReleaseAgeExclude:
-  # 2026-12-28 (nest-server 12.24.1): GHSA-66j7-cqp9-q65m (medium, <= 11.4.0: with a `service` preset such as Outlook365
-  # or Brevo, somebody on the network path gets the password by hiding STARTTLS) and GHSA-vjpc-3v99-w874 (medium: a long
-  # non-ASCII address blocks the event loop). Diff to 11.3.1 read, no dependencies, provenance from nodemailer's release
-  # workflow. Remove once older than minimumReleaseAge (2026-12-28 04:52 UTC).
-  - 'nodemailer@11.4.1'
+# 2026-12-28: `nodemailer@11.3.1` (GHSA-7pv9-32cg-2c45). Cleared 2026-12-29: `nodemailer@11.4.1` (GHSA-66j7-cqp9-q65m,
+# GHSA-vjpc-3v99-w874), older than the hold-back since 2026-12-28 04:52 UTC.
+minimumReleaseAgeExclude: []

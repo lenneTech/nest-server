@@ -24,6 +24,9 @@ on:
       - '*'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   windows:
     name: Windows (non-blocking)
@@ -38,7 +41,7 @@ jobs:
         run: git config --global core.autocrlf true
 
       - name: Git checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Only *.cmd / *.bat may be CRLF. docker-entrypoint.sh and the Dockerfile are copied
       # into Linux images from the working tree — with CRLF neither works.
@@ -60,7 +63,7 @@ jobs:
       # Same runtime as the Linux build job, so a difference between the two is Windows.
       - name: Use Node.js 24.x
         if: ${{ !cancelled() }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
           # A range picks the runner's cached release, which lags behind the engines floor (24.22.3 under ^24.24.0)

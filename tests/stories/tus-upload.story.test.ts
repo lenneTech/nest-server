@@ -634,8 +634,7 @@ describe('TUS Upload Story', () => {
         req.end();
       });
 
-      // @tus/server v2 returns 400 Bad Request for unsupported versions
-      // 404 for non-existent upload, 412 for version mismatch
+      // 412 for an unsupported version (@tus/server 2.4.12+; 400 before), 404 for a non-existent upload
       expect([400, 404, 412]).toContain(response.statusCode);
     });
   });
