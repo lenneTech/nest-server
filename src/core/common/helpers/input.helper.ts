@@ -138,7 +138,7 @@ export default class InputHelper {
    * Check if parameter is a non-empty array
    */
   public static isNonEmptyArray(parameter: any, falseFunction: (...params) => any = errorFunction): boolean {
-    return isNonEmptyString(parameter, falseFunction);
+    return isNonEmptyArray(parameter, falseFunction);
   }
 
   /**

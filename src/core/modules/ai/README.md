@@ -500,7 +500,9 @@ owner-only.
 
 **Governed learning loop (`aiPromptHints`, admin CRUD).** When the orchestrator hits a
 recurring failure (tool not available, tool error/exception), it records a learned
-**hint** scoped to the tool. Hints are `suggested` by default and only reach the prompt
+**hint** scoped to the tool. A hint names the tool and the kind of failure, never the error
+message: hints serve every user and tenant. Keep it that way when you record signals of your
+own. Hints are `suggested` by default and only reach the prompt
 once an admin **approves** them; set `ai.promptLearning.autoApply: true` to auto-approve.
 Review/approve/reject via `updateAiPromptHint` (GraphQL) or `/ai/prompt-hints` (REST).
 The model also receives **structured tool errors** (`{ error: { code, message, hint } }`)

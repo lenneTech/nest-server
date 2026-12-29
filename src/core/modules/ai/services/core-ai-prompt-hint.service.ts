@@ -20,12 +20,45 @@ export { AI_PROMPT_HINT_CLASS, AI_PROMPT_HINT_MODEL } from '../core-ai.constants
 
 /** A failure signal recorded by the orchestrator for the learning loop. */
 export interface AiPromptFeedbackSignal {
-  /** Generated guidance to add to the prompt to avoid the failure next time. */
+  /**
+   * Generated guidance to add to the prompt to avoid the failure next time. One hint serves every user and tenant:
+   * never put data of the run into it (an error message, an argument, a record).
+   */
   content: string;
   /** Optional scope (e.g. a tool name); empty = global. */
   scope?: string;
   /** Failure-pattern id (e.g. 'tool_error', 'hallucinated_execution', 'parse_failure', 'denied'). */
   trigger: string;
+}
+
+/** What the orchestrator records when a tool call fails, by trigger. Fixed texts: hints are shared by all runs. */
+const TOOL_HINTS: Record<string, (tool: string) => string> = {
+  tool_error: (tool) => `A previous call of "${tool}" failed. Verify the arguments before calling it.`,
+  tool_exception: (tool) =>
+    `A previous call of "${tool}" threw an error. Validate the arguments against the tool's parameter schema before calling it.`,
+  tool_not_available: (tool) => `Call "${tool}" only when it is in the list of available tools.`,
+};
+
+/** How the texts recorded before 11.52.2 start, by trigger; the first two went on with the tool's error message */
+const FORMER_TOOL_HINTS: Record<string, RegExp> = {
+  tool_error: /^When calling "[^]*?", a previous attempt failed \(/,
+  tool_exception: /^Calling "[^]*?" threw: /,
+  tool_not_available: /^The tool "[^]*?" is not available to this user/,
+};
+
+/** The signal of a failed tool call. It names the tool and the kind of failure, never the error itself. */
+export function toolFailureSignal(
+  trigger: 'tool_error' | 'tool_exception' | 'tool_not_available',
+  tool: string,
+): AiPromptFeedbackSignal {
+  return { content: TOOL_HINTS[trigger](tool), scope: tool, trigger };
+}
+
+/** The text of a stored hint for the prompt; one in the former wording is replaced by today's fixed text. */
+function hintContent(hint: Pick<CoreAiPromptHint, 'content' | 'scope' | 'trigger'>): string | undefined {
+  return FORMER_TOOL_HINTS[hint.trigger]?.test(hint.content ?? '')
+    ? TOOL_HINTS[hint.trigger](hint.scope ?? '')
+    : hint.content;
 }
 
 /** Resolved `ai.promptLearning` config. */
@@ -77,7 +110,7 @@ export class CoreAiPromptHintService extends CrudService<
         .sort({ occurrences: -1 })
         .lean<CoreAiPromptHint[]>()
         .exec();
-      return rows.map((r) => r.content).filter((c): c is string => !!c?.trim());
+      return rows.map((r) => hintContent(r)).filter((c): c is string => !!c?.trim());
     } catch {
       return [];
     }

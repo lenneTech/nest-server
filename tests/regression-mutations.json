@@ -5663,6 +5663,39 @@
         "tests/mongoose-plugins.e2e-spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "prompt-hint-keeps-error-text",
+      "defect": "11.52.2 — a learned prompt hint carried the message of the failed tool call, although one hint serves every run.",
+      "file": "src/core/modules/ai/services/core-ai.service.ts",
+      "find": "this.recordSignal(toolFailureSignal('tool_exception', call.name));",
+      "replace": "this.recordSignal({ ...toolFailureSignal('tool_exception', call.name), content: (err as Error).message });",
+      "specs": [
+        "tests/unit/ai-prompt-hint-content.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "prompt-hint-former-text-served",
+      "defect": "11.52.2 — a hint stored in the former wording kept bringing its error message into the prompt after the update.",
+      "file": "src/core/modules/ai/services/core-ai-prompt-hint.service.ts",
+      "find": "rows.map((r) => hintContent(r))",
+      "replace": "rows.map((r) => r.content)",
+      "specs": [
+        "tests/unit/ai-prompt-hint-content.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "input-helper-non-empty-array-checks-string",
+      "defect": "11.52.2 — InputHelper.isNonEmptyArray() asked the string check: a filled array counted as empty, a text as an array.",
+      "file": "src/core/common/helpers/input.helper.ts",
+      "find": "    return isNonEmptyArray(parameter, falseFunction);",
+      "replace": "    return isNonEmptyString(parameter, falseFunction);",
+      "specs": [
+        "tests/unit/input-helper-static-checks.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }
