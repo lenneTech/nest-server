@@ -145,14 +145,29 @@ describe('resendVerificationByToken() — who gets a new mail', () => {
    *   src/core/modules/better-auth/core-better-auth-email-verification.service.ts — registered as mutation
    *   `resend-verification-for-email-change` in tests/regression-mutations.json.
    */
-  it('sends nothing for the token of an address change, with the same answer', async () => {
+  it('sends nothing for the token of an address change, and says so', async () => {
     const { instance, sendVerificationEmail } = betterAuth();
-    const token = await verificationToken({ email: EMAIL, updateTo: 'new@lenne.tech' });
+    const claims = { email: EMAIL, updateTo: 'new@lenne.tech' };
+    const expired = await verificationToken(claims, { expiresInSeconds: -60 });
 
-    const answer = await service().resendVerificationByToken(instance, token, '203.0.113.1');
-
+    for (const token of [await verificationToken(claims), expired, await sealVerificationToken(SECRET, expired)]) {
+      const answer = await service().resendVerificationByToken(instance, token, '203.0.113.1');
+      expect(answer).toEqual({ email: 'k***@lenne.tech', reason: 'EMAIL_CHANGE', success: true });
+    }
     expect(sendVerificationEmail).not.toHaveBeenCalled();
-    expect(answer).toEqual({ email: 'k***@lenne.tech', success: true });
+  });
+
+  it('gives no reason for an address-change token without Better-Auth signature', async () => {
+    const { instance } = betterAuth();
+    const forged = await verificationToken(
+      { email: EMAIL, updateTo: 'new@lenne.tech' },
+      { secret: 'not-the-secret-0123456789abcdef' },
+    );
+
+    await expect(service().resendVerificationByToken(instance, forged, '203.0.113.1')).resolves.toEqual({
+      email: null,
+      success: true,
+    });
   });
 
   it('answers the same when Better-Auth refuses or fails to send', async () => {
