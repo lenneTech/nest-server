@@ -6544,8 +6544,8 @@
       "id": "resend-verification-for-email-change",
       "defect": "DEV-4056 \u2014 a token of an address change (`updateTo`) belongs to its own confirmation flow; a plain verification mail for its old address would verify the address the user is leaving.",
       "file": "src/core/modules/better-auth/core-better-auth-email-verification.service.ts",
-      "find": "    if (!claims.updateTo) {\n",
-      "replace": "    if (true) {\n",
+      "find": "    if (claims.updateTo) {\n",
+      "replace": "    if (false) {\n",
       "specs": [
         "tests/unit/better-auth-resend-verification.spec.ts"
       ],

@@ -631,8 +631,10 @@ still works. A page passes the token on unchanged, and for an expired link sends
 
 - the server checks Better-Auth's signature (an expired token is fine, a forged one sends nothing) and has
   Better-Auth's own `sendVerificationEmail` send a new mail to the address in the token, which goes out only to an
-  existing, unverified account; the resend cooldown applies on top, and the token of an address change sends nothing;
-- the answer is always `200 { "email": "k***@example.com", "success": true }` — the masked address of the token, or
+  existing, unverified account; the resend cooldown applies on top;
+- the token of an address change sends nothing, and the answer carries `"reason": "EMAIL_CHANGE"` (12.24.6): show that
+  the change has to be started again instead of "email sent". It depends on the token alone, not on the account;
+- otherwise the answer is always `200 { "email": "k***@example.com", "success": true }` — the masked address of the token, or
   `null` for an invalid token — whether the account exists, is verified, or a mail went out;
 - it never verifies, signs in or creates a session;
 - 3 requests an hour with valid links for one address (sealed or plain, older or newer, they count together), and 10

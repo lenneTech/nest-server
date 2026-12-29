@@ -45,7 +45,10 @@ import {
 } from './better-auth.types.js';
 import { applyBetterAuthClientIp } from './core-better-auth-client-ip.helper.js';
 import { BetterAuthCookieHelper, createCookieHelper } from './core-better-auth-cookie.helper.js';
-import { CoreBetterAuthEmailVerificationService } from './core-better-auth-email-verification.service.js';
+import {
+  CoreBetterAuthEmailVerificationService,
+  type ResendVerificationReason,
+} from './core-better-auth-email-verification.service.js';
 import { CoreBetterAuthSignUpValidatorService } from './core-better-auth-signup-validator.service.js';
 import { bearerTokenFromHeader, isJwtShaped, isSessionToken } from './core-better-auth-token.helper.js';
 import { presentTwoFactorMethods } from './core-better-auth-two-factor.helper.js';
@@ -170,7 +173,8 @@ export class CoreBetterAuthResendVerificationInput {
 }
 
 /**
- * Answer of `POST /iam/resend-verification-email` — the same whatever happened, so it says nothing about the account
+ * Answer of `POST /iam/resend-verification-email`. It says nothing about the account: `reason` depends on the token
+ * alone, and apart from it the answer is the same whatever happened.
  */
 export class CoreBetterAuthResendVerificationResponse {
   @ApiProperty({
@@ -179,6 +183,15 @@ export class CoreBetterAuthResendVerificationResponse {
     type: String,
   })
   email: null | string;
+
+  @ApiProperty({
+    description:
+      'Only set when no mail is sent because of the token itself. EMAIL_CHANGE: the link belongs to a change of the ' +
+      'address, which has to be started again',
+    enum: ['EMAIL_CHANGE'],
+    required: false,
+  })
+  reason?: ResendVerificationReason;
 
   @ApiProperty({ description: 'Always true' })
   success: boolean;
@@ -814,12 +827,15 @@ export class CoreBetterAuthController {
    * The address never travels: the server reads it from the token, and the answer carries it masked.
    *
    * Never verifies, signs in or creates a session. The answer is the same whether the account exists, is already
-   * verified, or a mail went out; see `CoreBetterAuthEmailVerificationService.resendVerificationByToken()` for the
-   * checks and the rate limits (429 `LTNS_0020`).
+   * verified, or a mail went out; only the token of an address change is told apart (`reason: 'EMAIL_CHANGE'`).
+   * See `CoreBetterAuthEmailVerificationService.resendVerificationByToken()` for the checks and the rate limits
+   * (429 `LTNS_0020`).
    */
   @ApiBody({ type: CoreBetterAuthResendVerificationInput })
   @ApiOkResponse({
-    description: 'Always the same answer; email is the masked address of the token, or null for an invalid token',
+    description:
+      'email is the masked address of the token, or null for an invalid token; reason is EMAIL_CHANGE for the link of ' +
+      'an address change, which sends nothing. Nothing tells whether the account exists or a mail went out',
     type: CoreBetterAuthResendVerificationResponse,
   })
   @ApiOperation({

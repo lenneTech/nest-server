@@ -146,6 +146,12 @@ const PASSWORD_RESET_TEMPLATE = 'password-reset';
 export type SendTwoFactorOtpEmailOptions = TwoFactorOtpEmailOptions;
 
 /**
+ * Why `POST /iam/resend-verification-email` sent no mail for a valid token. `EMAIL_CHANGE`: the link belongs to a change
+ * of the address, which has to be started again.
+ */
+export type ResendVerificationReason = 'EMAIL_CHANGE';
+
+/**
  * Template of the two-factor code mail (12.20.1), resolved like the others: a deployment brands it with its own
  * `two-factor-otp[-<locale>].ejs`.
  */
@@ -963,9 +969,11 @@ export class CoreBetterAuthEmailVerificationService {
    *   or garbled token sends nothing.
    * - A new mail goes out only through Better-Auth's own `sendVerificationEmail`, which sends to an existing,
    *   unverified account and to nothing else; the per-address cooldown of {@link sendVerificationEmail} applies on
-   *   top. A token of an address change (`updateTo`) sends nothing.
-   * - The answer is the same whatever happened: `{ email: <masked address of the token>, success: true }`, `email`
-   *   null for an invalid token. Whoever holds a valid token received it at that address, so the masked form tells
+   *   top. A token of an address change (`updateTo`) sends nothing, and the answer says so with
+   *   `reason: 'EMAIL_CHANGE'`: the user has to start the change again. That depends on the signed token alone, which
+   *   the caller holds, never on the account.
+   * - Otherwise the answer is the same whatever happened: `{ email: <masked address of the token>, success: true }`,
+   *   `email` null for an invalid token. Whoever holds a valid token received it at that address, so the masked form tells
    *   them nothing new, and nothing in the answer says whether an account exists, is verified, or was mailed.
    * - It never verifies, signs in or creates a session.
    *
@@ -985,7 +993,7 @@ export class CoreBetterAuthEmailVerificationService {
         },
     token: unknown,
     clientAddress: string | undefined,
-  ): Promise<{ email: null | string; success: true }> {
+  ): Promise<{ email: null | string; reason?: ResendVerificationReason; success: true }> {
     const tokenValue = typeof token === 'string' ? token : '';
 
     let claims: undefined | { email: string; updateTo?: string };
@@ -1002,19 +1010,21 @@ export class CoreBetterAuthEmailVerificationService {
     }
     await this.assertResendTokenLimit(claims.email);
 
-    if (!claims.updateTo) {
-      try {
-        await authInstance.api.sendVerificationEmail({ body: { email: claims.email } });
-      } catch (error) {
-        // The answer must not differ: a failed send (verification switched off, an SMTP outage) is logged, not told
-        this.logger.debug(
-          `Resend by token for ${maskEmail(claims.email)} sent nothing: ${
-            error instanceof Error ? error.message : 'Unknown error'
-          }`,
-        );
-      }
+    const email = this.maskEmailForDisplay(claims.email);
+    if (claims.updateTo) {
+      return { email, reason: 'EMAIL_CHANGE', success: true };
     }
-    return { email: this.maskEmailForDisplay(claims.email), success: true };
+    try {
+      await authInstance.api.sendVerificationEmail({ body: { email: claims.email } });
+    } catch (error) {
+      // The answer must not differ: a failed send (verification switched off, an SMTP outage) is logged, not told
+      this.logger.debug(
+        `Resend by token for ${maskEmail(claims.email)} sent nothing: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
+      );
+    }
+    return { email, success: true };
   }
 
   /** The counter store of one resend limit, created on first use */

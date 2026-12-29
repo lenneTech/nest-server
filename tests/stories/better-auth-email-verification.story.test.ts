@@ -670,9 +670,9 @@ describe('Story: BetterAuth Email Verification and Sign-Up Checks', () => {
 
   describe('POST /iam/resend-verification-email (DEV-4056)', () => {
     /** A verification token as Better-Auth signs it, with the application's own secret */
-    const signedToken = async (email: string) => {
+    const signedToken = async (email: string, updateTo?: string) => {
       const { secret } = await betterAuthService.getInstance().$context;
-      return new SignJWT({ email })
+      return new SignJWT({ email, updateTo })
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuedAt()
         .setExpirationTime('1h')
@@ -704,6 +704,21 @@ describe('Story: BetterAuth Email Verification and Sign-Up Checks', () => {
 
       expect(response).toEqual({ email: 'r***@test.com', success: true });
       expect(JSON.stringify(response)).not.toContain(email);
+    });
+
+    it('names the reason for the token of an address change', async () => {
+      if (!isBetterAuthEnabled) {
+        return;
+      }
+      const email = `change-${Date.now()}@test.com`;
+
+      const response = await testHelper.rest('/iam/resend-verification-email', {
+        method: 'POST',
+        payload: { token: await signedToken(email, `new-${email}`) },
+        statusCode: 200,
+      });
+
+      expect(response).toEqual({ email: 'c***@test.com', reason: 'EMAIL_CHANGE', success: true });
     });
 
     it('answers an invalid token the same way, without an address', async () => {
