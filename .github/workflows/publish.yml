@@ -33,7 +33,7 @@ jobs:
       RUSTFS_CONTAINER: ci-rustfs
     steps:
       - name: Git checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install pnpm
         # No version input: the exact version is read from package.json's packageManager field.
@@ -41,7 +41,7 @@ jobs:
 
       # Node 24: npm 12 needs ^24.15.0. `registry-url` pins the registry npm publishes to.
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
@@ -126,7 +126,7 @@ jobs:
       # Maintenance line `release/11.x`: the starter's main is on 12.x, so the 11.x tarball is gated
       # against the starter state that last consumed an 11.x release.
       - name: Check out the consumer project (nest-server-starter)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: consumer/nest-server-starter
           ref: v11.43.4
@@ -214,13 +214,13 @@ jobs:
       RUSTFS_CONTAINER: evidence-rustfs
     steps:
       - name: Git checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
@@ -248,7 +248,7 @@ jobs:
       # proves nothing about the evidence.
       - name: Open an issue on failure
         if: failure()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
             const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
