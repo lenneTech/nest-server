@@ -34,7 +34,7 @@ import { CoreAiConversationService } from './core-ai-conversation.service.js';
 import { CoreAiInteractionService } from './core-ai-interaction.service.js';
 import { CoreAiPlaceholderRegistry } from './core-ai-placeholder.registry.js';
 import { CoreAiPromptBuilderService } from './core-ai-prompt-builder.service.js';
-import { AiPromptFeedbackSignal, CoreAiPromptHintService } from './core-ai-prompt-hint.service.js';
+import { AiPromptFeedbackSignal, CoreAiPromptHintService, toolFailureSignal } from './core-ai-prompt-hint.service.js';
 import { AiToolGrantScope, CoreAiToolGrantService } from './core-ai-tool-grant.service.js';
 import { AI_TOOL_POLICY_UNAVAILABLE_REASON } from '../core-ai.constants.js';
 import { CoreAiToolPolicyService } from './core-ai-tool-policy.service.js';
@@ -1316,11 +1316,7 @@ export class CoreAiService {
           message: `Unknown or not permitted tool: ${call.name}`,
         },
       };
-      void this.recordSignal({
-        content: `The tool "${call.name}" is not available to this user — do not attempt to call it.`,
-        scope: call.name,
-        trigger: 'tool_not_available',
-      });
+      void this.recordSignal(toolFailureSignal('tool_not_available', call.name));
       return action;
     }
 
@@ -1384,11 +1380,7 @@ export class CoreAiService {
             message: message || 'The tool reported a failure.',
           },
         };
-        void this.recordSignal({
-          content: `When calling "${call.name}", a previous attempt failed (${message || 'tool reported failure'}). Verify the arguments before retrying.`,
-          scope: call.name,
-          trigger: 'tool_error',
-        });
+        void this.recordSignal(toolFailureSignal('tool_error', call.name));
       }
     } catch (err) {
       this.logger.warn(`AI tool "${call.name}" failed: ${(err as Error).message}`);
@@ -1400,11 +1392,7 @@ export class CoreAiService {
           message: (err as Error).message,
         },
       };
-      void this.recordSignal({
-        content: `Calling "${call.name}" threw: ${(err as Error).message}. Validate arguments against the tool's parameter schema before retrying.`,
-        scope: call.name,
-        trigger: 'tool_exception',
-      });
+      void this.recordSignal(toolFailureSignal('tool_exception', call.name));
     }
     // PostToolUse hooks: best-effort notification, never affects the result.
     if (this.hookRegistry && input) {
