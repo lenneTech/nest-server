@@ -14,7 +14,7 @@ jobs:
     # public. It needs the Trusted Publisher on npmjs.com: lenneTech / nest-server / publish.yml, no environment — the
     # entry holds for every branch, so the maintenance line release/11.x publishes through it too. Renaming this file
     # breaks publishing until that entry is changed. Granted on this job only: `regression-evidence-report` opens
-    # issues and keeps the repository's default token permissions.
+    # issues and declares its own permission.
     permissions:
       id-token: write
       contents: read
@@ -265,6 +265,9 @@ jobs:
   regression-evidence-report:
     name: Regression evidence report
     runs-on: ubuntu-latest
+    # Opens an issue when the evidence is red. The default token of the workflows only reads.
+    permissions:
+      issues: write
     needs: regression-evidence
     if: ${{ always() && needs.regression-evidence.result == 'failure' }}
     steps:
