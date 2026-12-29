@@ -22,6 +22,9 @@ on:
         default: ''
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   mutations:
     name: Regression evidence
@@ -38,14 +41,14 @@ jobs:
       RUSTFS_CONTAINER: ci-rustfs
     steps:
       - name: Git checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install pnpm
         # No version input: the exact version is read from package.json's packageManager field.
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
