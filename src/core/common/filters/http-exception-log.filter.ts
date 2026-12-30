@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import { errorForLog, errorTextForLog } from '../helpers/error-log.helper';
 import { ConfigService } from '../services/config.service';
 
 import type { HttpExceptionLogSetting, IHttpExceptionLogOptions } from '../interfaces/server-options.interface';
@@ -229,7 +230,7 @@ export class HttpExceptionLogFilter implements ExceptionFilter {
       return;
     }
     const line = this.logLine(exception, host);
-    console.debug(mode === 'stack' && exception.stack ? `${line}\n${exception.stack}` : line);
+    console.debug(mode === 'stack' && exception.stack ? `${line}\n${errorForLog(exception).stack}` : line);
   }
 
   /**
@@ -251,7 +252,7 @@ export class HttpExceptionLogFilter implements ExceptionFilter {
     }
     const message = NEST_ROUTE_NOT_FOUND.test(exception.message)
       ? ''
-      : `: ${clean(exception.message, MESSAGE_MAX_LENGTH)}`;
+      : `: ${clean(errorTextForLog(exception.message), MESSAGE_MAX_LENGTH)}`;
     return `HTTP ${exception.getStatus()} ${req ? this.requestTarget(req) : '- -'}${field}${message}`;
   }
 

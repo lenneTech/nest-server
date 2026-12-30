@@ -13,17 +13,27 @@
  */
 import { getIPFromHeader } from '@better-auth/core/utils/ip';
 import { Logger } from '@nestjs/common';
+import { getConnectionToken } from '@nestjs/mongoose';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
 import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfigService } from '../../src/core/common/services/config.service';
+import { TrustProxyUndecidedError } from '../../src/core/common/services/core-trust-proxy.initializer';
 import {
   applyBetterAuthClientIp,
   betterAuthForwardedFor,
   isClientIpDecided,
 } from '../../src/core/modules/better-auth/core-better-auth-client-ip.helper';
 import { toWebRequest } from '../../src/core/modules/better-auth/core-better-auth-web.helper';
+import {
+  BETTER_AUTH_CONFIG,
+  BETTER_AUTH_COOKIE_DOMAIN,
+  BETTER_AUTH_INSTANCE,
+} from '../../src/core/modules/better-auth/core-better-auth.constants';
 import { CoreBetterAuthController } from '../../src/core/modules/better-auth/core-better-auth.controller';
+import { CoreBetterAuthModule } from '../../src/core/modules/better-auth/core-better-auth.module';
 import { CoreBetterAuthService } from '../../src/core/modules/better-auth/core-better-auth.service';
 
 import type { Request, Response } from 'express';
@@ -197,6 +207,66 @@ describe('the client IP nest-server hands to Better-Auth (11.46.14)', () => {
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toContain('trustProxy');
       expect(warnings[0]).toContain('ONE counter per path');
+    });
+
+    /**
+     * @regression   11.53.0 — Better-Auth's own limiter counted all clients of an undecided deployment together, and the
+     *   application only warned.
+     * @seen-failing Drop the refusal in warnUndecidedClientIp() of
+     *   src/core/modules/better-auth/core-better-auth.service.ts — registered as mutation
+     *   `better-auth-client-ip-undecided-deployment-starts` in tests/regression-mutations.json.
+     */
+    it('refuses to start a deployment that has not decided it', async () => {
+      const behindExpress = (trustProxy: unknown) => {
+        const { service, warnings } = serviceWith({ rateLimitEnabled: true });
+        const express = { get: () => trustProxy, set: () => undefined };
+        Object.defineProperty(service, 'httpAdapterHost', { value: { httpAdapter: { getInstance: () => express } } });
+        return { service, warnings };
+      };
+
+      useConfig({ env: 'production' });
+      await expect(warn(behindExpress(false).service)).rejects.toThrow('trustProxy');
+
+      const setInMain = behindExpress(1);
+      await warn(setInMain.service);
+      expect(setInMain.warnings).toEqual([]);
+    });
+
+    /**
+     * @regression   11.53.0 — CoreBetterAuthModule builds the service in a factory, and Nest injects no properties into
+     *   what a factory returns: the service never saw Express, so no real application was refused.
+     * @seen-failing Drop the assignment of the host in serviceProvider() of
+     *   src/core/modules/better-auth/core-better-auth.module.ts — registered as mutation
+     *   `better-auth-service-without-http-adapter` in tests/regression-mutations.json.
+     */
+    it('refuses it in an application Nest assembled', async () => {
+      useConfig({ env: 'production' });
+      const instance = {
+        $context: Promise.resolve({ options: {}, rateLimit: { enabled: true } }),
+        options: { emailAndPassword: { enabled: true } },
+      };
+      const boot = async (trustProxy?: number) => {
+        // The provider the module registers itself
+        const service = (CoreBetterAuthModule as any).serviceProvider();
+        const fixture = await Test.createTestingModule({
+          providers: [
+            service,
+            { provide: BETTER_AUTH_INSTANCE, useValue: instance },
+            { provide: BETTER_AUTH_CONFIG, useValue: { jwt: false } },
+            { provide: BETTER_AUTH_COOKIE_DOMAIN, useValue: 'example.com' },
+            { provide: getConnectionToken(), useValue: {} },
+          ],
+        }).compile();
+        const app = fixture.createNestApplication<NestExpressApplication>();
+        if (trustProxy) {
+          app.set('trust proxy', trustProxy);
+        }
+        await app.init();
+        await app.close();
+      };
+
+      await expect(boot()).rejects.toThrow(TrustProxyUndecidedError);
+      await expect(boot(1)).resolves.toBeUndefined();
     });
 
     it('stays quiet with trustProxy, with the project’s own ipAddress settings, and without the limit', async () => {

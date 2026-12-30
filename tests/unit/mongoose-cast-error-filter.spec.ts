@@ -261,7 +261,7 @@ describe('MongooseCastErrorFilter', () => {
     expect(response.statusCode).toBe(HttpStatus.BAD_REQUEST);
   });
 
-  it('answers a value the request does not contain exactly like Nest did before: 500, logged with its stack', () => {
+  it('answers a value the request does not contain like Nest: 500, the error logged without the value it quotes', () => {
     const logged = captureExpectedLogs();
     const exception = castErrorFor({ _id: 'stored-broken-id' });
     const { host, response } = httpHost({ body: {}, params: { id: '507f1f77bcf86cd799439011' }, query: {} });
@@ -270,8 +270,8 @@ describe('MongooseCastErrorFilter', () => {
 
     expect(response.statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
     expect(response.body).toEqual({ message: 'Internal server error', statusCode: 500 });
-    // The error object itself, as Nest 11's BaseExceptionFilter logs it — not a (message, stack) pair
-    expect(logged).toEqual([String(exception)]);
+    // An error object, as Nest's BaseExceptionFilter logs it, not a (message, stack) pair
+    expect(logged).toEqual([String(exception).replace('stored-broken-id', '***')]);
   });
 
   it('logs the 500 under the context Nest itself uses for unknown errors', () => {

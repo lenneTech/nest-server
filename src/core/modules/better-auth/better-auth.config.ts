@@ -591,10 +591,9 @@ export function createBetterAuthInstance(options: CreateBetterAuthOptions): Crea
         hash: nativeScryptHash,
         verify: nativeScryptVerify,
       },
-      // Opt-in: a reset then also ends the sessions that already existed, which
-      // is the point of resetting after a suspected takeover. Off by default so
-      // the behaviour of existing deployments does not change under them.
-      revokeSessionsOnPasswordReset: config.emailAndPassword?.revokeSessionsOnPasswordReset === true,
+      // A reset also ends the sessions that already existed, which is the point of resetting
+      // after a suspected takeover. On unless switched off explicitly (11.53.0, before: opt-in).
+      revokeSessionsOnPasswordReset: config.emailAndPassword?.revokeSessionsOnPasswordReset !== false,
       // Presence of this hook is what turns the native password reset ON, so withholding it is the
       // only way to keep `POST /iam/request-password-reset` answering RESET_PASSWORD_DISABLED.
       //
@@ -814,7 +813,7 @@ export function createBetterAuthInstance(options: CreateBetterAuthOptions): Crea
 
 /**
  * Ends the GraphQL WebSocket connections that rode on a session the moment the session is deleted —
- * a sign-out, a revoked session, a password reset with `revokeSessionsOnPasswordReset`, a deleted user — and, since
+ * a sign-out, a revoked session, a password reset (unless `revokeSessionsOnPasswordReset: false`), a deleted user — and, since
  * 11.52.0, the JWTs issued from it (`jwtSessionEnded()`).
  *
  * Without it such a connection stays open until `graphQl.subscriptionRevalidationMs` (30 s by

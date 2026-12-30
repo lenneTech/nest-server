@@ -26,6 +26,8 @@
  * The unit spec tests/unit/system-setup-http-init.spec.ts covers `production`, `staging` and unknown names.
  */
 
+import { randomBytes } from 'node:crypto';
+
 import { Logger, Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -92,12 +94,20 @@ async function bootSetupApp(suffix: string, overrides: { env: string; systemSetu
   CoreBetterAuthModule.reset();
   const config = {
     ...envConfig,
+    // A deployed environment refuses to start with the default secrets of the e2e configuration
+    betterAuth: { ...(envConfig.betterAuth as object), secret: randomBytes(32).toString('hex') },
     env: overrides.env,
     // The e2e configuration captures mail in the Hub, which CoreHubModule refuses in a deployed environment such
     // as `develop`; the setup story does not need the Hub at all
     hub: false,
+    jwt: {
+      ...envConfig.jwt,
+      refresh: { ...envConfig.jwt?.refresh, secret: randomBytes(32).toString('hex') },
+      secret: randomBytes(32).toString('hex'),
+    },
     mongoose: { ...envConfig.mongoose, uri: deriveTestDbUri(`setup-${suffix}`) },
     systemSetup: overrides.systemSetup ?? {},
+    trustProxy: false,
   };
   // The ConfigService is static, and a second CoreModule.forRoot() in one process MERGES into the previous
   // configuration: a token or an initialAdmin of an earlier describe would survive into this boot. Replace it.

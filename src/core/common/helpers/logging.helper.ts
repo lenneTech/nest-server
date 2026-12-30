@@ -295,8 +295,12 @@ export function redactSensitiveText(text: string): string {
       // credentials of a connection URL (`mongodb://user:password@host`) — before the addresses, which would read
       // `password@host` as one and keep its first characters
       .replace(/(\b[a-z][a-z0-9+.-]{1,30}:\/\/)[^\s/@:]{0,256}:[^\s/@]{1,512}@/gi, '$1***@')
-      // JWTs anywhere in the line
-      .replace(/eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{4,}/g, (match) => maskToken(match))
+      // JWTs anywhere in the line. Tried once per run of token characters, and only when two further parts follow:
+      // starting at every `eyJ` took 135 ms for 16 KB of them, which a request path can carry
+      .replace(
+        /(?<![\w-])(?=[\w-]+\.[\w-]{6,}\.[\w-]{4,})([\w-]*?)(eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{4,})/g,
+        (_m, before, jwt) => `${before}${maskToken(jwt)}`,
+      )
       // reset/verification/invite tokens carried as a URL PATH segment (e.g. /verify/<token>,
       // /reset/<token>) — these have no `key=value`, so the query-style rule below misses them.
       //

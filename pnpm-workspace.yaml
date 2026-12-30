@@ -97,6 +97,7 @@ auditConfig:
     # Same day, the lockfile refresh took @ts-morph/common 0.29.0 -> 0.29.1 (inside ts-morph 28.0.0's range), which
     # resolves minimatch 11.0.10, outside this advisory and GHSA-c859 below. The only PRODUCTION consumer therefore left
     # both declarations; what remains is dev tooling (@swc/cli, glob 13.0.6 under @nestjs/cli, nodemon).
+    # 2026-12-30 (11.53.0): nodemon 3.1.15 moved to minimatch 11 and left both declarations.
     - GHSA-g3hv-75wg-m249
     - GHSA-3g3m-2fjr-6pw4
     # GHSA-qxr8-q827-836c (glob >= 13.0.5 <= 14.0.5, moderate), since 11.46.8. Verified 2026-12-01: the fix exists only
@@ -120,10 +121,10 @@ auditConfig:
     # declaration and its scope guard (tests/unit/audit-suppression-scope.spec.ts); verified 2026-12-23. If the range
     # ever reaches 13.0.6 again, `pnpm audit` turns red, which is the signal to re-argue the entry.
   unusableFixConsumers:
-    GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.1'
+    GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + glob@13.0.6 cannot use 11.0.1'
     GHSA-3g3m-2fjr-6pw4: '@nestjs/cli@11.0.24 cannot use 13.0.7, 14.0.2'
     GHSA-qxr8-q827-836c: '@nestjs/cli@11.0.24 cannot use 14.0.6'
-    GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 + glob@13.0.6 + nodemon@3.1.14 cannot use 11.0.8'
+    GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 + glob@13.0.6 cannot use 11.0.8'
 
 peerDependencyRules:
   allowedVersions:
@@ -469,7 +470,10 @@ overrides:
   # Raise it with the next release. Both are repository advisories only.
   # 2026-12-28 (nest-server 11.51.1): raised 11.0.23 -> 11.0.27, key with it. It clears GHSA-p9q2-3w37-w9wr (medium,
   # < 11.0.25). 11.0.27 (published 2026-12-26 01:35 UTC, provenance) is the newest 11.0.x past minimumReleaseAge.
-  'minimatch@>=11.0.0 <11.0.27': '11.0.27'
+  # 2026-12-30 (nest-server 11.53.0): raised 11.0.27 -> 11.0.30, key with it, as in 12.25.0. 11.0.30 (published
+  # 2026-12-28 23:01 UTC) is the newest 11.0.x past minimumReleaseAge; GHSA-j45f-28x4-x885 (low, 11.0.0 to 11.0.30)
+  # still covers it, 11.0.31 clears the hold-back on 2026-12-30 at 16:51 UTC.
+  'minimatch@>=11.0.0 <11.0.30': '11.0.30'
   # Security: js-yaml quadratic CPU consumption via YAML merge-key chains (GHSA-52cp-r559-cp3m, high, patched >=4.3.0) - dev only, transitive via @nestjs/cli>fork-ts-checker-webpack-plugin>cosmiconfig (and @compodoc/compodoc>cosmiconfig until 11.49.0)
   # Inert today. Remove once cosmiconfig requests >=4.3.0.
   # Target raised 4.3.1 -> 4.3.2 on 2026-09-14, key upper bound with it: GHSA-2883-xcg3-v3hh (high,
@@ -690,9 +694,5 @@ minimumReleaseAge: 1440
 # Cleared 2026-12-23 (11.49.0): nodemailer@10.6.7 (GHSA-2rr7-3r8j-j22f, GHSA-7j7x-qp4q-rwj3) went inert on 2026-12-14.
 # Cleared 2026-12-25 (11.49.1): nodemailer@10.6.11 (GHSA-ppgq-hq5v-jvjg) went inert on 2026-12-23.
 # Cleared 2026-12-26: the four @tus/* entries (GHSA-f992-pxwm-gwc9) went inert that day at 08:54 UTC.
-minimumReleaseAgeExclude:
-  # 2026-12-28 (nest-server 11.51.1): GHSA-66j7-cqp9-q65m (medium, <= 11.4.0: with a `service` preset such as Outlook365
-  # or Brevo, somebody on the network path gets the password by hiding STARTTLS) and GHSA-vjpc-3v99-w874 (medium: a long
-  # non-ASCII address blocks the event loop). Diff to 11.3.1 read, no dependencies, provenance from nodemailer's release
-  # workflow. Remove once older than minimumReleaseAge (2026-12-28 04:52 UTC).
-  - 'nodemailer@11.4.1'
+# Cleared 2026-12-30 (11.53.0): nodemailer@11.4.1 (GHSA-66j7-cqp9-q65m, GHSA-vjpc-3v99-w874) went inert on 2026-12-28.
+minimumReleaseAgeExclude: []

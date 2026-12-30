@@ -9,6 +9,7 @@ import { FilterInput } from '../inputs/filter.input';
 import { SortInput } from '../inputs/sort.input';
 import { ConfigService } from '../services/config.service';
 import { checkStringIds, getObjectIds } from './db.helper';
+import { containsClientPart, markClientPart } from './filter-access.helper';
 import { assignPlain, clone } from './input.helper';
 
 /** Longest pattern the REGEX filter operator accepts */
@@ -19,15 +20,20 @@ const MAX_FILTER_PATTERN_LENGTH = 500;
  * would turn a comparison into another query (`$where`, `$regex` without the limits below, `$ne`).
  */
 function assertNoOperators(field: unknown, value: unknown): void {
+  assertNoOperatorInField(field, 'Filter');
+  if (containsOperator(value)) {
+    throw new BadRequestException('Filter: the value must not contain an operator');
+  }
+}
+
+/** Refuse a field path with a part starting with `$` */
+function assertNoOperatorInField(field: unknown, context: 'Filter' | 'Sort'): void {
   if (
     String(field ?? '')
       .split('.')
       .some((part) => part.startsWith('$'))
   ) {
-    throw new BadRequestException('Filter: the field must not contain an operator');
-  }
-  if (containsOperator(value)) {
-    throw new BadRequestException('Filter: the value must not contain an operator');
+    throw new BadRequestException(`${context}: the field must not contain an operator`);
   }
 }
 
@@ -176,8 +182,9 @@ export function findFilter(options?: {
   if (!filterOptions[config.type].length) {
     // If there are no conditions, return an empty object
     filterOptions = {};
-  } else if (filterOptions[config.type].length === 1) {
-    // if there is only one condition, integrate it directly into the filter options
+  } else if (filterOptions[config.type].length === 1 && !containsClientPart(filterOptions[config.type][0])) {
+    // if there is only one condition, integrate it directly into the filter options. One that holds a condition of the
+    // client's stays an object of its own: CrudService recognizes the client's by identity, and assignPlain() copies
     const additionalProperties = filterOptions[config.type][0];
     delete filterOptions[config.type];
     assignPlain(filterOptions, additionalProperties);
@@ -295,8 +302,8 @@ export function generateFilterQuery<T = any>(
     }
   }
 
-  // Return result
-  return result;
+  // The field was chosen by the client: CrudService checks that the user may read it
+  return markClientPart(result);
 }
 
 /**
@@ -333,8 +340,9 @@ export function generateFindOptions(filterArgs: Partial<FilterArgs>, options?: {
 
   // Prepare order
   if (sort) {
-    queryOptions.sort = {};
+    queryOptions.sort = markClientPart({});
     sort.forEach((item: SortInput) => {
+      assertNoOperatorInField(item.field, 'Sort');
       queryOptions.sort[item.field] = item.order === SortOrderEnum.DESC ? -1 : 1;
     });
   }
