@@ -365,9 +365,7 @@ export abstract class CoreUserService<
           passwordResetTokenExpiresAt: null,
           // A reset is what somebody reaches for after a suspected takeover, so it must not
           // leave the attacker's session live. Clearing the refresh tokens ends every legacy
-          // session; the IAM half is `betterAuth.emailAndPassword.revokeSessionsOnPasswordReset`,
-          // which is off by default because it is a behaviour change for existing deployments —
-          // the migration guide recommends turning it on.
+          // session; the IAM sessions end below.
           //
           // Without this, "the reset now lands in both stores" would still leave the account
           // reachable with the credential the reset was meant to retire.
@@ -395,6 +393,24 @@ export abstract class CoreUserService<
             // Log but don't fail - Legacy Auth password was updated successfully
             this.userServiceLogger.warn(
               `Failed to sync password reset to IAM for ${maskEmail(dbObject.email)}: ${maskEmailsInText(error instanceof Error ? error.message : 'Unknown error')}`,
+            );
+          }
+        }
+
+        // The user's IAM sessions (12.25.0): before, a reset over this route left them signed in.
+        // Never fails the reset — the password is already written.
+        if (
+          this.options?.betterAuthUserMapper &&
+          dbObject.email &&
+          this.configService?.getFastButReadOnly('betterAuth.emailAndPassword.revokeSessionsOnPasswordReset') !== false
+        ) {
+          try {
+            await this.options.betterAuthUserMapper.revokeSessionsOfUser?.(dbObject.email);
+          } catch (error) {
+            this.userServiceLogger.error(
+              `Could not end the IAM sessions after the password reset of ${maskEmail(dbObject.email)}: ${maskEmailsInText(
+                error instanceof Error ? error.message : 'Unknown error',
+              )}`,
             );
           }
         }

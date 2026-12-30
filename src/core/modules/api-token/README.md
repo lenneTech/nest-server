@@ -195,8 +195,8 @@ it has no signed assertions.
 - **Open routes deliberately.** Never release routes that change credentials, e-mail, roles,
   memberships or tokens. The management service refuses tokens anyway.
 - **Password resets.** A reset that ends the user's sessions ends their user tokens too: the legacy
-  reset (`CoreUserService.resetPassword()`) always, the IAM reset while
-  `betterAuth.emailAndPassword.revokeSessionsOnPasswordReset` is on. With it off — and on a password
+  reset (`CoreUserService.resetPassword()`) always, the IAM reset unless
+  `betterAuth.emailAndPassword.revokeSessionsOnPasswordReset` is `false`. With `false` — and on a password
   CHANGE — user tokens survive, like personal access tokens elsewhere; after a suspected compromise
   call `revokeAllForUser(userId)`. Tenant tokens are never touched by a user's reset.
 - **Deleting a tenant.** Call `CoreTenantService.purgeTenantData(tenantId)`, which deletes the tokens

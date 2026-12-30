@@ -1,11 +1,37 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleInit, Optional } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 
+import { isDeployedEnv } from '../helpers/cookies.helper.js';
 import { IServerOptions } from '../interfaces/server-options.interface.js';
 import { ConfigService } from './config.service.js';
 
+/**
+ * The refusal of a deployment that limits by client IP without having decided its proxy chain (12.25.0). Shared with
+ * Better-Auth's own limiter, which resolves only after the instance is built.
+ */
+export class TrustProxyUndecidedError extends Error {
+  constructor(limiters: string[]) {
+    super(
+      `Refusing to start: ${limiters.join(', ')} limits by client IP, but \`trustProxy\` is not set. Behind a reverse ` +
+        'proxy every request then carries the PROXY address, so all clients share one limit: one attacker locks ' +
+        'everybody out of sign-in. Decide it in the server options: `trustProxy: 1` (or NSC__TRUST_PROXY=1) for one ' +
+        'reverse proxy in front of this app, the number of hops for more, `trustProxy: false` if nothing proxies it. ' +
+        "Express' own `app.set('trust proxy', …)` in main.ts counts as well.",
+    );
+    this.name = TrustProxyUndecidedError.name;
+  }
+}
+
 /** Express setting name — the string Express itself keys the compiled trust function off */
 const TRUST_PROXY = 'trust proxy';
+
+/** The Express application behind the adapter, or `undefined` for a non-Express adapter or without an HTTP server */
+export function expressAppOf(
+  host: HttpAdapterHost | undefined,
+): undefined | { get: (name: string) => any; set: (name: string, value: any) => void } {
+  const instance = host?.httpAdapter?.getInstance?.();
+  return typeof instance?.set === 'function' && typeof instance?.get === 'function' ? instance : undefined;
+}
 
 /**
  * Applies `ServerOptions.trustProxy` to the underlying Express app, and warns when an IP-keyed
@@ -52,7 +78,8 @@ export class CoreTrustProxyInitializer implements OnApplicationBootstrap, OnModu
   }
 
   /**
-   * Warn once at boot when a rate limiter is keyed on an IP the app cannot actually determine.
+   * Report at boot that a rate limiter is keyed on an IP the app cannot actually determine: a deployment refuses to
+   * start (12.25.0), a local environment gets a warning.
    *
    * Runs in `onApplicationBootstrap` so every `onModuleInit` — including the limiters' own
    * auto-configuration — has completed, and reads the LIVE Express setting rather than the config
@@ -71,6 +98,10 @@ export class CoreTrustProxyInitializer implements OnApplicationBootstrap, OnModu
     const app = this.getExpressApp();
     if (!app || app.get(TRUST_PROXY)) {
       return;
+    }
+
+    if (isDeployedEnv(ConfigService.getFastButReadOnly<string>('env'))) {
+      throw new TrustProxyUndecidedError(limiters);
     }
 
     this.logger.warn(
@@ -107,7 +138,6 @@ export class CoreTrustProxyInitializer implements OnApplicationBootstrap, OnModu
 
   /** The Express application, or `undefined` for a non-Express adapter */
   protected getExpressApp(): undefined | { get: (name: string) => any; set: (name: string, value: any) => void } {
-    const instance = this.httpAdapterHost?.httpAdapter?.getInstance?.();
-    return typeof instance?.set === 'function' && typeof instance?.get === 'function' ? instance : undefined;
+    return expressAppOf(this.httpAdapterHost);
   }
 }

@@ -8,6 +8,8 @@ import graphqlUploadExpress from 'graphql-upload/graphqlUploadExpress.mjs';
 import { DatabaseUnavailableFilter } from './core/common/filters/database-unavailable.filter.js';
 import { MongooseCastErrorFilter } from './core/common/filters/mongoose-cast-error.filter.js';
 import { merge } from './core/common/helpers/config.helper.js';
+import { assertDeploymentSecrets } from './core/common/helpers/deployment-secrets.helper.js';
+import { installErrorLogMasking } from './core/common/helpers/error-log.helper.js';
 import { processGraphQlUploadRequest } from './core/common/helpers/graphql-upload.helper.js';
 import { refuseWsHandshake, registerWsConnection } from './core/common/helpers/graphql-ws-connection.helper.js';
 import {
@@ -23,6 +25,8 @@ import {
   buildCorsConfig,
   isCookiesEnabled,
   isCorsDisabled,
+  defaultEnvironment,
+  isDeployedEnv,
   isExposeTokenInBodyEnabled,
 } from './core/common/helpers/cookies.helper.js';
 import {
@@ -70,6 +74,10 @@ import { CoreAuditLogModule } from './core/modules/audit-log/core-audit-log.modu
 import { isLegacyJwt } from './core/modules/better-auth/core-better-auth-token.helper.js';
 import { NoAuthRolesModule } from './core/modules/better-auth/no-auth-roles.module.js';
 import { CoreBetterAuthUserMapper } from './core/modules/better-auth/core-better-auth-user.mapper.js';
+import {
+  betterAuthRotationSecret,
+  normalizeBetterAuthSecrets,
+} from './core/modules/better-auth/core-better-auth-signing-secret.helper.js';
 import { CoreBetterAuthModule } from './core/modules/better-auth/core-better-auth.module.js';
 import { CoreBetterAuthService } from './core/modules/better-auth/core-better-auth.service.js';
 import { ErrorCodeModule } from './core/modules/error-code/error-code.module.js';
@@ -270,7 +278,7 @@ export class CoreModule implements NestModule {
 
     const config: IServerOptions = merge(
       {
-        env: 'develop',
+        env: defaultEnvironment(),
         ...(isGraphQlEnabled
           ? {
               graphQl: {
@@ -363,10 +371,38 @@ export class CoreModule implements NestModule {
     // cannot work stops the boot before anything connects.
     const throttlerConfig = resolveThrottlerConfig(config);
 
-    // Check secrets
+    // Refuse a deployment whose secrets protect nothing: public defaults, too short, or one value for two purposes
+    const betterAuthOptions = typeof config.betterAuth === 'object' ? config.betterAuth : undefined;
+    const secretWarning = assertDeploymentSecrets(
+      config,
+      betterAuthRotationSecret(
+        betterAuthOptions?.options?.secrets ?? normalizeBetterAuthSecrets(betterAuthOptions?.secrets),
+      ) ||
+        (betterAuthOptions?.options?.secret as string | undefined) ||
+        betterAuthOptions?.secret,
+      process.env,
+      !isIamOnlyMode,
+    );
+    if (secretWarning) {
+      coreModuleLogger.warn(secretWarning);
+    }
+    if (config.security?.filterFieldRestrictions === false) {
+      coreModuleLogger.warn(
+        'SECURITY WARNING: security.filterFieldRestrictions is false, so clients can filter and sort by fields they may ' +
+          'not read and find out their values that way. Remove the setting (default: true).',
+      );
+    }
+    // Errors nobody handled are logged without credentials and personal data
+    installErrorLogMasking(config.security?.maskErrorLogs !== false);
+    if (config.security?.maskErrorLogs === false) {
+      coreModuleLogger.warn(
+        'SECURITY WARNING: security.maskErrorLogs is false, so errors are logged with the values they quote: ' +
+          'credentials, e-mail addresses, stored data. Remove the setting (default: true).',
+      );
+    }
     const jwtConfig = config.jwt;
-    if (jwtConfig?.secret && jwtConfig.secret && jwtConfig.refresh && jwtConfig.refresh.secret === jwtConfig.secret) {
-      coreModuleLogger.warn('JWT secret and refresh secret are equal, this can lead to security vulnerabilities!');
+    if (!isDeployedEnv(config.env) && jwtConfig?.secret && jwtConfig.refresh?.secret === jwtConfig.secret) {
+      coreModuleLogger.warn('JWT secret and refresh secret are equal: a deployment refuses to start with them.');
     }
 
     // Set providers

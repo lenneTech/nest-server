@@ -643,10 +643,10 @@
     },
     {
       "id": "betterauth-revoke-sessions-not-wired",
-      "defect": "Not a shipped defect \u2014 a NEW option, and this proves its wiring is not vacuous. `revokeSessionsOnPasswordReset` is only worth anything if it reaches `instance.options.emailAndPassword`, where Better-Auth reads it on its three reset routes. A field that never arrives would leave a password reset silently keeping the attacker's sessions alive while the configuration says the opposite \u2014 worse than not offering the option, because the operator believes they took the precaution.",
+      "defect": "12.25.0 — a password reset kept existing sessions signed in unless the project had switched `revokeSessionsOnPasswordReset` on. The value only counts where Better-Auth reads it, in `instance.options.emailAndPassword` on its three reset routes.",
       "file": "src/core/modules/better-auth/better-auth.config.ts",
-      "find": "revokeSessionsOnPasswordReset: config.emailAndPassword?.revokeSessionsOnPasswordReset === true,",
-      "replace": "revokeSessionsOnPasswordReset: false,",
+      "find": "revokeSessionsOnPasswordReset: config.emailAndPassword?.revokeSessionsOnPasswordReset !== false,",
+      "replace": "revokeSessionsOnPasswordReset: config.emailAndPassword?.revokeSessionsOnPasswordReset === true,",
       "specs": [
         "tests/unit/better-auth-revoke-sessions-on-password-reset.spec.ts"
       ],
@@ -1709,7 +1709,7 @@
     {
       "id": "secret-columns-not-stripped",
       "defect": "12.3.1 \u2014 CheckSecurityInterceptor.removeSecrets() compared the camelCase secret names only, so a native SQL row (snake_case columns) returned by a route kept password_reset_token, verification_token, refresh_tokens, temp_tokens and api_key_encrypted.",
-      "file": "src/core/common/interceptors/check-security.interceptor.ts",
+      "file": "src/core/common/helpers/secret-fields.helper.ts",
       "find": "      keys.add(columnName(field));",
       "replace": "      void columnName;",
       "specs": [
@@ -11802,6 +11802,325 @@
       "replace": "    return isNonEmptyString(parameter, falseFunction);",
       "specs": [
         "tests/unit/input-helper-static-checks.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "deployment-secret-default-accepted",
+      "defect": "12.25.0 — a deployment started with a secret that stands in public documentation.",
+      "file": "src/core/common/helpers/deployment-secrets.helper.ts",
+      "find": "    if (isPublicSecret(value)) {",
+      "replace": "    if (!value) {",
+      "specs": [
+        "tests/unit/deployment-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "deployment-secret-reuse-accepted",
+      "defect": "12.25.0 — a deployment started with one value for two secrets, so a token of one kind verified as the other.",
+      "file": "src/core/common/helpers/deployment-secrets.helper.ts",
+      "find": "other !== undefined && other !== group",
+      "replace": "other === null",
+      "specs": [
+        "tests/unit/deployment-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "core-module-skips-secret-check",
+      "defect": "12.25.0 — the secret check only protects a project when CoreModule.forRoot() runs it.",
+      "file": "src/core.module.ts",
+      "find": "const secretWarning = assertDeploymentSecrets(\n      config,",
+      "replace": "const secretWarning = assertDeploymentSecrets(\n      { env: \"local\" },",
+      "specs": [
+        "tests/unit/deployment-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "error-log-quotes-duplicate-key",
+      "defect": "12.25.0 — a duplicate key error was logged with the value it quotes, e.g. an e-mail address.",
+      "file": "src/core/common/helpers/error-log.helper.ts",
+      "find": "  { close: '}', open: /dup key: \\{/, value: ` ${REDACTED_VALUE} ` },\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/error-log.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "error-log-keeps-attached-data",
+      "defect": "12.25.0 — an error was logged with the data attached to it: the request of an HTTP client, the parameters of a query.",
+      "file": "src/core/common/helpers/error-log.helper.ts",
+      "find": "  if (DATA_PROPERTIES.has(key) || (typeof value !== 'string' && typeof value !== 'number')) {\n    return undefined;",
+      "replace": "  if (DATA_PROPERTIES.has(key) || (typeof value !== 'string' && typeof value !== 'number')) {\n    return value;",
+      "specs": [
+        "tests/unit/error-log.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "error-log-nest-logger-unmasked",
+      "defect": "12.25.0 — an error nobody handled was logged by Nest as it was, past the masking.",
+      "file": "src/core/common/helpers/error-log.helper.ts",
+      "find": "call(this, errorForLog(message), ...rest)",
+      "replace": "call(this, message, ...rest)",
+      "specs": [
+        "tests/unit/error-log.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filter-ignores-field-restriction",
+      "defect": "12.25.0 — a filter was not checked against the @Restricted() of its field.",
+      "file": "src/core/common/helpers/filter-access.helper.ts",
+      "find": "      if (access === false) {",
+      "replace": "      if (access === false && !path) {",
+      "specs": [
+        "tests/unit/filter-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filter-ignores-nested-restriction",
+      "defect": "12.25.0 — a filter on a path into an embedded object was checked for its first field only.",
+      "file": "src/core/common/helpers/filter-access.helper.ts",
+      "find": "    owner = owner ? resolveNestedType(owner, segment) : undefined;",
+      "replace": "    owner = undefined;",
+      "specs": [
+        "tests/unit/filter-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sort-ignores-field-restriction",
+      "defect": "12.25.0 — a sort was not checked against the @Restricted() of its field.",
+      "file": "src/core/common/helpers/filter-access.helper.ts",
+      "find": "  if (isClientPart(sort)) {",
+      "replace": "  if (!query) {",
+      "specs": [
+        "tests/unit/filter-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filter-limit-on-undeclared-path",
+      "defect": "12.25.0 — the limit to the own records may name a field the model does not store; Mongoose with strictQuery drops such a condition.",
+      "file": "src/core/common/helpers/filter-access.helper.ts",
+      "find": "!isDeclared || isDeclared(path)",
+      "replace": "!isDeclared || !!path",
+      "specs": [
+        "tests/unit/filter-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "sort-accepts-operator",
+      "defect": "12.25.0 — a sort took any text as its field; filters already refused everything that is no field path.",
+      "file": "src/core/common/helpers/filter.helper.ts",
+      "find": "      assertNoOperatorInField(item.field, 'Sort');\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/filter-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "crud-find-skips-filter-restriction",
+      "defect": "12.25.0 — the reads of CrudService have to apply the field check.",
+      "file": "src/core/common/services/crud.service.ts",
+      "find": "    if (!modelClass || (!user && !context?.fromRequest)) {",
+      "replace": "    if (modelClass) {",
+      "specs": [
+        "tests/filter-field-restrictions.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "crud-converted-filter-skips-restriction",
+      "defect": "12.25.0 — a filter the project converted with filterMerge() before calling find() has to be checked like FilterArgs.",
+      "file": "src/core/common/services/crud.service.ts",
+      "find": "  ): Promise<Model[]> {\n    // If filter is not instance of FilterArgs a simple form with filterQuery and queryOptions is set\n    // and should not be processed as FilterArgs\n    if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {\n      serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });\n    }\n    if (filter && !(filter instanceof FilterArgs)) {\n      filter = this.restrictFilter(filter, serviceOptions);\n",
+      "replace": "  ): Promise<Model[]> {\n    // If filter is not instance of FilterArgs a simple form with filterQuery and queryOptions is set\n    // and should not be processed as FilterArgs\n    if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {\n      serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });\n    }\n    if (filter && !(filter instanceof FilterArgs)) {\n",
+      "specs": [
+        "tests/filter-field-restrictions.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "legacy-reset-keeps-iam-sessions",
+      "defect": "12.25.0 — a password reset over the legacy route left the IAM sessions of the user signed in.",
+      "file": "src/core/modules/user/core-user.service.ts",
+      "find": "await this.options.betterAuthUserMapper.revokeSessionsOfUser?.(dbObject.email);",
+      "replace": "await Promise.resolve();",
+      "specs": [
+        "tests/stories/password-reset-parity.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "trust-proxy-undecided-deployment-starts",
+      "defect": "12.25.0 — a deployment limiting by client IP started without having decided `trustProxy`, with one shared limit for all clients behind a proxy.",
+      "file": "src/core/common/services/core-trust-proxy.initializer.ts",
+      "find": "    if (isDeployedEnv(ConfigService.getFastButReadOnly<string>('env'))) {",
+      "replace": "    if (!app) {",
+      "specs": [
+        "tests/unit/trust-proxy.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "better-auth-client-ip-undecided-deployment-starts",
+      "defect": "12.25.0 — the same for Better-Auth's own rate limit, which is on by default in production.",
+      "file": "src/core/modules/better-auth/core-better-auth.service.ts",
+      "find": "    if (app && isDeployedEnv(ConfigService.getFastButReadOnly<string>('env'))) {",
+      "replace": "    if (app && !this.logger) {",
+      "specs": [
+        "tests/unit/better-auth-client-ip.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "crud-count-converted-filter-skips-restriction",
+      "defect": "12.25.0 — a filter converted with filterMerge() has to be checked in findAndCount(): totalCount told a client values it may not read.",
+      "file": "src/core/common/services/crud.service.ts",
+      "find": "    totalCount: number;\n  }> {\n    // If filter is not instance of FilterArgs a simple form with filterQuery and queryOptions is set\n    // and should not be processed as FilterArgs\n    if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {\n      serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });\n    }\n    if (filter && !(filter instanceof FilterArgs)) {\n      filter = this.restrictFilter(filter, serviceOptions);\n",
+      "replace": "    totalCount: number;\n  }> {\n    // If filter is not instance of FilterArgs a simple form with filterQuery and queryOptions is set\n    // and should not be processed as FilterArgs\n    if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {\n      serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });\n    }\n    if (filter && !(filter instanceof FilterArgs)) {\n",
+      "specs": [
+        "tests/filter-field-restrictions.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "crud-one-converted-filter-skips-restriction",
+      "defect": "12.25.0 — a filter converted with filterMerge() has to be checked in findOne().",
+      "file": "src/core/common/services/crud.service.ts",
+      "find": "  ): Promise<Model> {\n    // If filter is not instance of FilterArgs a simple form with filterQuery and queryOptions is set\n    // and should not be processed as FilterArgs\n    if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {\n      serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });\n    }\n    if (filter && !(filter instanceof FilterArgs)) {\n      filter = this.restrictFilter(filter, serviceOptions);\n",
+      "replace": "  ): Promise<Model> {\n    // If filter is not instance of FilterArgs a simple form with filterQuery and queryOptions is set\n    // and should not be processed as FilterArgs\n    if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {\n      serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });\n    }\n    if (filter && !(filter instanceof FilterArgs)) {\n",
+      "specs": [
+        "tests/filter-field-restrictions.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "better-auth-service-without-http-adapter",
+      "defect": "12.25.0 — the factory did not hand the HTTP adapter to CoreBetterAuthService, so the refusal for Better-Auth's own rate limit never happened in a real application.",
+      "file": "src/core/modules/better-auth/core-better-auth.module.ts",
+      "find": "return Object.assign(service, { httpAdapterHost });",
+      "replace": "return service;",
+      "specs": [
+        "tests/unit/better-auth-client-ip.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "deployment-secret-env-example-accepted",
+      "defect": "12.25.0 — the placeholder .env.example publishes passed the secret check, because `_` is a word character.",
+      "file": "src/core/common/helpers/deployment-secrets.helper.ts",
+      "find": "/change[-_ ]?(me|this|it)(?![a-z])/i",
+      "replace": "/change[-_ ]?(me|this|it)\\b/i",
+      "specs": [
+        "tests/unit/deployment-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "deployment-secret-unused-jwt-refused",
+      "defect": "12.25.0 — a jwt.secret nothing reads stopped a deployment without the legacy auth.",
+      "file": "src/core.module.ts",
+      "find": "      !isIamOnlyMode,\n    );",
+      "replace": "      true,\n    );",
+      "specs": [
+        "tests/unit/deployment-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "deployment-secret-absent-better-auth-skipped",
+      "defect": "12.25.0 — without `betterAuth` in the configuration Better-Auth runs and signs with jwt.*, and the secret check looked at neither.",
+      "file": "src/core/common/helpers/deployment-secrets.helper.ts",
+      "find": "(config.betterAuth ?? true)",
+      "replace": "config.betterAuth",
+      "specs": [
+        "tests/unit/deployment-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "default-environment-ignores-node-env",
+      "defect": "12.25.0 — a configuration without `env` was a deployment even with NODE_ENV=local.",
+      "file": "src/core.module.ts",
+      "find": "env: defaultEnvironment(),",
+      "replace": "env: 'develop',",
+      "specs": [
+        "tests/unit/deployment-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "find-filter-copies-combined-client-filter",
+      "defect": "12.25.0 — merging a single combined filter copied it, and the copies were no longer known as chosen by the client.",
+      "file": "src/core/common/helpers/filter.helper.ts",
+      "find": "!containsClientPart(filterOptions[config.type][0])",
+      "replace": "!(filterOptions[config.type][0] as any).singleField",
+      "specs": [
+        "tests/unit/filter-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filter-whole-object-ignores-undecorated-restriction",
+      "defect": "12.25.0 — comparing a nested object as a whole looked at @UnifiedField() fields only.",
+      "file": "src/core/common/helpers/filter-access.helper.ts",
+      "find": "...getUnifiedFieldKeys(owner), ...getRestrictedKeys(owner)",
+      "replace": "...getUnifiedFieldKeys(owner)",
+      "specs": [
+        "tests/unit/filter-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filter-whole-object-ignores-class-restriction",
+      "defect": "12.25.0 — comparing an object of a restricted class without declared fields was allowed.",
+      "file": "src/core/common/helpers/filter-access.helper.ts",
+      "find": "if (resolveReadAccess(getRestricted(owner), options.user) !== true) {",
+      "replace": "if (!owner) {",
+      "specs": [
+        "tests/unit/filter-access.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "error-log-keeps-validation-values",
+      "defect": "12.25.0 — a Mongoose validation error was logged with the values it refused.",
+      "file": "src/core/common/helpers/error-log.helper.ts",
+      "find": "validationMessage(error) ?? String(",
+      "replace": "String(",
+      "specs": [
+        "tests/unit/error-log.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "jwt-redaction-quadratic",
+      "defect": "12.25.0 — masking tokens tried every `eyJ` of a text to its end: a 16 KB request path blocked the process for 135 ms.",
+      "file": "src/core/common/helpers/logging.helper.ts",
+      "find": "(?<![\\w-])(?=[\\w-]+\\.[\\w-]{6,}\\.[\\w-]{4,})([\\w-]*?)(eyJ",
+      "replace": "()(eyJ",
+      "specs": [
+        "tests/unit/error-log.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "iam-reset-keeps-legacy-sessions",
+      "defect": "12.25.0 — a password reset over IAM left the legacy sessions of the user signed in.",
+      "file": "src/core/modules/better-auth/core-better-auth.module.ts",
+      "find": "        await this.revokeLegacySessionsAfterPasswordReset(user);\n",
+      "replace": "",
+      "specs": [
+        "tests/stories/password-reset-parity.e2e-spec.ts"
       ],
       "driverSpecific": false
     }

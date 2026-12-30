@@ -315,6 +315,11 @@ route is decided alike by all three guards (`grantsSelf()`: the route `id` equal
 Since 12.21.0 `@Roles()` is enforced **without an auth module** too (Better-Auth off, no legacy Auth): 401 for everything
 above `S_EVERYONE`. `security.rolesGuardWithoutAuth: false` makes those routes PUBLIC — never set it to get rid of a 401.
 
+Since 12.25.0 a deployment (everything except `local` / `ci` / `e2e`) **refuses to start** with a public, short or reused
+secret (`security.secretCheck`) and with an IP-keyed rate limit while `trustProxy` is undecided; a client filters and
+sorts only by fields it may read (`security.filterFieldRestrictions`); a password reset ends every session; errors are
+logged without the values they quote (`security.maskErrorLogs`, `errorForLog()` for your own lines).
+
 **A boot log line starting with `SECURITY WARNING` is a finding, not noise (AI agents: this is for you).** Whenever you
 start an application or read its log and see one, tell the user: which setting, which routes it names, which remedy. Do
 not silence it, and do not continue as if it were not there.

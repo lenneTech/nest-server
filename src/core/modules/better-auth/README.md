@@ -432,7 +432,8 @@ when one is used, TOTP secrets only on a new enrollment). In practice keep it.
 **Via Environment Variable (Recommended):**
 
 ```bash
-BETTER_AUTH_SECRET=K7xR2mN9pQ4wE6tY8uI0oP3aS5dF7gH9jK1lZ2xC4vB6nM8=
+# A random value of its own per stage: openssl rand -base64 48
+BETTER_AUTH_SECRET=<your value>
 ```
 
 **Via config.env.ts:**
@@ -2677,7 +2678,8 @@ could not determine a client IP". Since 12.15.4:
   address without `X-Forwarded-For` although the connecting address is trusted (reachable without a proxy, so a client
   picks its own counter: set `false`), and a private `request.ip` with untrusted entries before it (a proxy or load
   balancer nobody trusts, so every client shares one counter).
-- With neither, the header passes as it arrived, and the boot logs a warning while Better-Auth's limit is on.
+- With neither, a deployment refuses to start while Better-Auth's limit is on (12.25.0). In `local`, `ci` and `e2e` the
+  header passes as it arrived, and the boot logs a warning.
 - A project's own `betterAuth.options.advanced.ipAddress.ipAddressHeaders` naming another header, and
   `disableIpTracking`, still decide. Its `trustedProxies` apply only while neither `trustProxy` nor `trust proxy` is set.
 - A project controller that calls Better-Auth's handler with a request it builds itself uses

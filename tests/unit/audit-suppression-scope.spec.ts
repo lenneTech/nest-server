@@ -29,10 +29,10 @@ const ROOT = join(__dirname, '../..');
  * (`unusableFixConsumers` in `pnpm-workspace.yaml`, re-tested by `check:overrides`). GHSA-3g3m-2fjr-6pw4 (glob, via
  * rimraf) was the second until 2026-11-09, when rimraf 6.1.4 moved to glob 14:
  *
- * - GHSA-g3hv-75wg-m249 (minimatch): dev tooling only (nodemon, @swc/cli). Until 2026-11-19 it reached production
- *   through ts-morph's `@ts-morph/common`, guarded here in the `prodVia` form; @ts-morph/common 0.29.1 moved to
+ * - GHSA-g3hv-75wg-m249 (minimatch): dev tooling only (@swc/cli; nodemon until 3.1.15). Until 2026-11-19 it reached
+ *   production through ts-morph's `@ts-morph/common`, guarded here in the `prodVia` form; @ts-morph/common 0.29.1 moved to
  *   minimatch 11, so no vulnerable minimatch (< 11) may appear in the production tree at all any more.
- * - GHSA-c859-jr93-m5j4 (minimatch, since 2026-12-02, owner decision 2026-11-15): the same two dev tools, fixed only
+ * - GHSA-c859-jr93-m5j4 (minimatch, since 2026-12-02, owner decision 2026-11-15): the same dev tool, fixed only
  *   in 11.0.8. Every production parent is on minimatch 11.0.9, so no minimatch up to 11.0.7 may appear there.
  *
  * Empty from 2026-10-24 until then. GHSA-vfj7-8cjw-p6xm (braces, via nodemon / npm-watch > chokidar@3)

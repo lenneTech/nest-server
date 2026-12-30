@@ -4,7 +4,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfigService } from '../../src/core/common/services/config.service';
-import { CoreTrustProxyInitializer } from '../../src/core/common/services/core-trust-proxy.initializer';
+import { CoreTrustProxyInitializer, TrustProxyUndecidedError } from '../../src/core/common/services/core-trust-proxy.initializer';
 
 import type { INestApplication } from '@nestjs/common';
 import type { IServerOptions } from '../../src/core/common/interfaces/server-options.interface';
@@ -150,6 +150,33 @@ describe('CoreTrustProxyInitializer', () => {
       expect(
         await warningsFor({ auth: { rateLimit: { max: 10 } }, trustProxy: false } as Partial<IServerOptions>),
       ).toEqual([]);
+    });
+
+    /**
+     * @regression   12.25.0 — a deployment that limits by client IP without having decided its proxy chain started
+     *   with a warning, and one client could then use up everybody's sign-in attempts.
+     * @seen-failing Only warn in onApplicationBootstrap() of
+     *   src/core/common/services/core-trust-proxy.initializer.ts — registered as mutation
+     *   `trust-proxy-undecided-deployment-starts` in tests/regression-mutations.json.
+     */
+    it('refuses to start a deployment that has not decided it', async () => {
+      const limited = { auth: { rateLimit: { max: 10 } }, env: 'production' } as Partial<IServerOptions>;
+
+      await expect(createApp(limited)).rejects.toThrow(TrustProxyUndecidedError);
+      await expect(createApp({ ...limited, env: 'develop' })).rejects.toThrow('auth.rateLimit');
+
+      app = await createApp({ ...limited, trustProxy: false });
+      await app.close();
+      app = await createApp({ ...limited, auth: undefined });
+    });
+
+    it('accepts a trust proxy set in main.ts on a deployment', async () => {
+      initConfig({ auth: { rateLimit: { max: 10 } }, env: 'production' } as Partial<IServerOptions>);
+      const moduleRef = await Test.createTestingModule({ providers: [CoreTrustProxyInitializer] }).compile();
+      app = moduleRef.createNestApplication();
+      app.getHttpAdapter().getInstance().set('trust proxy', 1);
+
+      await expect(app.init()).resolves.toBeDefined();
     });
 
     it('stays quiet when no IP-keyed rate limiter is enabled', async () => {

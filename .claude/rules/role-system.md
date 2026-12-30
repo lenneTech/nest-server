@@ -300,6 +300,18 @@ rule is therefore: *if a nested field must be protected, declare its type.*
 field for callers who may not see it (correct), and an INPUT carrying one now throws 403 where it was
 previously accepted. Audit nested `@Restricted` before upgrading.
 
+## Filtering and sorting need the right to read (12.25.0)
+
+A client may filter and sort only by fields `@Restricted()` lets it read; `CrudService.find()` / `findOne()` /
+`findAndCount()` check the fields that came from `FilterArgs` (`security.filterFieldRestrictions`, default on). A field
+readable on certain records only (`S_CREATOR`, `S_SELF`, `memberOf`) limits the result to those records.
+
+| Do | Never |
+|----|-------|
+| Pass `FilterArgs`, or the result of `filterMerge()`, to the service as it is | Copy a converted query into a new object (`{ ...filterQuery }`): the copy is no longer recognized as the client's |
+| Put conditions of the server into `filterMerge(args, { … })` — they are not checked | Build a client's filter by hand from request data |
+| Call `this.restrictFilter(query, serviceOptions)` before `aggregate()`, `distinct()` or a direct model query | Hand a client's filter to those unchecked |
+
 ## Tenant context on non-HTTP transports (11.35.0)
 
 Every tenant decision the framework makes reads `RequestContext` (AsyncLocalStorage), which
@@ -539,7 +551,7 @@ checked again
 | Trigger | When |
 |---------|------|
 | `CoreTenantGuard.invalidateUser()` / `invalidateTenant()` / `invalidateAll()` (also when received from another replica), `CoreUserService.setRoles()`, an `update()` touching `roles` / `verified` / `emailVerified`, the legacy password reset | at once |
-| Better-Auth deleting a session (sign-out, revoked session, reset with `revokeSessionsOnPasswordReset`) — through `wsSessionRevocationPlugin()`, a plugin so a project's own `options.databaseHooks` cannot displace it | at once |
+| Better-Auth deleting a session (sign-out, revoked session, password reset, unless `revokeSessionsOnPasswordReset: false`) — through `wsSessionRevocationPlugin()`, a plugin so a project's own `options.databaseHooks` cannot displace it | at once |
 | anything nobody invalidated (a membership edited in the database, an expired session) | before the next event or operation once the last check is older than `graphQl.subscriptionRevalidationMs` (30 s) |
 
 A connection whose rights CHANGED — in either direction — is closed with **4403**, which the

@@ -313,6 +313,33 @@ export function isLocalEnv(env?: string): boolean {
 }
 
 /**
+ * Whether the application runs as a deployment: every environment that is not {@link isLocalEnv}. The configured `env`
+ * decides, else `NODE_ENV`; neither of them set counts as local, as in `getEnvironmentConfig()`, and so does `test`
+ * under a test runner. Without one, `test` is a deployed stage.
+ *
+ * @since 12.25.0
+ */
+export function isDeployedEnv(env?: string, processEnv: NodeJS.ProcessEnv = process.env): boolean {
+  const name = env ?? processEnv.NODE_ENV;
+  const underTestRunner = name === 'test' && !!(processEnv.VITEST || processEnv.JEST_WORKER_ID);
+  return name !== undefined && !underTestRunner && !isLocalEnv(name);
+}
+
+/**
+ * The `env` of a configuration that names none: `NODE_ENV` where it says local (`local`, `ci`, `e2e`; `test` under a test
+ * runner is `local`), `develop`, a deployed stage, otherwise. An environment nobody named stays protected.
+ *
+ * @since 12.25.0
+ */
+export function defaultEnvironment(processEnv: NodeJS.ProcessEnv = process.env): string {
+  const name = processEnv.NODE_ENV;
+  if (name === undefined || isDeployedEnv(undefined, processEnv)) {
+    return 'develop';
+  }
+  return isLocalEnv(name) ? name.trim().toLowerCase() : 'local';
+}
+
+/**
  * The hostname label stripped from `baseUrl` to derive `appUrl`.
  */
 const API_HOST_LABEL = 'api.';
