@@ -262,7 +262,10 @@ describe('MongooseCastErrorFilter (e2e)', () => {
       const body: any = await testHelper.rest('/cast-probe/internal/broken-reference', { statusCode: 500 });
 
       expect(body).toEqual({ message: 'Internal server error', statusCode: 500 });
-      expect(logged.some((line) => line.includes(SERVER_SIDE_BROKEN_ID))).toBe(true);
+      // Named by error and path; the value itself is masked (`security.maskErrorLogs`)
+      const line = logged.find((entry) => entry.includes('CastError')) ?? '';
+      expect(line).toContain('at path "_id"');
+      expect(logged.join('\n')).not.toContain(SERVER_SIDE_BROKEN_ID);
     });
 
     it('over GraphQL: neither a 404 nor a 400', async () => {
