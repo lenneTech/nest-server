@@ -1,39 +1,17 @@
 /**
- * `betterAuth.emailAndPassword.revokeSessionsOnPasswordReset` — the opt-in that ends the sessions
- * which already existed when the user resets their password.
+ * `betterAuth.emailAndPassword.revokeSessionsOnPasswordReset`: a password reset ends the sessions that already existed.
  *
- * WHY IT IS A FIRST-CLASS FIELD AND NOT JUST `options`
- * ----------------------------------------------------
- * Because a named field is validated (`=== true`, so a JSON-env string does not enable a
- * sign-out-everywhere behaviour), typed, and discoverable — none of which `options` offers.
+ * On by default since 12.25.0. A reset is what somebody reaches for after a takeover, and until then the attacker's
+ * session outlived it. Only an explicit `false` switches it off: a near-miss from the environment (`'false'`, `'yes'`)
+ * keeps the safe value.
  *
- * It used to be for a harsher reason: `config.options` was merged with a SHALLOW spread, so an
- * `options.emailAndPassword` REPLACED the whole block including the scrypt `password.hash` /
- * `password.verify` pair, and every credential in the database stopped verifying with nothing said
- * at boot. `emailAndPassword` is deep-merged now, with `password` re-applied as the base, so that
- * particular trap is closed — the last test in this file pins the merge that closes it. The field
- * stays first-class on its own merits.
+ * The instance is built with a fake MongoDB `db`: `betterAuth()` only wraps the adapter at construction time, so this
+ * stays a pure unit test.
  *
- * WHY OFF BY DEFAULT
- * ------------------
- * It is a behaviour change for an existing deployment: after a reset the user is signed out
- * everywhere, including on the devices they still hold. Worth choosing, not worth inflicting on
- * upgrade — hence `=== true`, which also means a truthy-but-not-`true` value from a JSON env
- * (`NSC__*`) does not silently enable it.
- *
- * The instance is built with a fake MongoDB `db`: `betterAuth()` only wraps the adapter at
- * construction time, so this stays a pure unit test — same approach as
- * `better-auth-secure-cookies.spec.ts`.
- *
- * @regression   11.36.0 — not a shipped defect but a new option, and this proves the wiring is not
- *   vacuous: a field that never reaches `instance.options` would leave a reset silently keeping the
- *   attacker's session alive while the config says otherwise, which is worse than not offering the
- *   option at all.
- * @seen-failing Hard-code `revokeSessionsOnPasswordReset: false` in the `emailAndPassword` block of
- *   `src/core/modules/better-auth/better-auth.config.ts` — registered as mutation
- *   `betterauth-revoke-sessions-not-wired` in `tests/regression-mutations.json`. Only the
- *   enabled case goes red; every default/off case stays green, so the failure is the wiring and not
- *   a broken fixture.
+ * @regression   12.25.0 — existing sessions survived a password reset unless a project switched the option on.
+ * @seen-failing Read the option as an opt-in again in the `emailAndPassword` block of
+ *   src/core/modules/better-auth/better-auth.config.ts — registered as mutation
+ *   `betterauth-revoke-sessions-not-wired` in tests/regression-mutations.json.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -58,35 +36,24 @@ function buildEmailAndPassword(config: Record<string, unknown>): Record<string, 
 }
 
 describe('betterAuth.emailAndPassword.revokeSessionsOnPasswordReset', () => {
-  it('is off when nothing is configured — an upgrade does not change behaviour', () => {
-    expect(buildEmailAndPassword({}).revokeSessionsOnPasswordReset).toBe(false);
+  it('is on when nothing is configured', () => {
+    expect(buildEmailAndPassword({}).revokeSessionsOnPasswordReset).toBe(true);
   });
 
-  it('is off when emailAndPassword is configured but the flag is not', () => {
-    // The neighbouring keys must not drag it in.
+  it('is on when emailAndPassword is configured without the flag', () => {
     const block = buildEmailAndPassword({ emailAndPassword: { disableSignUp: true } });
 
-    expect(block.revokeSessionsOnPasswordReset).toBe(false);
+    expect(block.revokeSessionsOnPasswordReset).toBe(true);
     expect(block.disableSignUp).toBe(true);
   });
 
-  it('reaches the Better-Auth instance when enabled', () => {
-    // The property under test. Better-Auth reads exactly this key on its reset routes; if the
-    // framework never forwards it, the config is decoration.
-    expect(buildEmailAndPassword({ emailAndPassword: { revokeSessionsOnPasswordReset: true } })
-      .revokeSessionsOnPasswordReset).toBe(true);
-  });
+  it('is off on an explicit false only', () => {
+    const configured = (value: unknown) =>
+      buildEmailAndPassword({ emailAndPassword: { revokeSessionsOnPasswordReset: value } }).revokeSessionsOnPasswordReset;
 
-  it('stays off on an explicit false', () => {
-    expect(buildEmailAndPassword({ emailAndPassword: { revokeSessionsOnPasswordReset: false } })
-      .revokeSessionsOnPasswordReset).toBe(false);
-  });
-
-  it('stays off on a truthy value that is not exactly true', () => {
-    // `NSC__*` and NEST_SERVER_CONFIG carry JSON, and a hand-written `"true"` is a string. Enabling
-    // a sign-out-everywhere behaviour on a near-miss would be the wrong direction to guess in.
-    expect(buildEmailAndPassword({ emailAndPassword: { revokeSessionsOnPasswordReset: 'yes' } })
-      .revokeSessionsOnPasswordReset).toBe(false);
+    expect(configured(false)).toBe(false);
+    expect(configured(true)).toBe(true);
+    expect(configured('false')).toBe(true);
   });
 
   it('does not disturb the scrypt password pair', () => {

@@ -7,9 +7,10 @@ import {
   NestModule,
   OnModuleInit,
   Optional,
+  Provider,
   Type,
 } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, HttpAdapterHost } from '@nestjs/core';
 import { getConnectionToken } from '../../common/persistence/mongo/mongoose-compat.js';
 import type { Connection } from 'mongoose';
 
@@ -796,20 +797,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
           provide: BETTER_AUTH_COOKIE_DOMAIN,
           useFactory: () => this.resolvedCookieDomain,
         },
-        // CoreBetterAuthService needs to be a factory that explicitly depends on BETTER_AUTH_INSTANCE
-        // to ensure proper initialization order
-        {
-          inject: [BETTER_AUTH_INSTANCE, BETTER_AUTH_CONFIG, getConnectionToken(), BETTER_AUTH_COOKIE_DOMAIN],
-          provide: CoreBetterAuthService,
-          useFactory: (
-            authInstance: BetterAuthInstance | null,
-            resolvedConfig: IBetterAuth | null,
-            connection: Connection,
-            cookieDomain: string | undefined,
-          ) => {
-            return new CoreBetterAuthService(authInstance, connection, resolvedConfig, undefined, cookieDomain);
-          },
-        },
+        this.serviceProvider(),
         CoreBetterAuthUserMapper,
         CoreBetterAuthMiddleware,
         CoreBetterAuthApiMiddleware,
@@ -826,6 +814,34 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
         CoreBetterAuthChallengeService,
         this.getResolverClass(),
       ],
+    };
+  }
+
+  /**
+   * CoreBetterAuthService as a factory that explicitly depends on BETTER_AUTH_INSTANCE, to ensure proper initialization
+   * order
+   */
+  private static serviceProvider(): Provider {
+    return {
+      inject: [
+        BETTER_AUTH_INSTANCE,
+        BETTER_AUTH_CONFIG,
+        getConnectionToken(),
+        BETTER_AUTH_COOKIE_DOMAIN,
+        { optional: true, token: HttpAdapterHost },
+      ],
+      provide: CoreBetterAuthService,
+      useFactory: (
+        authInstance: BetterAuthInstance | null,
+        resolvedConfig: IBetterAuth | null,
+        connection: Connection,
+        cookieDomain: string | undefined,
+        httpAdapterHost?: HttpAdapterHost,
+      ) => {
+        const service = new CoreBetterAuthService(authInstance, connection, resolvedConfig, undefined, cookieDomain);
+        // Nest injects no properties into what a factory returns; without the host the service cannot see Express
+        return Object.assign(service, { httpAdapterHost });
+      },
     };
   }
 
@@ -900,7 +916,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
    */
   /**
    * Revoke the user's API tokens after an IAM password reset — only when the reset also ends the
-   * user's sessions (`betterAuth.emailAndPassword.revokeSessionsOnPasswordReset`). A no-op without
+   * user's sessions (`betterAuth.emailAndPassword.revokeSessionsOnPasswordReset`, on unless `false`). A no-op without
    * `apiTokens`. Never fails the reset: the credential is already written, so a failure is reported,
    * not thrown. `protected` so a project can decide differently.
    */
@@ -908,8 +924,8 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
     user: { email?: string; id?: string } | undefined,
   ): Promise<void> {
     const revokeSessions =
-      this.configServiceInstance?.getFastButReadOnly('betterAuth.emailAndPassword.revokeSessionsOnPasswordReset') ===
-      true;
+      this.configServiceInstance?.getFastButReadOnly('betterAuth.emailAndPassword.revokeSessionsOnPasswordReset') !==
+      false;
     if (!revokeSessions || (!user?.email && !user?.id)) {
       return;
     }
@@ -921,6 +937,26 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
     } catch (error) {
       this.logger.error(
         `Could not revoke the API tokens after a password reset: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /**
+   * End the user's legacy sessions after an IAM password reset (12.25.0), under the same setting as the API tokens. A
+   * legacy refresh token is stored on the user and Better-Auth knows nothing of it. Never fails the reset.
+   */
+  protected static async revokeLegacySessionsAfterPasswordReset(user: { id?: string } | undefined): Promise<void> {
+    const revokeSessions =
+      this.configServiceInstance?.getFastButReadOnly('betterAuth.emailAndPassword.revokeSessionsOnPasswordReset') !==
+      false;
+    if (!revokeSessions || !user?.id) {
+      return;
+    }
+    try {
+      await this.userMapperInstance?.revokeLegacySessionsOfUser?.(user.id);
+    } catch (error) {
+      this.logger.error(
+        `Could not end the legacy sessions after a password reset: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -983,6 +1019,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
         // in all but lifetime, and left alive it keeps the credential the reset was meant to retire
         // working. Before the legacy mirror below, which returns early on IAM-only deployments.
         await this.revokeApiTokensAfterPasswordReset(user);
+        await this.revokeLegacySessionsAfterPasswordReset(user);
 
         // Mirror the new password into the legacy bcrypt store, so a deployment running
         // Legacy Auth next to IAM does not keep the OLD password valid on the legacy path
@@ -1199,20 +1236,7 @@ export class CoreBetterAuthModule implements NestModule, OnModuleInit {
           provide: BETTER_AUTH_COOKIE_DOMAIN,
           useFactory: () => this.resolvedCookieDomain,
         },
-        // CoreBetterAuthService needs to be a factory that explicitly depends on BETTER_AUTH_INSTANCE
-        // to ensure proper initialization order
-        {
-          inject: [BETTER_AUTH_INSTANCE, BETTER_AUTH_CONFIG, getConnectionToken(), BETTER_AUTH_COOKIE_DOMAIN],
-          provide: CoreBetterAuthService,
-          useFactory: (
-            authInstance: BetterAuthInstance | null,
-            resolvedConfig: IBetterAuth | null,
-            connection: Connection,
-            cookieDomain: string | undefined,
-          ) => {
-            return new CoreBetterAuthService(authInstance, connection, resolvedConfig, undefined, cookieDomain);
-          },
-        },
+        this.serviceProvider(),
         CoreBetterAuthUserMapper,
         CoreBetterAuthMiddleware,
         CoreBetterAuthApiMiddleware,

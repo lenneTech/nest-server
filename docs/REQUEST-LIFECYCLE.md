@@ -68,7 +68,7 @@ Modern OAuth-compatible authentication with plugin architecture:
 | **Email Verification** | Configurable email verification flow |
 | **Sign-Up Validation** | Custom validation hooks for registration |
 | **Path Guard** | `CoreBetterAuthPathGuardMiddleware`, the first middleware under the Better-Auth base path (always registered): a path with a `.` / `..` segment (also `%2e`-encoded), a backslash, an encoded `/` / `\` or a `#` is refused with 400 (`#LTNS_0305`) before the rate limiter, the controller routes or the forwarding read it. Every check there reads the path as sent while Better-Auth routes the resolved one, so without the guard `/iam/callback/../sign-in/email` was skipped by the limiter as a callback and ran as a sign-in (12.3.0) |
-| **Rate Limiting** | Per-endpoint rate limits (`betterAuth.rateLimit`, configurable). Counters live behind a `RateLimitStore`: `RedisRateLimitStore` when `redis` is configured, so `max` is enforced **exactly across replicas** instead of `max × replicas`; otherwise the process-local `InMemoryRateLimitStore` as before. `check()` / `reset()` / `clear()` are **async** since 11.33.0. On a Redis outage it degrades to the in-memory counter and logs once per transition — never a 500, never "allowed". Counters are keyed on `request.ip`, which Express derives from `X-Forwarded-For` only as far as `trust proxy` allows — set `trustProxy` (§ServerOptions) behind a reverse proxy or every client resolves to the proxy and shares ONE bucket; unset with a limiter enabled logs a boot warning |
+| **Rate Limiting** | Per-endpoint rate limits (`betterAuth.rateLimit`, configurable). Counters live behind a `RateLimitStore`: `RedisRateLimitStore` when `redis` is configured, so `max` is enforced **exactly across replicas** instead of `max × replicas`; otherwise the process-local `InMemoryRateLimitStore` as before. `check()` / `reset()` / `clear()` are **async** since 11.33.0. On a Redis outage it degrades to the in-memory counter and logs once per transition — never a 500, never "allowed". Counters are keyed on `request.ip`, which Express derives from `X-Forwarded-For` only as far as `trust proxy` allows — set `trustProxy` (§ServerOptions) behind a reverse proxy or every client resolves to the proxy and shares ONE bucket; unset with a limiter enabled, a deployment refuses to start (12.25.0) and `local` / `ci` / `e2e` log a boot warning |
 | **Cross-Subdomain Cookies** | Automatic cookie domain configuration |
 | **Organization / Multi-Tenant** | Teams and organization management (plugin) |
 | **3 Registration Patterns** | Zero-config, overrides parameter, or manual (`autoRegister: false`) |
@@ -114,6 +114,8 @@ JWT-based authentication for existing projects:
 | **Response Filter Interceptor** | Enforces `@Restricted()` field-level access |
 | **Translation Interceptor** | Applies `_translations` based on `Accept-Language` |
 | **CastError Filter** | `MongooseCastErrorFilter` (`APP_FILTER`, 11.42.16): a malformed id from a route parameter answers 404, one from the query string or an update/filter body 400, instead of an unhandled 500 (a create body raises `ValidationError` and stays a 500); a cast failure on a value the request does not contain stays a 500. See "Malformed ids: 404 / 400, not 500" below |
+| **Error log masking** | What Nest and the framework's filters log for an error carries no credentials and no quoted values (12.25.0, `security.maskErrorLogs`, `errorForLog()`); response and thrown error stay as they are |
+| **Deployment checks** | Every environment except `local` / `ci` / `e2e` refuses to start with a public, short or reused secret (`security.secretCheck`) and with an IP-keyed rate limit while `trustProxy` is undecided (12.25.0) |
 | **Database Unavailable Filter** | `DatabaseUnavailableFilter` (`APP_FILTER`, 12.16.0): an error that means the database is unreachable (restart, step-down, reset connection) answers 503 `ErrorCode.DATABASE_UNAVAILABLE`, with `Retry-After` where repeating is safe, wherever it was thrown; the authentication layer rethrows such errors instead of reading them as "no session". See "Database outages: 503, not 401 or 500" below |
 | **Secret Fields Removal** | Configurable fallback removal of password, tokens, etc. |
 | **RequestContext** | `AsyncLocalStorage`-based context for current user in Mongoose hooks. `fromRequest` (11.42.0) marks a context created for a CLIENT operation (HTTP middleware, GraphQL WebSocket), so service-level checks such as `assertTenantRole()` tell an anonymous request apart from system work |
@@ -130,7 +132,7 @@ JWT-based authentication for existing projects:
 | Feature | Description |
 |---------|-------------|
 | **CrudService** | Abstract CRUD with `process()` pipeline (input/output security) |
-| **Filtering** | `FilterArgs` with comparison operators (`eq`, `ne`, `gt`, `in`, `contains`, etc.) |
+| **Filtering** | `FilterArgs` with comparison operators (`eq`, `ne`, `gt`, `in`, `contains`, etc.). Fields the caller may not read are refused in filter and sort, owner-readable ones limit the result to the caller's records (12.25.0, `security.filterFieldRestrictions`) |
 | **Pagination** | `PaginationArgs` with `limit`/`offset`, returns `PaginationInfo` |
 | **Sorting** | `SortInput` with `ASC`/`DESC` |
 | **Population** | `@GraphQLPopulate()` for automatic relation loading |
@@ -1566,6 +1568,14 @@ export class User extends CorePersistenceModel {
 }
 ```
 
+#### Filtering and sorting (12.25.0+)
+
+`CrudService.find()`, `findOne()` and `findAndCount()` check the fields a client filters and sorts by against the same
+restrictions: **403** (401 for an anonymous requester) for a field the caller may not read, and a result limited to the
+caller's own records for one readable through `S_CREATOR`, `S_SELF` or `memberOf`. Conditions the server adds
+(`filterMerge(args, { … })`), `force` and work outside a request are not checked. Before a client's filter goes to
+`aggregate()` or a model, call `this.restrictFilter(query, serviceOptions)`.
+
 #### Nested data: only a DECLARED type is enforced (11.35.0+)
 
 The check recurses, but it can only find metadata for a nested value whose class it knows. An embedded
@@ -1869,6 +1879,9 @@ All security features are configured in `config.env.ts` under the `security` key
 |-------------|------|---------|-------------|
 | `security.responseModelInterceptor` | `boolean \| { debug }` | `true` | Plain → Model auto-conversion |
 | `security.translateResponseInterceptor` | `boolean` | `true` | Auto translation application |
+| `security.filterFieldRestrictions` | `boolean` | `true` | Filter and sort only by readable fields (12.25.0) |
+| `security.maskErrorLogs` | `boolean` | `true` | Errors logged without credentials and quoted values (12.25.0) |
+| `security.secretCheck` | `boolean \| { allow }` | `true` | Refuse to start a deployment with weak secrets (12.25.0) |
 | `security.secretFields` | `string[]` | `['password', ...]` | Global secret field removal list, added to the defaults; each field is also stripped under its SQL column name (`password_reset_token`, 12.3.1) |
 | `security.checkSecurityInterceptor.removeSecretFields` | `boolean` | `true` | Fallback secret removal |
 

@@ -25,6 +25,8 @@
  * The unit spec tests/unit/system-setup-http-init.spec.ts covers `production`, `staging` and unknown names.
  */
 
+import { randomBytes } from 'node:crypto';
+
 import { Logger, Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -69,12 +71,20 @@ async function bootSetupApp(suffix: string, overrides: { env: string; systemSetu
   const config = onOwnPostgresDatabase(
     {
       ...envConfig,
+      // A deployed environment refuses to start with the default secrets of the e2e configuration
+      betterAuth: { ...(envConfig.betterAuth as object), secret: randomBytes(32).toString('hex') },
       env: overrides.env,
       // The e2e configuration captures mail in the Hub, which CoreHubModule refuses in a deployed environment such
       // as `develop`; the setup story does not need the Hub at all
       hub: false,
+      jwt: {
+        ...envConfig.jwt,
+        refresh: { ...envConfig.jwt?.refresh, secret: randomBytes(32).toString('hex') },
+        secret: randomBytes(32).toString('hex'),
+      },
       mongoose: { ...envConfig.mongoose, uri: deriveTestDbUri(`setup-${suffix}`) },
       systemSetup: overrides.systemSetup ?? {},
+      trustProxy: false,
     },
     sql,
   );
@@ -206,7 +216,11 @@ describe('Story: System Setup HTTP init - deployed environment opened with `http
   });
 
   it('reports the HTTP init as available without a token', async () => {
-    expect(await status(setup)).toMatchObject({ httpInitEnabled: true, httpInitTokenRequired: false, needsSetup: true });
+    expect(await status(setup)).toMatchObject({
+      httpInitEnabled: true,
+      httpInitTokenRequired: false,
+      needsSetup: true,
+    });
   });
 
   it('creates the initial admin', async () => {
@@ -359,7 +373,9 @@ describe('Story: System Setup - a failure after the user was created', () => {
    */
   it('removes the partially created user, so setup stays possible', async () => {
     const mapper = setup.app.get(CoreBetterAuthUserMapper, { strict: false });
-    const sync = vi.spyOn(mapper, 'linkOrCreateUser').mockRejectedValueOnce(new Error('forced failure after createUser'));
+    const sync = vi
+      .spyOn(mapper, 'linkOrCreateUser')
+      .mockRejectedValueOnce(new Error('forced failure after createUser'));
     const errors: string[] = [];
     vi.spyOn(Logger.prototype, 'error').mockImplementation(((message: unknown) => {
       errors.push(String(message));

@@ -17,6 +17,7 @@ import {
 import { RoleEnum } from '../../common/enums/role.enum.js';
 import type { LockStore } from '../../common/persistence/lock-store.interface.js';
 import { isLocalEnv } from '../../common/helpers/cookies.helper.js';
+import { maskEmail } from '../../common/helpers/logging.helper.js';
 import type { ISystemSetupInitialAdmin } from '../../common/interfaces/server-options.interface.js';
 import { ConfigService } from '../../common/services/config.service.js';
 import { legacyCredentialAccountIssuer } from '../better-auth/core-better-auth-account-issuer.helper.js';
@@ -189,7 +190,7 @@ export class CoreSystemSetupService implements OnApplicationBootstrap, OnApplica
         name: initialAdmin.name,
         password: initialAdmin.password,
       });
-      this.logger.log(`Auto-created initial admin on startup: ${result.email}`);
+      this.logger.log(`Auto-created initial admin on startup: ${maskEmail(result.email)}`);
     } catch (error) {
       // The claim is released by createInitialAdmin() itself, which is the only place
       // that takes it — so a replica that crashed mid-creation cannot block setup on
@@ -600,7 +601,7 @@ export class CoreSystemSetupService implements OnApplicationBootstrap, OnApplica
         linkCredential: interrupted.linkCredential,
       });
       this.logger.warn(
-        `Finished an interrupted initial-admin setup for ${input.email}: the previous attempt was stopped before ` +
+        `Finished an interrupted initial-admin setup for ${maskEmail(input.email)}: the previous attempt was stopped before ` +
           `it completed (${interrupted.linkCredential ? 'no login account' : 'no admin role'}).`,
       );
       return 'done';
@@ -609,7 +610,7 @@ export class CoreSystemSetupService implements OnApplicationBootstrap, OnApplica
         await this.releaseInitialAdminSetupClaim();
       }
       this.logger.error(
-        `Finishing the interrupted initial-admin setup for ${input.email} failed ` +
+        `Finishing the interrupted initial-admin setup for ${maskEmail(input.email)} failed ` +
           `(${error instanceof Error ? error.message : 'Unknown error'}); the next start tries again.`,
       );
       return 'failed';
@@ -624,7 +625,7 @@ export class CoreSystemSetupService implements OnApplicationBootstrap, OnApplica
   protected scheduleInterruptedSetupRetry(initialAdmin: ISystemSetupInitialAdmin): void {
     const delayMs = INITIAL_ADMIN_CLAIM_STALE_AFTER_MS + INTERRUPTED_SETUP_RETRY_MARGIN_MS;
     this.logger.warn(
-      `An interrupted initial-admin setup for ${initialAdmin.email} was found, but the claim of the previous attempt ` +
+      `An interrupted initial-admin setup for ${maskEmail(initialAdmin.email)} was found, but the claim of the previous attempt ` +
         `is still held; trying again in ${Math.ceil(delayMs / 60_000)} minutes.`,
     );
     clearTimeout(this.interruptedSetupRetry);
@@ -642,7 +643,7 @@ export class CoreSystemSetupService implements OnApplicationBootstrap, OnApplica
       if ((await this.resumeInterruptedInitialAdmin(initialAdmin)) === 'claimed') {
         const claim = await this.setupClaimLocation();
         this.logger.error(
-          `The interrupted initial-admin setup for ${initialAdmin.email} is still blocked by the claim in ` +
+          `The interrupted initial-admin setup for ${maskEmail(initialAdmin.email)} is still blocked by the claim in ` +
             `${claim.where}. If no other instance is setting up, ${claim.remedy} and restart.`,
         );
       }
@@ -668,10 +669,12 @@ export class CoreSystemSetupService implements OnApplicationBootstrap, OnApplica
   ): Promise<void> {
     try {
       await context.internalAdapter.deleteUser(iamUserId);
-      this.logger.warn(`Initial admin creation failed; the partially created user ${email} was removed again`);
+      this.logger.warn(
+        `Initial admin creation failed; the partially created user ${maskEmail(email)} was removed again`,
+      );
     } catch (error) {
       this.logger.error(
-        `Initial admin creation failed and the partially created user ${email} could not be removed ` +
+        `Initial admin creation failed and the partially created user ${maskEmail(email)} (id ${iamUserId}) could not be removed ` +
           `(${error instanceof Error ? error.message : 'Unknown error'}). Remove that user and its accounts from ` +
           '"users" and "account", otherwise initial setup stays refused because a user exists.',
       );
@@ -834,7 +837,7 @@ export class CoreSystemSetupService implements OnApplicationBootstrap, OnApplica
 
       await this.finishInitialAdmin(context, iamUser, input, normalizedPassword, { linkCredential: true });
 
-      this.logger.log(`Initial admin user created: ${input.email}`);
+      this.logger.log(`Initial admin user created: ${maskEmail(input.email)}`);
 
       return {
         email: input.email,

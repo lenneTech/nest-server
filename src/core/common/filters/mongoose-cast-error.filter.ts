@@ -12,6 +12,7 @@ import type { Error as MongooseError } from 'mongoose';
 
 import { ErrorCode } from '../../modules/error-code/error-codes.js';
 import { abortSentResponse } from '../helpers/client-gone.helper.js';
+import { errorForLog, errorTextForLog } from '../helpers/error-log.helper.js';
 import { optionalMongoPackages } from '../persistence/mongo/mongo-packages.js';
 import { QueryCastError } from '../persistence/sql/sql-errors.js';
 
@@ -290,7 +291,7 @@ export class MongooseCastErrorFilter implements ExceptionFilter {
    */
   protected toHttpException(exception: CastFailure, origin: 'identifier' | 'input'): HttpException {
     MongooseCastErrorFilter.logger.debug(
-      `Cast failed on a value from the request (${origin === 'identifier' ? 404 : 400}): ${exception.message}`,
+      `Cast failed on a value from the request (${origin === 'identifier' ? 404 : 400}): ${errorTextForLog(exception.message)}`,
     );
     if (origin === 'identifier') {
       return new NotFoundException(ErrorCode.RESOURCE_NOT_FOUND);
@@ -313,6 +314,6 @@ export class MongooseCastErrorFilter implements ExceptionFilter {
         .status(HttpStatus.INTERNAL_SERVER_ERROR)
         .json({ statusCode: HttpStatus.INTERNAL_SERVER_ERROR, message: 'Internal server error' });
     }
-    MongooseCastErrorFilter.unknownErrorLogger.error(exception);
+    MongooseCastErrorFilter.unknownErrorLogger.error(errorForLog(exception));
   }
 }

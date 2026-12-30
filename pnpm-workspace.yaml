@@ -36,8 +36,9 @@ allowBuilds:
 # decision, DEV-3899), re-verified 2026-11-09 (nest-server 12.8.4): the fix exists only in the new major (minimatch
 # 11.0.1, released 2026-10-27). @nestjs/cli 12.0.12 and glob 14 (via rimraf 6.1.4) moved to minimatch 11, and so did
 # @ts-morph/common 0.29.1 (2026-11-16, via ts-morph 28.0.0, the Permissions module's scanner) — re-verified
-# 2026-11-19: no vulnerable minimatch is left in the production tree. The consumers left are dev tooling, each on its
-# newest release without it — nodemon 3.1.14 needs ^10, @swc/cli 0.8.2 needs ^9. An override across the major is
+# 2026-11-19: no vulnerable minimatch is left in the production tree. nodemon 3.1.15 moved to minimatch 11 on
+# 2026-12-28. The consumer left is dev tooling on its newest release: @swc/cli 0.8.2 needs ^9 (re-verified
+# 2026-12-30). An override across the major is
 # ruled out by the fixed-target rule, and minimatch 11 removed `makeRe()` and `Minimatch#regexp`. Every path matches
 # patterns the DEVELOPER writes (CLI file arguments), never request input.
 # Re-verify when any of these consumers releases a version on minimatch 11 — the guard reports it as RE-TEST.
@@ -45,17 +46,17 @@ allowBuilds:
 #
 # GHSA-c859-jr93-m5j4 (minimatch >= 7.4.0 <= 11.0.7, moderate: the output of `minimatch.escape()` matches more or less
 # than the literal it escaped). Owner decision 2026-11-15 ("as GHSA-g3hv"), applied 2026-12-02 when the global
-# advisory database listed it (2026-12-01). Fixed only in 11.0.8; the same two dev tools hold the copies below it,
-# each on its newest release: @swc/cli 0.8.2 (minimatch ^9) and nodemon 3.1.14 (^10). Neither calls
-# `minimatch.escape()`; both match file names against patterns the developer writes (checked in their lib/).
+# advisory database listed it (2026-12-01). Fixed only in 11.0.8; the same dev tool holds the copy below it
+# on its newest release: @swc/cli 0.8.2 (minimatch ^9). It does not call `minimatch.escape()` and matches file names
+# against patterns the developer writes (checked in its lib/). nodemon left with 3.1.15 (2026-12-28, minimatch ^11).
 # No production path: every other parent is on minimatch 11.0.9. Re-verify as for GHSA-g3hv.
 auditConfig:
   ignoreGhsas:
     - GHSA-g3hv-75wg-m249
     - GHSA-c859-jr93-m5j4
   unusableFixConsumers:
-    GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + nodemon@3.1.14 cannot use 11.0.1'
-    GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 + nodemon@3.1.14 cannot use 11.0.8'
+    GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 cannot use 11.0.1'
+    GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 cannot use 11.0.8'
 
 # Security overrides — ONLY entries that change the resolved tree. Empty from 12.1.0 to 12.9.3; i18next 26 from 12.10.0
 # to 12.19.4. @compodoc/compodoc left in 12.20.0 (owner decision 2026-12-23: only the local `pnpm run docs` used it, no
@@ -67,8 +68,8 @@ auditConfig:
 # exact-pins ws 8.23.0 itself; two fresh resolves with and without the entry gave the identical package set and the
 # same audit (verified 2026-11-30); back since 12.15.5 for two newer advisories (below). minimatch 11 -> 11.0.9
 # (12.10.0 to 12.10.1) left in 12.11.0: @nestjs/cli 12.0.15 exact-pins 11.0.9 itself; two fresh resolves with and
-# without the entry gave the identical package set. The minimatch 10.x copies (dev tooling) stay: GHSA-c859-jr93-m5j4
-# has no 10.x fix and is declared in auditConfig (since 2026-12-02).
+# without the entry gave the identical package set. No minimatch 10.x is left since nodemon 3.1.15; the 9.x
+# copy under @swc/cli (dev tooling) stays, its two advisories are declared in auditConfig.
 #
 # They do NOT reach consumers of the published package: `overrides:` is honoured only for the ROOT
 # project of an install. A green `pnpm audit` here says nothing about a consumer's tree, which is why
@@ -132,7 +133,11 @@ overrides:
   # 11.0.31: a crafted pattern blocks the process; a repository advisory only) still covers it; 11.0.31 appeared on this
   # day, and no consumer here takes a pattern from outside. Raise it with the next release. @nestjs/cli 12.1.0 still
   # exact-pins 11.0.10.
-  'minimatch@>=11.0.0 <11.0.28': '11.0.28'
+  # 2026-12-30 (nest-server 12.25.0): raised 11.0.28 -> 11.0.30, key with it, for the same reason. 11.0.30 (published
+  # 2026-12-28 23:01 UTC) is the newest 11.0.x past minimumReleaseAge; GHSA-j45f-28x4-x885 still covers it, 11.0.31
+  # clears the hold-back on 2026-12-30 at 16:51 UTC. Fresh resolves: a single 11.0.30 with this entry, 11.0.28 next to it
+  # with the old key, 11.0.10 next to it without any.
+  'minimatch@>=11.0.0 <11.0.30': '11.0.30'
   # GHSA-rx28-c24h-x234 (high: an incomplete message sent in fragments keeps a large backing buffer alive per fragment,
   # memory exhaustion) and GHSA-w7p6-25gg-jppr (high: timed frames trigger an uncaught TypeError that ends the process),
   # both ws >= 8.0.0 < 8.23.2, patched 8.23.2 (published 2026-12-09 20:45 UTC); repository advisories only, not in
@@ -151,7 +156,8 @@ overrides:
   # (published 2026-12-18 17:26 UTC); repository advisories only on 2026-12-23. Reachable before authentication through
   # the WebSocket upgrade, like the two above. @nestjs/graphql 14.3.0 (published 2026-12-22) exact-pins ws 8.23.1, so
   # the entry stays after that bump too. Confirmed with 14.3.0 in 12.20.1 (2026-12-23): a fresh resolve without the
-  # entry adds ws@8.23.1 next to the declared 8.23.4, with it a single ws@8.23.4 resolves.
+  # entry adds ws@8.23.1 next to the declared 8.23.4, with it a single ws@8.23.4 resolves. Re-verified 2026-12-30; the
+  # newest @nestjs/graphql, 14.3.2, still exact-pins 8.23.1.
   'ws@>=8.0.0 <8.23.4': '8.23.4'
   # GHSA-j5fj-rhc3-x72w (medium, graphql-tag < 2.13.0, patched 2.13.0, published 2026-12-10; a repository advisory only,
   # not in GitHub's global database on 2026-12-11, so `pnpm audit` does not report it): `gql` builds its cache key by
@@ -163,7 +169,7 @@ overrides:
   # copies a document instead of stripping `loc` in place, exports unchanged. Two fresh resolves with and without the
   # entry differ in graphql-tag alone (2.12.7 -> 2.13.0). Remove once @nestjs/graphql pins graphql-tag >= 2.13.0.
   # Verified 2026-12-11. Re-verified 2026-12-23 (nest-server 12.20.1): @nestjs/graphql 14.3.0 still exact-pins 2.12.7,
-  # and two fresh resolves differ in graphql-tag alone again.
+  # and two fresh resolves differ in graphql-tag alone again. Re-verified 2026-12-30; 14.3.2 still exact-pins 2.12.7.
   'graphql-tag@>=2.0.0 <2.13.0': '2.13.0'
 
 # Supply-chain hold-back: never resolve a version published less than a day ago, so a compromised

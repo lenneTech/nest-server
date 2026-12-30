@@ -65,7 +65,7 @@ the SQL expiry sweep; nothing relies on them for correctness.
 
 The tracker is `request.ip`, which Express derives from `X-Forwarded-For` only as far as `trustProxy` allows. Behind
 Caddy, nginx or an ingress without `trustProxy`, every request arrives from the proxy and **all clients share one
-bucket** — the boot warns about exactly that. Trusting more hops than exist lets a client pick a fresh bucket per
+bucket** — a deployment that has not decided `trustProxy` therefore refuses to start (12.25.0), locally the boot warns. Trusting more hops than exist lets a client pick a fresh bucket per
 request. IPv6 addresses are counted by their /64 (`ipv6SubnetPrefix`).
 
 ## Reading the headers from another origin

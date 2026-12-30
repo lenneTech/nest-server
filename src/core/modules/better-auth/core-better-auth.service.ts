@@ -8,6 +8,7 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
 import { InjectConnection } from '../../common/persistence/mongo/mongoose-compat.js';
 import {
   freshSessionMiddleware,
@@ -24,6 +25,7 @@ import type { Connection } from 'mongoose';
 
 import {
   isCookiesEnabled,
+  isDeployedEnv,
   isExposeTokenInBodyEnabled,
   shouldConvertSessionTokenToJwt,
 } from '../../common/helpers/cookies.helper.js';
@@ -32,6 +34,7 @@ import { isQueryableString } from '../../common/helpers/input.helper.js';
 import { maskEmail, maskToken } from '../../common/helpers/logging.helper.js';
 import { type IBetterAuth, ICookiesConfig } from '../../common/interfaces/server-options.interface.js';
 import { ConfigService } from '../../common/services/config.service.js';
+import { expressAppOf, TrustProxyUndecidedError } from '../../common/services/core-trust-proxy.initializer.js';
 import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper.js';
 import { ErrorCode } from '../error-code/error-codes.js';
 import { resolveBetterAuthCookiePrefix } from './better-auth-cookie-prefix.helper.js';
@@ -229,6 +232,11 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
     this.config = this.resolvedConfig || this.configService?.get<IBetterAuth>('betterAuth') || {};
   }
 
+  /** A property, so a subclass with its own constructor keeps it. The factories of CoreBetterAuthModule set it. */
+  @Optional()
+  @Inject(HttpAdapterHost)
+  protected readonly httpAdapterHost?: HttpAdapterHost;
+
   /**
    * Boot steps for the better-auth integration.
    *
@@ -268,6 +276,7 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
   async onApplicationBootstrap(): Promise<void> {
     await this.prepareOpenApiSchema();
     this.startExpirySweep();
+    this.warnSurvivingSessions();
     await this.warnUndecidedClientIp();
     await this.checkStoredSecretsDecrypt();
     await this.startJwksRotation();
@@ -502,13 +511,12 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
   }
 
   /**
-   * Warns once at boot when Better-Auth's own rate limit runs (on by default in production) while `trustProxy` is not
-   * set (12.15.4). nest-server then forwards `X-Forwarded-For` as it arrived (`betterAuthForwardedFor()`), and
+   * Reports at boot that Better-Auth's own rate limit runs (on by default in production) while `trustProxy` is not set:
+   * a warning (12.15.4), and since 12.25.0 a deployment behind Express refuses to start. nest-server then forwards `X-Forwarded-For` as it arrived (`betterAuthForwardedFor()`), and
    * Better-Auth takes a client IP from it only when it holds exactly one address: behind a proxy that appends to the
    * header, and for requests reaching the API without one (server-side rendering over an internal URL), every client
    * shares one counter per path. Nothing in the request path shows that, so the first symptom would be users refused
-   * with 429. Silent when the project set `advanced.ipAddress` itself; a project that sets Express' `trust proxy` in
-   * `main.ts` (not through `trustProxy`) is not visible here and can ignore the line.
+   * with 429. Silent when the project set `advanced.ipAddress` itself or Express' `trust proxy` in `main.ts`.
    */
   protected async warnUndecidedClientIp(): Promise<void> {
     if (!this.isEnabled() || ConfigService.getFastButReadOnly('trustProxy') !== undefined) {
@@ -528,6 +536,13 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
     } catch {
       return;
     }
+    const app = expressAppOf(this.httpAdapterHost);
+    if (app?.get('trust proxy')) {
+      return;
+    }
+    if (app && isDeployedEnv(ConfigService.getFastButReadOnly<string>('env'))) {
+      throw new TrustProxyUndecidedError(["Better-Auth's own rate limit"]);
+    }
     this.logger.warn(
       "Better-Auth's own rate limit is active and `trustProxy` is not set: Better-Auth takes the client IP from " +
         'X-Forwarded-For only when that header holds exactly one address. Behind a proxy that appends to it, and for ' +
@@ -536,6 +551,19 @@ export class CoreBetterAuthService implements OnApplicationBootstrap, OnModuleDe
         'verification mails. Set `trustProxy` to the number of proxy hops in front of this app (e.g. `trustProxy: 1`), ' +
         'or `trustProxy: false` if nothing proxies it: nest-server then hands Better-Auth request.ip.',
     );
+  }
+
+  /** `revokeSessionsOnPasswordReset: false` leaves whoever took an account over signed in after the reset (12.25.0) */
+  protected warnSurvivingSessions(): void {
+    const options = (this.getInstance() as null | { options?: { emailAndPassword?: Record<string, unknown> } })?.options
+      ?.emailAndPassword;
+    if (this.isEnabled() && options?.enabled !== false && options?.revokeSessionsOnPasswordReset === false) {
+      this.logger.warn(
+        'SECURITY WARNING: betterAuth.emailAndPassword.revokeSessionsOnPasswordReset is false, so existing sessions ' +
+          'and API tokens survive a password reset: whoever took an account over stays signed in. Remove the setting ' +
+          '(default: true).',
+      );
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

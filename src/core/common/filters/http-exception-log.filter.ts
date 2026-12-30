@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 
 import { abortSentResponse } from '../helpers/client-gone.helper.js';
+import { errorForLog, errorTextForLog } from '../helpers/error-log.helper.js';
 import { ConfigService } from '../services/config.service.js';
 
 import type { HttpExceptionLogSetting, IHttpExceptionLogOptions } from '../interfaces/server-options.interface.js';
@@ -252,7 +253,7 @@ export class HttpExceptionLogFilter implements ExceptionFilter {
       return;
     }
     const line = this.logLine(exception, host);
-    exceptionLogger.debug(mode === 'stack' && exception.stack ? `${line}\n${exception.stack}` : line);
+    exceptionLogger.debug(mode === 'stack' && exception.stack ? `${line}\n${errorForLog(exception).stack}` : line);
   }
 
   /**
@@ -274,7 +275,7 @@ export class HttpExceptionLogFilter implements ExceptionFilter {
     }
     const message = NEST_ROUTE_NOT_FOUND.test(exception.message)
       ? ''
-      : `: ${clean(exception.message, MESSAGE_MAX_LENGTH)}`;
+      : `: ${clean(errorTextForLog(exception.message), MESSAGE_MAX_LENGTH)}`;
     return `HTTP ${exception.getStatus()} ${req ? this.requestTarget(req) : '- -'}${field}${message}`;
   }
 

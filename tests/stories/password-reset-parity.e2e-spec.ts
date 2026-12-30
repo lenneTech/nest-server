@@ -361,6 +361,59 @@ describe('Story: Password reset parity (Legacy + IAM)', () => {
     }
   }
 
+  /**
+   * @regression   12.25.0 — a reset over the legacy route left the user's Better-Auth sessions signed in, whatever
+   *   `revokeSessionsOnPasswordReset` said, and a reset over IAM did so by default.
+   * @seen-failing Skip revokeSessionsOfUser() in resetPassword() of src/core/modules/user/core-user.service.ts —
+   *   registered as mutation `legacy-reset-keeps-iam-sessions` in tests/regression-mutations.json.
+   */
+  for (const path of [RESET_PATHS[0], RESET_PATHS[1]]) {
+    it(`ends the sessions that existed before a reset via ${path.name}`, async () => {
+      const email = generateTestEmail(`sessions-${path.name.split(' ')[0]}`);
+      await createParallelUser(email, 'OldSession123!');
+      const signIn = await testHelper.rest('/iam/sign-in/email', {
+        method: 'POST',
+        payload: { email, password: 'OldSession123!' },
+      });
+      const token = signIn?.token || signIn?.data?.token;
+      const user = await iamDb.findUser({ email });
+      expect(await iamDb.findUserSession(user!.id), 'precondition: a session exists').toBeTruthy();
+      await testHelper.rest(`/users/${user!.id}`, { statusCode: 200, token });
+
+      await path.run(email, 'NewSession456!');
+
+      expect(await iamDb.findUserSession(user!.id)).toBeNull();
+      await testHelper.rest(`/users/${user!.id}`, { statusCode: 401, token });
+    });
+  }
+
+  /**
+   * @regression   12.25.0 — a reset over IAM left the user's legacy sessions signed in: the refresh token stands on the
+   *   user, where Better-Auth does not look.
+   * @seen-failing Skip revokeLegacySessionsAfterPasswordReset() in onPasswordReset of
+   *   src/core/modules/better-auth/core-better-auth.module.ts — registered as mutation
+   *   `iam-reset-keeps-legacy-sessions` in tests/regression-mutations.json.
+   */
+  for (const path of [RESET_PATHS[0], RESET_PATHS[1]]) {
+    it(`ends the legacy sessions that existed before a reset via ${path.name}`, async () => {
+      const email = generateTestEmail(`legacy-sessions-${path.name.split(' ')[0]}`);
+      await createParallelUser(email, 'OldLegacy123!');
+      const signIn = await testHelper.rest('/auth/signin', {
+        method: 'POST',
+        payload: { email, password: 'OldLegacy123!' },
+        statusCode: 201,
+      });
+      const user = await iamDb.findUser({ email });
+      expect(Object.keys(user!.refreshTokens ?? {}), 'precondition: a legacy session exists').toHaveLength(1);
+      await testHelper.rest(`/users/${user!.id}`, { statusCode: 200, token: signIn.token });
+
+      await path.run(email, 'NewLegacy456!');
+
+      expect(Object.keys((await iamDb.findUser({ email }))!.refreshTokens ?? {})).toEqual([]);
+      await testHelper.rest(`/users/${user!.id}`, { statusCode: 401, token: signIn.token });
+    });
+  }
+
   // =================================================================================================================
   // The fixture claim, made falsifiable
   // =================================================================================================================

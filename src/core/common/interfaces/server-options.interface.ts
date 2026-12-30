@@ -4252,6 +4252,22 @@ export interface IServerOptions {
     stringCookiesOnly?: boolean;
 
     /**
+     * Log errors without credentials and personal data: what Nest logs for an error nobody handled (REST and GraphQL),
+     * the lines of `HttpExceptionLogFilter`, `DatabaseUnavailableFilter` and `MongooseCastErrorFilter`. Masked are the
+     * values a database quotes (`dup key: { … }`), e-mail addresses, tokens, passwords and URL credentials; data attached
+     * to the error (`keyValue`, `parameters`, a request) is left out. Message, stack frames, codes and the names of
+     * index, table and column stay. The response and the error a filter receives do not change.
+     *
+     * For log lines of your own: `errorForLog(error)`, `errorTextForLog(text)`.
+     *
+     * `false` logs errors as they are, and every boot logs a `SECURITY WARNING`.
+     *
+     * @default true
+     * @since 12.25.0
+     */
+    maskErrorLogs?: boolean;
+
+    /**
      * Answer a Mongoose `CastError` caused by the client as a client error instead of a 500.
      * See @lenne.tech/nest-server/src/core/common/filters/mongoose-cast-error.filter.ts
      *
@@ -4457,6 +4473,38 @@ export interface IServerOptions {
     routeRoles?: IRouteRolesConfig;
 
     /**
+     * Let a client filter and sort only by fields it may read: `CrudService.find()`, `findOne()` and `findAndCount()`
+     * check the fields of `FilterArgs` against the `@Restricted()` of the model and refuse others with 403 (401 without
+     * a user). A field readable on certain records only (`S_CREATOR`, `S_SELF`, `memberOf`) limits the result to those
+     * records. Fields of `security.secretFields` are refused for everybody. Conditions the server builds itself,
+     * `force` and work outside a request are not checked.
+     *
+     * SECURITY: `false` lets clients find out values the response leaves out, by filtering or sorting for them. Every
+     * boot then logs a `SECURITY WARNING`.
+     *
+     * @default true
+     * @since 12.25.0
+     */
+    filterFieldRestrictions?: boolean;
+
+    /**
+     * Refuse to start a deployment (every environment except `local`, `ci`, `e2e`) whose secrets protect nothing: a
+     * publicly known default, one shorter than 32 characters, or one value for two purposes. Checked are `jwt.secret`,
+     * `jwt.refresh.secret`, the secret Better-Auth signs with, `ai.encryptionSecret`, `ai.mcp.oauthSecret`,
+     * `apiTokens.encryptionKey`, `sync.cursorSecret` and `SECRETS_ENCRYPTION_KEY`, each only while it is in use. The
+     * last five may share one key.
+     *
+     * `{ allow: ['ai.encryptionSecret'] }` accepts single settings, for a secret that cannot be changed before the data
+     * it encrypted is entered again.
+     *
+     * SECURITY: `false` accepts all of them. Accepted findings are named in a `SECURITY WARNING` at every boot.
+     *
+     * @default true
+     * @since 12.25.0
+     */
+    secretCheck?: boolean | { allow?: string | string[] };
+
+    /**
      * Global list of field names that should always be removed from responses.
      * This is a fallback safety net applied after all other security checks.
      * Takes precedence over checkSecurityInterceptor.secretFields if both are set.
@@ -4649,8 +4697,9 @@ export interface IServerOptions {
    * — i.e. AFTER your `main.ts` runs. A configured value therefore takes precedence over an
    * `app.set('trust proxy', …)` of your own.
    *
-   * When this is unset and an IP-keyed rate limiter (`auth.rateLimit` / `betterAuth.rateLimit` / `throttler`) is
-   * enabled, the framework logs a warning at boot naming the shared-bucket consequence.
+   * When this is unset and an IP-keyed rate limiter is on (`auth.rateLimit` / `betterAuth.rateLimit` / `throttler`, or
+   * Better-Auth's own, which `NODE_ENV=production` switches on), a deployment refuses to start (12.25.0); `local`, `ci`
+   * and `e2e` log a warning. Any value decides it, `false` included.
    *
    * @default false (Express default — the forwarded chain is not trusted)
    * @since 11.33.0
@@ -5869,15 +5918,16 @@ interface IBetterAuthBase {
      * taken over, so leaving the older sessions alive defeats the point: the
      * attacker keeps theirs and the new password changes nothing for them.
      *
-     * Left off by default because it is a behaviour change for existing
-     * deployments — a reset then signs the user out everywhere, including on
-     * the devices they still hold.
+     * On unless set to `false` (before 12.25.0: off unless `true`): a reset
+     * signs the user out everywhere, including on the devices they still hold,
+     * and ends their API tokens. Applies to a reset over the legacy route
+     * (`/users/password/reset`) as well. `false` logs a `SECURITY WARNING` at
+     * every boot.
      *
      * Passed through to better-auth's native
      * `emailAndPassword.revokeSessionsOnPasswordReset`. Prefer this named field
-     * over `options.emailAndPassword`: it is validated (`=== true`, so a JSON
-     * env string cannot enable a sign-out-everywhere behaviour), typed and
-     * discoverable.
+     * over `options.emailAndPassword`: only a boolean `false` switches it off,
+     * it is typed and discoverable.
      *
      * Until 11.36.1 the reason was harsher — `options` was spread SHALLOWLY, so
      * an `options.emailAndPassword` replaced the whole block including the
@@ -5885,7 +5935,7 @@ interface IBetterAuthBase {
      * the database stopped verifying. `emailAndPassword` is deep-merged now,
      * with `password` re-applied as the base, so that trap is closed.
      *
-     * @default false
+     * @default true
      * @since 11.36.0
      */
     revokeSessionsOnPasswordReset?: boolean;
