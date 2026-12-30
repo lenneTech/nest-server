@@ -4,8 +4,9 @@
  * @regression   12.25.0 — a deployment started with the public fallback secrets of `config.env.ts`, with a short one or
  *   with one secret for access and refresh tokens; only the last case was logged at all.
  * @seen-failing Mutations `deployment-secret-default-accepted`, `deployment-secret-env-example-accepted`,
- *   `deployment-secret-reuse-accepted`, `deployment-secret-unused-jwt-refused`, `default-environment-ignores-node-env`
- *   and `core-module-skips-secret-check` in tests/regression-mutations.json.
+ *   `deployment-secret-reuse-accepted`, `deployment-secret-unused-jwt-refused`,
+ *   `deployment-secret-absent-better-auth-skipped`, `default-environment-ignores-node-env` and
+ *   `core-module-skips-secret-check` in tests/regression-mutations.json.
  */
 import { readFileSync } from 'node:fs';
 
@@ -153,6 +154,13 @@ describe('CoreModule.forRoot()', () => {
     const jwt = { secret: 'SECRET_OR_PRIVATE_KEY_PROD' };
     expect(CoreModule.forRoot(config({ betterAuth: { secret: A }, jwt }))).toBeDefined();
     expect(() => CoreModule.forRoot(config({ betterAuth: {}, jwt }))).toThrow('jwt.secret');
+  });
+
+  it('counts an absent betterAuth as on without the legacy auth, as CoreModule does', () => {
+    // Long enough for Better-Auth to fall back to it, and written down in config.env.ts
+    const jwt = { refresh: { secret: 'SECRET_OR_PRIVATE_KEY_DEV_REFRESH' } };
+    expect(() => CoreModule.forRoot(config({ betterAuth: undefined, jwt }))).toThrow('jwt.refresh.secret');
+    expect(CoreModule.forRoot(config({ betterAuth: { enabled: false }, jwt }))).toBeDefined();
   });
 
   it('takes the environment from NODE_ENV when the configuration names none', () => {

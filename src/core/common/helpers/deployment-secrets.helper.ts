@@ -63,12 +63,15 @@ export function findDeploymentSecretProblems(
   const mcp = asObject(ai?.mcp);
   const usesSharedKey = [config.ai, config.apiTokens, config.sync].some(isSwitchedOn);
 
-  const jwt = legacyAuth || (isSwitchedOn(config.betterAuth) && !betterAuthSecret) ? config.jwt : undefined;
+  // As CoreModule decides it: without the legacy auth Better-Auth is on unless it is switched off, so an absent
+  // `betterAuth` counts as on; beside the legacy auth it has to be configured
+  const usesBetterAuth = isSwitchedOn(legacyAuth ? config.betterAuth : (config.betterAuth ?? true));
+  const jwt = legacyAuth || (usesBetterAuth && !betterAuthSecret) ? config.jwt : undefined;
 
   const signing: [string, unknown][] = [
     ['jwt.secret', jwt?.secret || jwt?.secretOrPrivateKey],
     ['jwt.refresh.secret', jwt?.refresh?.secret || jwt?.refresh?.secretOrPrivateKey],
-    ['betterAuth.secret', isSwitchedOn(config.betterAuth) ? betterAuthSecret : undefined],
+    ['betterAuth.secret', usesBetterAuth ? betterAuthSecret : undefined],
   ];
   const encryption: [string, unknown][] = [
     ['ai.encryptionSecret', isSwitchedOn(config.ai) ? ai?.encryptionSecret : undefined],

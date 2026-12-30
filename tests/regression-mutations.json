@@ -12037,6 +12037,17 @@
       "driverSpecific": false
     },
     {
+      "id": "deployment-secret-absent-better-auth-skipped",
+      "defect": "12.25.0 — without `betterAuth` in the configuration Better-Auth runs and signs with jwt.*, and the secret check looked at neither.",
+      "file": "src/core/common/helpers/deployment-secrets.helper.ts",
+      "find": "(config.betterAuth ?? true)",
+      "replace": "config.betterAuth",
+      "specs": [
+        "tests/unit/deployment-secrets.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "default-environment-ignores-node-env",
       "defect": "12.25.0 — a configuration without `env` was a deployment even with NODE_ENV=local.",
       "file": "src/core.module.ts",
