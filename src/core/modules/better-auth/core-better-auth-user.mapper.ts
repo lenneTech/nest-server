@@ -18,8 +18,10 @@ const scryptPromise = (password: string, salt: string, keylen: number, options: 
 
 import { RoleEnum } from '../../common/enums/role.enum';
 import { rethrowDatabaseOutage } from '../../common/helpers/database-outage.helper';
+import { revalidateWsConnectionsOf } from '../../common/helpers/graphql-ws-connection.helper';
 import { maskEmail } from '../../common/helpers/logging.helper';
 import { legacyCredentialAccountIssuer } from './core-better-auth-account-issuer.helper';
+import { jwtSessionEnded } from './core-better-auth-jwt-session.cache';
 
 /**
  * Interface for Better-Auth session user
@@ -483,6 +485,48 @@ export class CoreBetterAuthUserMapper {
       this.logger.error(`Error syncing password to IAM: ${error instanceof Error ? error.message : 'Unknown error'}`);
       return false;
     }
+  }
+
+  /**
+   * Ends every Better-Auth session of a user (11.53.0), for a password reset over the legacy route: the sessions are
+   * gone from the store, their JWTs stop working and open WebSockets are checked again. The IAM reset does the same
+   * through Better-Auth itself.
+   *
+   * @returns how many sessions ended
+   */
+  async revokeSessionsOfUser(userEmail: string): Promise<number> {
+    if (!this.connection) {
+      return 0;
+    }
+    const user = await this.connection.collection('users').findOne({ email: userEmail });
+    if (!user) {
+      return 0;
+    }
+    const sessions = this.connection.collection('session');
+    // The ids first: a JWT names its session, and the cached answer for it has to be dropped
+    const ofUser = { userId: { $in: [user._id, String(user._id)] as any[] } };
+    const ended = await sessions.find(ofUser, { projection: { _id: 1 } }).toArray();
+    const { deletedCount } = await sessions.deleteMany(ofUser);
+    ended.forEach(({ _id }) => jwtSessionEnded(String(_id)));
+    revalidateWsConnectionsOf({ iamId: String(user._id) });
+    return deletedCount;
+  }
+
+  /**
+   * Ends every legacy session of a user (11.53.0), for a password reset over IAM: refresh tokens and the access tokens
+   * bound to them stop working, open WebSockets are checked again. Counterpart of {@link revokeSessionsOfUser}.
+   *
+   * @param iamUserId - Better-Auth's user id
+   */
+  async revokeLegacySessionsOfUser(iamUserId: string): Promise<void> {
+    const ended = { refreshTokens: {}, tempTokens: {} };
+    if (this.connection) {
+      const ids = ObjectId.isValid(iamUserId) ? [{ _id: new ObjectId(iamUserId) }] : [];
+      await this.connection
+        .collection('users')
+        .updateOne({ $or: [{ iamId: iamUserId }, ...ids] }, { $set: { ...ended, updatedAt: new Date() } });
+    }
+    revalidateWsConnectionsOf({ iamId: iamUserId, userId: iamUserId });
   }
 
   /**

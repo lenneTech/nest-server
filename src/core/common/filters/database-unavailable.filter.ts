@@ -3,6 +3,7 @@ import { GraphQLError } from 'graphql';
 
 import { ErrorCode } from '../../modules/error-code/error-codes';
 import { classifyDatabaseOutage, type DatabaseOutage } from '../helpers/database-outage.helper';
+import { errorTextForLog } from '../helpers/error-log.helper';
 import { HttpExceptionLogFilter } from './http-exception-log.filter';
 
 import type { GqlContextType } from '@nestjs/graphql';
@@ -107,7 +108,7 @@ export class DatabaseUnavailableFilter extends HttpExceptionLogFilter {
     }
     const held = entry?.held ? ` (${entry.held} more since the last report)` : '';
     DatabaseUnavailableFilter.reported.set(outage.cause, { held: 0, since: now });
-    const message = exception instanceof Error ? exception.message.slice(0, 300) : '';
+    const message = exception instanceof Error ? errorTextForLog(exception.message).slice(0, 300) : '';
     DatabaseUnavailableFilter.outageLogger.error(
       `Database unavailable (${outage.cause}, ${outage.sent === 'no' ? 'not sent' : 'may have run'}): answered ${where} ` +
         `with 503${held}${message ? ` — ${message}` : ''}`,

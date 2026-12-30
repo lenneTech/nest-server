@@ -457,6 +457,7 @@ Since 11.46.8 `GHSA-qxr8-q827-836c` (glob, @nestjs/cli 11.0.24 only), and since 
 decision 2026-11-15, "as GHSA-g3hv"), fixed only in 11.0.8 and held below it by the same four consumers as
 GHSA-g3hv, none of which calls `minimatch.escape()`. It waited for GitHub's global advisory database (listed
 2026-12-01): a suppression of a GHSA the database does not know is `UNVERIFIED` and fails under `CI`.
+Since 11.53.0 nodemon is no consumer of either minimatch entry any more: 3.1.15 moved to minimatch 11.
 
 `GHSA-c6wh-w8c3-cv3g` (glob, moderate) was listed from 11.46.11 until 11.49.0 for the exact glob 13.0.6 of @nestjs/cli 11.0.24. GitHub narrowed its range on 2026-12-21 to `>= 14.0.0, < 14.0.6`, no glob 14 is in the tree, and `check:overrides` reported the entry as `RE-TEST`: it hid nothing. It left together with its declaration and its scope guard.
 

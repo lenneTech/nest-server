@@ -15,13 +15,16 @@ import {
 import { FilterArgs } from '../args/filter.args';
 import { getStringIds } from '../helpers/db.helper';
 import { convertFilterArgsToQuery } from '../helpers/filter.helper';
+import { restrictToReadableFields } from '../helpers/filter-access.helper';
 import { mergePlain, prepareServiceOptionsForCreate } from '../helpers/input.helper';
+import { FRAMEWORK_SECRET_FIELDS } from '../helpers/redact-secrets.helper';
 import { ServiceOptions } from '../interfaces/service-options.interface';
 import { CoreModel } from '../models/core-model.model';
 import { PaginationInfo } from '../models/pagination-info.model';
 import { PlainObject } from '../types/plain-object.type';
 import { ConfigService } from './config.service';
 import { ModuleService } from './module.service';
+import { RequestContext } from './request-context.service';
 
 export abstract class CrudService<
   Model extends CoreModel = any,
@@ -152,6 +155,52 @@ export abstract class CrudService<
   }
 
   /**
+   * Check the fields a CLIENT chose to filter and sort by (`FilterArgs`, also converted with
+   * `convertFilterArgsToQuery()` / `filterMerge()`) against the `@Restricted()` of the model (11.53.0): matches and
+   * order would otherwise reveal what the response leaves out. Conditions built by the server are not checked, nor is
+   * work without checks (`force`, `raw`, `checkRights: false`) or outside a request.
+   *
+   * `find()`, `findOne()` and `findAndCount()` call it. Call it yourself before handing a converted filter to
+   * `aggregate()` or a model.
+   */
+  protected restrictFilter<Q extends { filterQuery?: any; queryOptions?: any }>(
+    query: Q,
+    serviceOptions?: ServiceOptions,
+  ): Q {
+    if (
+      serviceOptions?.force ||
+      serviceOptions?.raw ||
+      serviceOptions?.checkRights === false ||
+      ConfigService.get('security.filterFieldRestrictions') === false
+    ) {
+      return query;
+    }
+    const context = RequestContext.get();
+    const user = serviceOptions?.currentUser ?? context?.currentUser;
+    const modelClass = this.mainModelConstructor;
+    if (!modelClass || (!user && !context?.fromRequest)) {
+      return query;
+    }
+    const configured = ConfigService.get<string[]>('security.secretFields');
+    const schema = this.mainDbModel?.schema;
+    return restrictToReadableFields(query, {
+      isDeclared: (path) => !schema?.path || !!schema.path(path),
+      isReference: (path) => this.isMongooseReference(path),
+      modelClass,
+      secretKeys: new Set([...FRAMEWORK_SECRET_FIELDS, ...(Array.isArray(configured) ? configured : [])]),
+      user,
+    });
+  }
+
+  /** Whether the model's Mongoose schema declares `path` as an ObjectId or a list of them */
+  private isMongooseReference(path: string): boolean {
+    const declared = this.mainDbModel?.schema?.path?.(path) as any;
+    return [declared?.instance, declared?.embeddedSchemaType?.instance, declared?.caster?.instance].includes(
+      'ObjectId',
+    );
+  }
+
+  /**
    * Get items via filter
    */
   async find(
@@ -162,6 +211,9 @@ export abstract class CrudService<
     // and should not be processed as FilterArgs
     if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {
       serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });
+    }
+    if (filter && !(filter instanceof FilterArgs)) {
+      filter = this.restrictFilter(filter, serviceOptions);
     }
 
     return this.process(
@@ -175,8 +227,10 @@ export abstract class CrudService<
         const filterQuery = { filterQuery: data?.input?.filterQuery, queryOptions: data?.input?.queryOptions };
         if (data?.input instanceof FilterArgs) {
           const converted = convertFilterArgsToQuery(data.input);
-          filterQuery.filterQuery = converted[0];
-          filterQuery.queryOptions = converted[1];
+          Object.assign(
+            filterQuery,
+            this.restrictFilter({ filterQuery: converted[0], queryOptions: converted[1] }, serviceOptions),
+          );
         }
 
         // Find in DB
@@ -236,6 +290,9 @@ export abstract class CrudService<
     if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {
       serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });
     }
+    if (filter && !(filter instanceof FilterArgs)) {
+      filter = this.restrictFilter(filter, serviceOptions);
+    }
 
     return this.process(
       async (data) => {
@@ -243,8 +300,10 @@ export abstract class CrudService<
         const filterQuery = { filterQuery: data?.input?.filterQuery, queryOptions: data?.input?.queryOptions };
         if (data?.input instanceof FilterArgs) {
           const converted = convertFilterArgsToQuery(data.input);
-          filterQuery.filterQuery = converted[0];
-          filterQuery.queryOptions = converted[1];
+          Object.assign(
+            filterQuery,
+            this.restrictFilter({ filterQuery: converted[0], queryOptions: converted[1] }, serviceOptions),
+          );
         }
 
         // Prepare aggregation (with fixed defined sequence)
@@ -397,6 +456,9 @@ export abstract class CrudService<
     if (!(filter instanceof FilterArgs) && serviceOptions?.inputType === FilterArgs) {
       serviceOptions = Object.assign({ prepareInput: null }, serviceOptions, { inputType: null });
     }
+    if (filter && !(filter instanceof FilterArgs)) {
+      filter = this.restrictFilter(filter, serviceOptions);
+    }
 
     return this.process(
       async (data) => {
@@ -404,8 +466,10 @@ export abstract class CrudService<
         const filterQuery = { filterQuery: data?.input?.filterQuery, queryOptions: data?.input?.queryOptions };
         if (data?.input instanceof FilterArgs) {
           const converted = convertFilterArgsToQuery(data.input);
-          filterQuery.filterQuery = converted[0];
-          filterQuery.queryOptions = converted[1];
+          Object.assign(
+            filterQuery,
+            this.restrictFilter({ filterQuery: converted[0], queryOptions: converted[1] }, serviceOptions),
+          );
         }
 
         // Find in DB

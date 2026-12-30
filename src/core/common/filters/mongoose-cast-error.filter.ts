@@ -11,6 +11,7 @@ import {
 import { Error as MongooseError } from 'mongoose';
 
 import { ErrorCode } from '../../modules/error-code/error-codes';
+import { errorForLog, errorTextForLog } from '../helpers/error-log.helper';
 
 import type { GqlContextType } from '@nestjs/graphql';
 import type { Request, Response } from 'express';
@@ -282,7 +283,7 @@ export class MongooseCastErrorFilter implements ExceptionFilter {
    */
   protected toHttpException(exception: MongooseError.CastError, origin: 'identifier' | 'input'): HttpException {
     MongooseCastErrorFilter.logger.debug(
-      `Cast failed on a value from the request (${origin === 'identifier' ? 404 : 400}): ${exception.message}`,
+      `Cast failed on a value from the request (${origin === 'identifier' ? 404 : 400}): ${errorTextForLog(exception.message)}`,
     );
     if (origin === 'identifier') {
       return new NotFoundException(ErrorCode.RESOURCE_NOT_FOUND);
@@ -305,6 +306,6 @@ export class MongooseCastErrorFilter implements ExceptionFilter {
         .status(HttpStatus.INTERNAL_SERVER_ERROR)
         .json({ statusCode: HttpStatus.INTERNAL_SERVER_ERROR, message: 'Internal server error' });
     }
-    MongooseCastErrorFilter.unknownErrorLogger.error(exception);
+    MongooseCastErrorFilter.unknownErrorLogger.error(errorForLog(exception));
   }
 }

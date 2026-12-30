@@ -60,6 +60,9 @@ export {
  */
 const restrictedMetaKey = Symbol('restricted');
 
+/** Names of the properties a class restricts itself, stored on its prototype */
+const restrictedKeysMetaKey = Symbol('restrictedKeys');
+
 /**
  * Restricted type
  */
@@ -87,7 +90,23 @@ export type RestrictedType = (
  *    Via processType the restriction can be set for input or output only
  */
 export function Restricted(...rolesOrMember: RestrictedType): ClassDecorator & PropertyDecorator {
-  return Reflect.metadata(restrictedMetaKey, rolesOrMember);
+  const decorate = Reflect.metadata(restrictedMetaKey, rolesOrMember);
+  return (target: any, propertyKey?: string | symbol) => {
+    decorate(target, propertyKey);
+    if (typeof propertyKey === 'string') {
+      const keys: string[] = Reflect.getOwnMetadata(restrictedKeysMetaKey, target) ?? [];
+      Reflect.defineMetadata(restrictedKeysMetaKey, [...keys, propertyKey], target);
+    }
+  };
+}
+
+/** Names of all properties of the class, inherited ones included, that carry `@Restricted()` */
+export function getRestrictedKeys(metatype: Function): string[] {
+  const keys: string[] = [];
+  for (let proto = metatype?.prototype; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+    keys.push(...(Reflect.getOwnMetadata(restrictedKeysMetaKey, proto) ?? []));
+  }
+  return keys;
 }
 
 /**
@@ -173,6 +192,53 @@ function checkFieldRoleAccess(roles: string[], user: any): boolean {
   // The length guard is NOT redundant: checkRoleAccess returns TRUE for an empty required-roles
   // list, so calling it with no tenant roles would unlock a field that only required a global one.
   return tenantRoles.length > 0 && checkRoleAccess(tenantRoles, user?.roles, RequestContext.get()?.tenantRole);
+}
+
+/**
+ * Whether a user may read what `restricted` protects, without a record at hand (11.53.0): `true`, `false`, or the
+ * ownership that decides it per record. For filtering and sorting, which ask about a field before any record is read.
+ * Same rules as the output half of `checkRestricted()`.
+ */
+export function resolveReadAccess(
+  restricted: RestrictedType | null | undefined,
+  user: any,
+): boolean | { creator: boolean; memberOf: string[]; self: boolean } {
+  const roles: string[] = [];
+  const memberOf: string[] = [];
+  for (const item of restricted ?? []) {
+    if (typeof item === 'string') {
+      roles.push(item);
+    } else if (Array.isArray(item)) {
+      roles.push(...item);
+    } else if (item && (!item.processType || item.processType === ProcessType.OUTPUT)) {
+      roles.push(...[item.roles ?? []].flat());
+      memberOf.push(...[item.memberOf ?? []].flat());
+    }
+  }
+  if (!roles.length && !memberOf.length) {
+    return true;
+  }
+  if (roles.includes(RoleEnum.S_NO_ONE)) {
+    return false;
+  }
+  if (roles.includes(RoleEnum.S_EVERYONE)) {
+    return true;
+  }
+  if (!user?.id) {
+    return false;
+  }
+  if (
+    roles.length &&
+    (user.hasRole?.(roles) ||
+      roles.includes(RoleEnum.S_USER) ||
+      (roles.includes(RoleEnum.S_VERIFIED) && (user.verified || user.verifiedAt || user.emailVerified)) ||
+      checkFieldRoleAccess(roles, user))
+  ) {
+    return true;
+  }
+  const creator = roles.includes(RoleEnum.S_CREATOR);
+  const self = roles.includes(RoleEnum.S_SELF);
+  return creator || self || memberOf.length ? { creator, memberOf, self } : false;
 }
 
 /** Emitted at most once per process — a per-object warning on a hot path would be noise, not signal. */

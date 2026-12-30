@@ -4,6 +4,7 @@ import { isEmail } from 'class-validator';
 import { Connection } from 'mongoose';
 
 import { isLocalEnv } from '../../common/helpers/cookies.helper';
+import { maskEmail } from '../../common/helpers/logging.helper';
 import type { ISystemSetupInitialAdmin } from '../../common/interfaces/server-options.interface';
 import { ConfigService } from '../../common/services/config.service';
 import { legacyCredentialAccountIssuer } from '../better-auth/core-better-auth-account-issuer.helper';
@@ -149,7 +150,7 @@ export class CoreSystemSetupService implements OnApplicationBootstrap {
         name: initialAdmin.name,
         password: initialAdmin.password,
       });
-      this.logger.log(`Auto-created initial admin on startup: ${result.email}`);
+      this.logger.log(`Auto-created initial admin on startup: ${maskEmail(result.email)}`);
     } catch (error) {
       // The claim is released by createInitialAdmin() itself, which is the only place
       // that takes it — so a replica that crashed mid-creation cannot block setup on
@@ -398,10 +399,12 @@ export class CoreSystemSetupService implements OnApplicationBootstrap {
   ): Promise<void> {
     try {
       await context.internalAdapter.deleteUser(iamUserId);
-      this.logger.warn(`Initial admin creation failed; the partially created user ${email} was removed again`);
+      this.logger.warn(
+        `Initial admin creation failed; the partially created user ${maskEmail(email)} was removed again`,
+      );
     } catch (error) {
       this.logger.error(
-        `Initial admin creation failed and the partially created user ${email} could not be removed ` +
+        `Initial admin creation failed and the partially created user ${maskEmail(email)} (id ${iamUserId}) could not be removed ` +
           `(${error instanceof Error ? error.message : 'Unknown error'}). Remove that user and its accounts from ` +
           '"users" and "account", otherwise initial setup stays refused because a user exists.',
       );
@@ -562,7 +565,7 @@ export class CoreSystemSetupService implements OnApplicationBootstrap {
       // Sync password to Legacy Auth for backwards compatibility
       await this.userMapper.syncPasswordToLegacy(iamUser.id, input.email, input.password);
 
-      this.logger.log(`Initial admin user created: ${input.email}`);
+      this.logger.log(`Initial admin user created: ${maskEmail(input.email)}`);
 
       return {
         email: input.email,

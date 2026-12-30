@@ -2,8 +2,8 @@
  * Lets the password-reset paths revoke a user's API tokens WITHOUT importing the optional token
  * module.
  *
- * Two places end a user's sessions on a reset — Better-Auth's `onPasswordReset` hook (IAM, when
- * `betterAuth.emailAndPassword.revokeSessionsOnPasswordReset` is on) and
+ * Two places end a user's sessions on a reset — Better-Auth's `onPasswordReset` hook (IAM, unless
+ * `betterAuth.emailAndPassword.revokeSessionsOnPasswordReset` is `false`) and
  * `CoreUserService.resetPassword()` (legacy, always) — and a user token is a session in all but
  * lifetime: left alive, the credential a reset was meant to retire keeps working through it. Both
  * callers live in modules that load whether or not `apiTokens` is configured, so they reach the

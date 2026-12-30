@@ -892,11 +892,11 @@ describe('API tokens — IAM-only stack with multi-tenancy', () => {
       await helper.rest('/api-token-probe/whoami', { statusCode: 401, token: created.token });
     });
 
-    it('survive an IAM password reset while revokeSessionsOnPasswordReset is off (the default)', async () => {
+    it('end with an IAM password reset, like the sessions of the user', async () => {
       const resetUser = await signUpAndSignIn(helper, db, 'reset-default');
       const created = await createUserToken(resetUser);
       await resetPasswordViaIam(helper, db, resetUser.email, 'Reset-Password-123!');
-      await helper.rest('/api-token-probe/whoami', { statusCode: 200, token: created.token });
+      await helper.rest('/api-token-probe/whoami', { statusCode: 401, token: created.token });
     });
 
     it('sign assertions like tenant tokens', async () => {

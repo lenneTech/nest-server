@@ -18,6 +18,8 @@ import mongoose from 'mongoose';
 import { DatabaseUnavailableFilter } from './core/common/filters/database-unavailable.filter';
 import { MongooseCastErrorFilter } from './core/common/filters/mongoose-cast-error.filter';
 import { merge } from './core/common/helpers/config.helper';
+import { assertDeploymentSecrets } from './core/common/helpers/deployment-secrets.helper';
+import { installErrorLogMasking } from './core/common/helpers/error-log.helper';
 import { processGraphQlUploadRequest } from './core/common/helpers/graphql-upload.helper';
 import { registerWsConnection } from './core/common/helpers/graphql-ws-connection.helper';
 import {
@@ -33,6 +35,8 @@ import {
   buildCorsConfig,
   isCookiesEnabled,
   isCorsDisabled,
+  defaultEnvironment,
+  isDeployedEnv,
   isExposeTokenInBodyEnabled,
 } from './core/common/helpers/cookies.helper';
 import {
@@ -65,6 +69,10 @@ import { TemplateService } from './core/common/services/template.service';
 import { CoreAiModule } from './core/modules/ai/core-ai.module';
 import { isLegacyJwt } from './core/modules/better-auth/core-better-auth-token.helper';
 import { CoreBetterAuthUserMapper } from './core/modules/better-auth/core-better-auth-user.mapper';
+import {
+  betterAuthRotationSecret,
+  normalizeBetterAuthSecrets,
+} from './core/modules/better-auth/core-better-auth-signing-secret.helper';
 import { CoreBetterAuthModule } from './core/modules/better-auth/core-better-auth.module';
 import { CoreBetterAuthService } from './core/modules/better-auth/core-better-auth.service';
 import { ErrorCodeModule } from './core/modules/error-code/error-code.module';
@@ -77,6 +85,8 @@ import { CorePermissionsModule } from './core/modules/permissions/core-permissio
 import { CoreSystemSetupModule } from './core/modules/system-setup/core-system-setup.module';
 import { CoreApiTokenModule } from './core/modules/api-token/core-api-token.module';
 import { CoreTenantModule } from './core/modules/tenant/core-tenant.module';
+
+const coreModuleLogger = new Logger('CoreModule');
 
 /**
  * Core module (dynamic)
@@ -252,7 +262,7 @@ export class CoreModule implements NestModule {
 
     const config: IServerOptions = merge(
       {
-        env: 'develop',
+        env: defaultEnvironment(),
         ...(isGraphQlEnabled
           ? {
               graphQl: {
@@ -322,10 +332,38 @@ export class CoreModule implements NestModule {
     // combination has legitimate uses, it just should not be reached by accident.
     warnOnPresignedDownloadsWithRestrictedRoles(config.s3, config.file);
 
-    // Check secrets
+    // Refuse a deployment whose secrets protect nothing: public defaults, too short, or one value for two purposes
+    const betterAuthOptions = typeof config.betterAuth === 'object' ? config.betterAuth : undefined;
+    const secretWarning = assertDeploymentSecrets(
+      config,
+      betterAuthRotationSecret(
+        betterAuthOptions?.options?.secrets ?? normalizeBetterAuthSecrets(betterAuthOptions?.secrets),
+      ) ||
+        (betterAuthOptions?.options?.secret as string | undefined) ||
+        betterAuthOptions?.secret,
+      process.env,
+      !isIamOnlyMode,
+    );
+    if (secretWarning) {
+      coreModuleLogger.warn(secretWarning);
+    }
+    if (config.security?.filterFieldRestrictions === false) {
+      coreModuleLogger.warn(
+        'SECURITY WARNING: security.filterFieldRestrictions is false, so clients can filter and sort by fields they may ' +
+          'not read and find out their values that way. Remove the setting (default: true).',
+      );
+    }
+    // Errors nobody handled are logged without credentials and personal data
+    installErrorLogMasking(config.security?.maskErrorLogs !== false);
+    if (config.security?.maskErrorLogs === false) {
+      coreModuleLogger.warn(
+        'SECURITY WARNING: security.maskErrorLogs is false, so errors are logged with the values they quote: ' +
+          'credentials, e-mail addresses, stored data. Remove the setting (default: true).',
+      );
+    }
     const jwtConfig = config.jwt;
-    if (jwtConfig?.secret && jwtConfig.secret && jwtConfig.refresh && jwtConfig.refresh.secret === jwtConfig.secret) {
-      console.warn('JWT secret and refresh secret are equal, this can lead to security vulnerabilities!');
+    if (!isDeployedEnv(config.env) && jwtConfig?.secret && jwtConfig.refresh?.secret === jwtConfig.secret) {
+      coreModuleLogger.warn('JWT secret and refresh secret are equal: a deployment refuses to start with them.');
     }
 
     // Set providers
@@ -1082,7 +1120,7 @@ export class CoreModule implements NestModule {
     } else {
       if (!CoreModule.unverifiedLegacyWsTokenWarned) {
         CoreModule.unverifiedLegacyWsTokenWarned = true;
-        new Logger('CoreModule').warn(
+        coreModuleLogger.warn(
           'The AuthService passed to CoreModule.forRoot() has no verifyJwt(): legacy WebSocket tokens are ' +
             'read WITHOUT checking signature or expiry. Extend CoreAuthService to close that.',
         );

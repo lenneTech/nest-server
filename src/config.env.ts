@@ -348,6 +348,8 @@ const config: { [env: string]: IServerOptions } = {
       engine: 'ejs',
       path: join(__dirname, 'templates'),
     },
+    // One reverse proxy in front; the IP-keyed rate limits need it to tell clients apart
+    trustProxy: 1,
   },
 
   // ===========================================================================
@@ -826,6 +828,8 @@ const config: { [env: string]: IServerOptions } = {
       engine: 'ejs',
       path: join(__dirname, 'templates'),
     },
+    // One reverse proxy in front; the IP-keyed rate limits need it to tell clients apart
+    trustProxy: 1,
   },
 };
 
