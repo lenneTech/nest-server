@@ -1,6 +1,6 @@
 # @lenne.tech/nest-server — Framework API Reference
 
-> Auto-generated from source code as of 2026-12-29 (v12.25.0)
+> Auto-generated from source code as of 2026-12-30 (v12.25.1)
 > File: `FRAMEWORK-API.md` — compact, machine-readable API surface for Claude Code
 
 ## CoreModule.forRoot()
@@ -239,6 +239,7 @@ When `passkey` is enabled, `trustedOrigins` is required (compile-time enforcemen
   - `apiToken?`: `{ model?: Type<any>; service?: Type<any>; }` — Override API token collaborators with project-specific subclasses (`apiTokens` config).
   - `auditLog?`: `{ controller?: Type<any>; service?: Type<any>; }` — Override the audit log's read endpoint and/or service (`auditLog` config).
   - `downloadTickets?`: `{ controller?: Type<any>; service?: Type<any>; }` — Override the redeem route and/or the service of the download tickets (`downloadTickets` config).
+  - `smtpCheck?`: `{ service?: Type<any>; }` — Replace the daily check of the SMTP access (`email.smtpCheck` config).
   - `mailOutbox?`: `{ controller?: Type<any>; service?: Type<any>; }` — Override the mail outbox's admin endpoints and/or service (`mailOutbox` config).
   - `throttler?`: `{ guard?: Type<any>; }` — Override the rate limit guard (`throttler` config). `guard` must extend `CoreThrottlerGuard` (e.g. to count a
   - `sync?`: `{ controller?: Type<any>; hintsController?: Type<any>; resolver?: Type<any>; ...` — Override the offline sync endpoints, the hint subscription and their service (`sync` config).

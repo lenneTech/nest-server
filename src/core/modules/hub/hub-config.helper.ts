@@ -59,6 +59,15 @@ export function isHubEnabled(config: boolean | IHubConfig | undefined): boolean 
   return config.enabled !== false;
 }
 
+/** True when the Hub mailbox keeps every mail instead of sending it (`hub.mailbox`, mode `capture`). */
+export function isHubMailboxCapturing(config: boolean | IHubConfig | undefined): boolean {
+  if (!isHubEnabled(config) || typeof config !== 'object') {
+    return false;
+  }
+  const mailbox = resolveMailbox(config.mailbox);
+  return mailbox !== false && mailbox.mode === 'capture';
+}
+
 /** True when the query profiler is active — gates the `monitorCommands` opt-in in core.module.ts. */
 export function isHubQueriesEnabled(config: boolean | IHubConfig | undefined): boolean {
   if (!isHubEnabled(config) || typeof config !== 'object') {

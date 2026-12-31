@@ -436,6 +436,39 @@ Pluggable email provider abstraction with support for:
 
 All providers use the same `EmailService` interface with EJS template engine and locale-aware template resolution.
 
+**Daily SMTP check** (12.25.1+, off by default): with `email.smtpCheck` switched on, the server signs in to its mail server
+(`email.smtp`) shortly after the start and then every 24 hours, without sending a mail, and logs one line for your
+monitoring. Use it for a service that sends mail rarely, or whose provider expires accesses nobody uses:
+
+```
+mail-check v1 host=smtp-relay.brevo.com login=ok from=ok code=-
+```
+
+| Field | Values |
+|-------|--------|
+| `host` | The mail server |
+| `login` | `ok`, `fail`, or `skipped` for a host that is not in `email.smtpCheck.hosts` (no connection is made) |
+| `from` | `missing` without the address or name of a sender, or without an address for the links in mails (`appUrl` / `baseUrl`) |
+| `code` | Error code of a failed sign-in (`EAUTH`, `ETIMEDOUT`), otherwise `-` |
+
+```typescript
+email: {
+  smtpCheck: true, // on for smtp-relay.brevo.com
+  // smtpCheck: { hosts: ['smtp.example.com'] }, // on for another mail server
+}
+```
+
+Without a code change: `NSC__EMAIL__SMTP_CHECK__ENABLED=true`, and `NSC__EMAIL__SMTP_CHECK__HOSTS=smtp.example.com` for another
+mail server.
+
+The connection must be encrypted: a server that offers neither implicit TLS (`secure`) nor STARTTLS gives `login=fail`,
+and no credentials are sent. The user name, the password and the server's answer are never logged. The line has the log
+level `log`: a logger limited to warnings and errors drops it.
+
+To change the behaviour, extend `CoreSmtpCheckService` and pass the class as an override, which replaces the service:
+`CoreModule.forRoot(envConfig, { smtpCheck: { service: SmtpCheckService } })`. In the `providers` of your own module it
+would run as a second check.
+
 ### Extensibility
 
 The Module Inheritance Pattern ensures any core module can be extended to integrate with external systems — override service methods to add API calls, event publishing, webhook dispatching, or data synchronization without modifying the framework. See also [Webhook Support](#webhook-support).
