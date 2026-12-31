@@ -148,6 +148,7 @@ export * from './core/common/services/core-cron-jobs.service.js';
 export * from './core/common/services/core-redis.service.js';
 export * from './core/common/services/core-redis-pubsub.js';
 export * from './core/common/services/core-s3.service.js';
+export * from './core/common/services/core-smtp-check.service.js';
 export * from './core/common/services/core-tenant-context.registry.js';
 export * from './core/common/services/rate-limit-store.js';
 export * from './core/common/services/crud.service.js';

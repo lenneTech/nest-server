@@ -204,6 +204,7 @@ JWT-based authentication for existing projects:
 | **EmailService** | Multi-provider email sending |
 | **Mailjet / Brevo** | API-based email providers |
 | **SMTP** | Standard SMTP email sending |
+| **SMTP Check** | Opt-in (`email.smtpCheck`, 12.25.1): `CoreSmtpCheckService` signs in to the SMTP server shortly after the start and every 24 hours, sends nothing and logs one line (`mail-check v1 host=… login=… from=… code=…`). Off by default; contacts only the hosts in `email.smtpCheck.hosts` (default `smtp-relay.brevo.com`); each replica checks for itself |
 | **TemplateService** | EJS template rendering for emails |
 | **Template Inheritance** | Project templates override nest-server fallbacks |
 | **Multi-Language** | Locale-aware template resolution (`template-de.ejs` → `template.ejs`) |

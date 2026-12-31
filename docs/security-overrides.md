@@ -24,6 +24,10 @@ used to **exact-pin**, to a vulnerable version:
 | `@graphql-tools/utils` | [GHSA-7mx3-vvmw-hjmv](https://github.com/advisories/GHSA-7mx3-vvmw-hjmv) — high: prototype pollution in `mergeDeep`, which runs while the GraphQL schema is assembled. Covers `<=12.0.0`, patched `>=12.0.1` (added 2026-10-06); [GHSA-c4qx-w738-7hr3](https://github.com/advisories/GHSA-c4qx-w738-7hr3) — high: prototype pollution in `mergeIncrementalResult` via non-primitive path segments. Covers `>=10.10.1 <=12.0.1`, patched `>=12.0.2` (published 2026-10-22) | `@nestjs/graphql` declares utils as an **exact pin**: 13.4.5 — the newest 13.x — `12.0.0`, and 14.0.3, the version this framework declares since 12.0.0, `12.0.1`. 12.0.1 clears the first advisory and is covered by the second, so **this entry is load-bearing on 13.x and on 14.0.x**. 14.1.0, the version this framework declares since 12.1.0, pins `12.1.0`, which clears both: there the entry is inert. `@apollo/server` reaches utils too, through `@graphql-tools/schema` / `merge` — and in a lockfile that still holds schema 10.0.x (resolved before 2026-08-12), as **utils 11.x**: vulnerable too, with no 11.x fix, and outside the override key. Lift it with `pnpm update --depth Infinity @graphql-tools/schema @graphql-tools/merge`; the current releases request utils `^12.1.0`, which needs Node >=22.15 — the framework's own floor since 11.42.10 |
 | `multer` | [GHSA-wc9g-mqfw-jrwm](https://github.com/advisories/GHSA-wc9g-mqfw-jrwm), [GHSA-535w-7cp7-47q4](https://github.com/advisories/GHSA-535w-7cp7-47q4), [GHSA-qfvm-cv95-jqjf](https://github.com/advisories/GHSA-qfvm-cv95-jqjf) — high: DoS via crafted multipart input; [GHSA-qvfw-j98x-7q72](https://github.com/advisories/GHSA-qvfw-j98x-7q72) — low: file size limit bypass. Patched `>=2.3.0`; [GHSA-q7qp-rjg7-q26m](https://github.com/advisories/GHSA-q7qp-rjg7-q26m) — high: DoS via a pending asynchronous `fileFilter` after request teardown. Covers `>=2.0.0 <2.5.0`, patched `>=2.5.0` (published 2026-10-22) | `@nestjs/platform-express` declares multer as an **exact pin**: up to 11.2.5 `2.2.0`, 11.2.6 / 11.2.7 `2.4.0`, and so does 12.2.0, the version this framework declared in 12.0.x. 2.4.0 is covered by GHSA-q7qp-rjg7-q26m, so **this entry is load-bearing up to @nestjs/platform-express 12.2.0**. 12.3.2, the version this framework declares since 12.1.0, pins `2.5.0`: there the entry is inert. A direct `multer` dependency does not move the pin: you get both copies, and FileInterceptor uses the vulnerable one |
 
+**Status since 12.25.1** (verified 2026-12-31): raise the `minimatch` entry to `'minimatch@>=11.0.0 <11.0.31': '11.0.31'`,
+key and target. 11.0.31 clears GHSA-j45f-28x4-x885 (low, `>=11.0.0 <=11.0.30`: a crafted pattern blocks the process).
+The other two entries are unchanged.
+
 **Status since 12.25.0** (verified 2026-12-30): unchanged with `@nestjs/graphql` 14.3.2, which exact-pins the same two
 versions. Raise the `minimatch` entry to `'minimatch@>=11.0.0 <11.0.30': '11.0.30'`, key and target.
 
@@ -206,8 +210,8 @@ way, and remove the entries once your consumers move to minimatch 11 / glob 14.
 `@nestjs/cli` exact-pins minimatch: 12.0.15 `11.0.9`, which
 [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (low, in GitHub's global database) covers, and
 12.1.0, the newest release, `11.0.10`, which GHSA-x3pc-7mcg-p4r2 (below) covers.
-nest-server carries `'minimatch@>=11.0.0 <11.0.23': '11.0.23'` for that copy (target 11.0.10 in 12.14.0, 11.0.11 in
-12.15.4, 11.0.12 in 12.15.5, 11.0.13 in 12.17.2, 11.0.21 in 12.20.0, 11.0.22 since 12.21.0; no advisory covers 11.0.21,
+nest-server carries `'minimatch@>=11.0.0 <11.0.31': '11.0.31'` for that copy (target 11.0.10 in 12.14.0, 11.0.11 in
+12.15.4, 11.0.12 in 12.15.5, 11.0.13 in 12.17.2, 11.0.21 in 12.20.0, 11.0.22 in 12.21.0, raised with every release since; no advisory covers 11.0.21,
 the raise keeps the entry from holding other requesters back). Since 12.20.0 the target also clears
 [GHSA-x3pc-7mcg-p4r2](https://github.com/isaacs/minimatch/security/advisories/GHSA-x3pc-7mcg-p4r2) (medium, `>=11.0.8
 <11.0.14`, a repository advisory only on 2026-12-23: the cache weight ignores the row expansion of

@@ -61,6 +61,26 @@ export type MailTransportOptions =
   | string;
 
 /**
+ * Daily check of the SMTP access (`email.smtpCheck`)
+ *
+ * @since 12.25.1
+ */
+export interface ISmtpCheck {
+  /**
+   * `false` keeps the settings but switches the check off.
+   * @default true once `email.smtpCheck` is an object
+   */
+  enabled?: boolean;
+
+  /**
+   * Mail servers the check signs in to. The list replaces the default one. As an environment variable
+   * (`NSC__EMAIL__SMTP_CHECK__HOSTS`) the names are separated by commas.
+   * @default ['smtp-relay.brevo.com']
+   */
+  hosts?: string | string[];
+}
+
+/**
  * Interface for Auth configuration
  *
  * This configuration controls the authentication system behavior.
@@ -3558,6 +3578,23 @@ export interface IServerOptions {
     smtp?: MailTransportOptions;
 
     /**
+     * Daily check of the SMTP access (12.25.1+), off by default: signs in to the server of `email.smtp` shortly after the start and then
+     * every 24 hours, sends nothing, and writes one line for monitoring:
+     * `mail-check v1 host=smtp-relay.brevo.com login=ok from=ok code=-`
+     *
+     * `true` or an object switches it on (`NSC__EMAIL__SMTP_CHECK__ENABLED=true`), for the environment whose
+     * configuration carries it; `false`, `{ enabled: false }` or no value leaves it off. Worth it for a service that
+     * sends mail rarely, or whose provider expires unused accesses. Each replica checks for itself.
+     *
+     * Only hosts in `hosts` are contacted; for any other the line says `login=skipped`. The connection must be encrypted:
+     * without `secure` the check insists on STARTTLS, whatever `requireTLS` says.
+     *
+     * @default undefined (off); once on, `hosts: ['smtp-relay.brevo.com']`
+     * @since 12.25.1
+     */
+    smtpCheck?: boolean | ISmtpCheck;
+
+    /**
      * Verification link for email
      */
     verificationLink?: string;
@@ -6558,6 +6595,22 @@ export interface ICoreModuleOverrides {
    */
   downloadTickets?: {
     controller?: Type<any>;
+    service?: Type<any>;
+  };
+
+  /**
+   * Replace the daily check of the SMTP access (`email.smtpCheck` config).
+   *
+   * - `service` must extend `CoreSmtpCheckService`. Do not provide it in a module of your own as well: two would run
+   *
+   * @since 12.25.1
+   *
+   * @example
+   * ```typescript
+   * { smtpCheck: { service: SmtpCheckService } }
+   * ```
+   */
+  smtpCheck?: {
     service?: Type<any>;
   };
 
