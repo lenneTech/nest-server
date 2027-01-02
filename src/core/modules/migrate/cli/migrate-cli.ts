@@ -25,6 +25,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { waitForMigrationDatabase } from '../migration-database-wait.js';
 import { MigrationRunner, parseStrictEnv } from '../migration-runner.js';
 import type { MigrationStateStore } from '../migration-state-store.interface.js';
 import { createRequire } from 'node:module';
@@ -453,6 +454,8 @@ async function runUp(options: CliOptions) {
     strict: options.strict,
   });
 
+  // Before the run lock: nothing has been migrated yet, so waiting for a database that is still starting is safe
+  await waitForMigrationDatabase(stateStore);
   await runner.up();
 }
 
@@ -487,6 +490,7 @@ Examples:
 Environment Variables:
   NODE_ENV                           Set environment (e.g., development, production)
   NSC__MIGRATE__STRICT               1|true|yes → fail on a missing recorded migration file (default: tolerate)
+  NSC__MIGRATE__CONNECT_TIMEOUT_SECONDS  up: how long to wait for an unreachable database (default: 90, 0 = do not wait)
 `);
 }
 

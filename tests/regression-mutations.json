@@ -12189,6 +12189,39 @@
         "tests/stories/password-reset-parity.e2e-spec.ts"
       ],
       "driverSpecific": false
+    },
+    {
+      "id": "migrate-up-skips-database-wait",
+      "defect": "12.25.3 — migrate up gave up on the first connection to a database that was still starting.",
+      "file": "src/core/modules/migrate/cli/migrate-cli.ts",
+      "find": "  await waitForMigrationDatabase(stateStore);\n",
+      "replace": "",
+      "specs": [
+        "tests/unit/migration-database-wait.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "migration-wait-retries-every-error",
+      "defect": "12.25.3 — a refused login has to fail at once instead of being repeated until the limit.",
+      "file": "src/core/modules/migrate/migration-database-wait.ts",
+      "find": "if (!outage || remaining <= 0)",
+      "replace": "if (remaining <= 0)",
+      "specs": [
+        "tests/unit/migration-database-wait.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "migration-wait-without-limit",
+      "defect": "12.25.3 — a wrong database address has to fail after the limit instead of waiting forever.",
+      "file": "src/core/modules/migrate/migration-database-wait.ts",
+      "find": "if (!outage || remaining <= 0)",
+      "replace": "if (!outage)",
+      "specs": [
+        "tests/unit/migration-database-wait.spec.ts"
+      ],
+      "driverSpecific": false
     }
   ]
 }

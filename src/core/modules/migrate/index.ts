@@ -37,6 +37,7 @@
  */
 
 export * from './cli/migrate-cli.js';
+export * from './migration-database-wait.js';
 export * from './migration.helper.js';
 export * from './migration-runner.js';
 export * from './migration-state-store.interface.js';

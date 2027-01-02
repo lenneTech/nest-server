@@ -351,6 +351,8 @@ docker build --build-arg API_DIR=projects/api -t api .   # Monorepo
 Key files: `Dockerfile`, `docker-entrypoint.sh` (migrations + server start), `.dockerignore`
 
 The migration store uses `NSC__MONGOOSE__URI` env var (not `config.env.ts`) for Docker compatibility.
+`migrate up` waits up to 90 s for a database that is not reachable yet, before the run lock (12.25.3;
+`NSC__MIGRATE__CONNECT_TIMEOUT_SECONDS`, `0` = off); a refused login and an error inside a migration are never repeated.
 A migration that RAN AND FAILED aborts the boot; `MIGRATIONS_ALLOW_FAILURE=true` (long form
 `MIGRATE_FAILURE_POLICY=warn`) starts anyway for one deploy. A recorded migration whose file was
 pruned only warns — set `NSC__MIGRATE__STRICT=true` only for images that must carry the full
