@@ -13,6 +13,11 @@ export interface MigrationStateStore {
   /** Callback API of the `migrate` package */
   load(fn: (err?: Error, set?: MigrationSet) => void): void;
   loadAsync(): Promise<MigrationSet>;
+  /**
+   * Connects once and rejects with the driver's error. `migrate up` repeats it while the database is not reachable yet,
+   * before any migration runs; a store without it is not waited for.
+   */
+  ping?(): Promise<void>;
   /** Callback API of the `migrate` package */
   save(set: MigrationSet, fn: (err?: Error) => void): void;
   saveAsync(set: MigrationSet): Promise<void>;

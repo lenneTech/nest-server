@@ -99,6 +99,10 @@ export class SqlStateStore implements MigrationStateStore {
     });
   }
 
+  async ping(): Promise<void> {
+    await this.request(async () => undefined);
+  }
+
   save(set: MigrationSet, fn: (err?: Error) => void): void {
     this.saveAsync(set)
       .then(() => fn())

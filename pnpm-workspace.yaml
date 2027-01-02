@@ -139,7 +139,11 @@ overrides:
   # with the old key, 11.0.10 next to it without any.
   # 2026-12-31 (nest-server 12.25.1): raised 11.0.30 -> 11.0.31, key with it. It clears GHSA-j45f-28x4-x885. 11.0.31
   # (published 2026-12-29 16:50 UTC) is past minimumReleaseAge. @nestjs/cli 12.1.0 still exact-pins 11.0.10.
-  'minimatch@>=11.0.0 <11.0.31': '11.0.31'
+  # 2027-01-02 (nest-server 12.25.3): raised 11.0.31 -> 11.0.33, key with it, as nest-server-starter did with 12.25.2.
+  # GHSA-58cg-cf7x-xrp8 (medium, denial of service through a pattern, 11.0.0 to 11.0.31, patched 11.0.33; a repository
+  # advisory only) covers 11.0.31. 11.0.33 (published 2026-12-31 21:46 UTC) is past minimumReleaseAge. @nestjs/cli
+  # 12.1.0 still exact-pins 11.0.10.
+  'minimatch@>=11.0.0 <11.0.33': '11.0.33'
   # GHSA-rx28-c24h-x234 (high: an incomplete message sent in fragments keeps a large backing buffer alive per fragment,
   # memory exhaustion) and GHSA-w7p6-25gg-jppr (high: timed frames trigger an uncaught TypeError that ends the process),
   # both ws >= 8.0.0 < 8.23.2, patched 8.23.2 (published 2026-12-09 20:45 UTC); repository advisories only, not in

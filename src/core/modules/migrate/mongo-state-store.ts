@@ -113,6 +113,11 @@ export class MongoStateStore implements MigrationStateStore {
     });
   }
 
+  /** Reaches the primary once: migrations and their lock write, so an answering secondary is not enough */
+  async ping(): Promise<void> {
+    await dbRequest(this.mongodbHost, (db) => db.command({ ping: 1 }));
+  }
+
   /**
    * Saves the migration state to MongoDB
    *
