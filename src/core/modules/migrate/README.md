@@ -543,6 +543,24 @@ correct. This is independent of the entrypoint's failure policy: a migration tha
 FAILED aborts the container start by default (`MIGRATIONS_ALLOW_FAILURE=true` opts out per
 deploy), whatever `strict` says.
 
+### Waiting for the database (`migrate up`, 11.53.2+)
+
+A container often starts together with its database, or while that one restarts or fails over. `migrate up` therefore
+waits up to 90 seconds for the first connection, before it takes the run lock, and logs one line per attempt. Before,
+the start failed after the driver's 30 seconds.
+
+| `NSC__MIGRATE__CONNECT_TIMEOUT_SECONDS` | Effect                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------ |
+| unset                                   | 90 seconds                                                                                 |
+| a positive number                       | that many seconds; an attempt already running may end later (30 s with the MongoDB driver) |
+| `0`                                     | no waiting, the first error ends the run                                                   |
+| anything else                           | 90 seconds, with a warning                                                                 |
+
+Only an unreachable database is waited for. A refused login or a missing database fails at once, and an error inside a
+migration is never repeated. A wrong host name cannot be told from a database that is still starting, so it fails only
+after the wait. `down`, `list` and `MigrationRunner` do not wait; a program calls `waitForMigrationDatabase(stateStore)`
+before `runner.up()`. A state store of your own takes part when it implements `ping()`.
+
 ### Programmatic usage (MigrationRunner)
 
 ```typescript

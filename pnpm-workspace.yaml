@@ -483,7 +483,9 @@ overrides:
   # 2026-12-30 (nest-server 11.53.0): raised 11.0.27 -> 11.0.30, key with it, as in 12.25.0. 11.0.30 (published
   # 2026-12-28 23:01 UTC) is the newest 11.0.x past minimumReleaseAge; GHSA-j45f-28x4-x885 (low, 11.0.0 to 11.0.30)
   # still covers it, 11.0.31 clears the hold-back on 2026-12-30 at 16:51 UTC.
-  'minimatch@>=11.0.0 <11.0.30': '11.0.30'
+  # 2027-01-02 (nest-server 11.53.2): raised 11.0.30 -> 11.0.33, key with it, as in 12.25.3. It clears GHSA-j45f-28x4-x885
+  # and GHSA-58cg-cf7x-xrp8 (medium, denial of service through a pattern, 11.0.0 to 11.0.31; a repository advisory only).
+  'minimatch@>=11.0.0 <11.0.33': '11.0.33'
   # Security: js-yaml quadratic CPU consumption via YAML merge-key chains (GHSA-52cp-r559-cp3m, high, patched >=4.3.0) - dev only, transitive via @nestjs/cli>fork-ts-checker-webpack-plugin>cosmiconfig (and @compodoc/compodoc>cosmiconfig until 11.49.0)
   # Inert today. Remove once cosmiconfig requests >=4.3.0.
   # Target raised 4.3.1 -> 4.3.2 on 2026-09-14, key upper bound with it: GHSA-2883-xcg3-v3hh (high,

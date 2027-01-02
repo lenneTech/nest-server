@@ -37,5 +37,6 @@
 
 export * from './cli/migrate-cli';
 export * from './helpers/migration.helper';
+export * from './migration-database-wait';
 export * from './migration-runner';
 export * from './mongo-state-store';
