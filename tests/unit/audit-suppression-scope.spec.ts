@@ -82,6 +82,9 @@ const ROOT = join(__dirname, '../..');
 const DEV_ONLY_SUPPRESSIONS: { ghsa: string; pkg: string; prodVia?: string; vulnerableInProd: RegExp }[] = [
   { ghsa: 'GHSA-3g3m-2fjr-6pw4', pkg: 'glob', vulnerableInProd: /glob@/ },
   { ghsa: 'GHSA-qxr8-q827-836c', pkg: 'glob', vulnerableInProd: /glob@/ },
+  // Since 11.53.1, the same consumer and argument as GHSA-qxr8: only the glob 13.0.6 that @nestjs/cli 11.0.24 pins.
+  { ghsa: 'GHSA-ph72-6qx5-m2gq', pkg: 'glob', vulnerableInProd: /glob@/ },
+  { ghsa: 'GHSA-w4g8-mp59-hhc3', pkg: 'glob', vulnerableInProd: /glob@/ },
   { ghsa: 'GHSA-g3hv-75wg-m249', pkg: 'minimatch', prodVia: '@ts-morph/common', vulnerableInProd: /minimatch@/ },
   // GHSA-c859 (minimatch <= 11.0.7, since 2026-12-02): the same production path as GHSA-g3hv, nothing else.
   { ghsa: 'GHSA-c859-jr93-m5j4', pkg: 'minimatch', prodVia: '@ts-morph/common', vulnerableInProd: /minimatch@/ },

@@ -210,7 +210,11 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
       // Extract metadata
       const metadata = this.parseMetadata(upload.metadata);
       const filename = metadata.filename || upload.id;
-      const contentType = metadata.filetype || 'application/octet-stream';
+      // Written by the client. Anything else than printable ASCII is no MIME type, and no header can carry it:
+      // S3 refuses it after the staged file is open, and a download of the stored file fails.
+      const contentType = /^[\x20-\x7e]+$/.test(metadata.filetype || '')
+        ? metadata.filetype
+        : 'application/octet-stream';
       const fileMetadata = {
         originalMetadata: metadata,
         // The key `CoreFileService.checkRights()` documents for a per-file ownership rule. Without it
@@ -257,30 +261,41 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
         return;
       }
 
+      // The staged file can vanish before the store below listens, which it does only after an await: an error
+      // nobody listens to ends the process. The store still receives it.
+      readStream.on('error', () => undefined);
+
       let fileInfo: { _id: unknown };
-      if (this.fileStorageDriver === 'filesystem') {
-        fileInfo = await FilesystemFileHelper.writeFile(
-          this.fileStorageDir,
-          this.connection.db.collection(FILESYSTEM_FILES_COLLECTION),
-          { body: readStream, contentType, filename, metadata: fileMetadata },
-        );
-        this.logger.debug(`Upload ${upload.id} migrated to the filesystem as ${fileInfo._id} (filename: ${filename})`);
-      } else if (this.s3FileStorage) {
-        fileInfo = await S3FileHelper.writeFile(
-          this.options.s3Service,
-          this.connection.db.collection(S3_FILES_COLLECTION),
-          // Streamed with the length TUS already knows, so a multi-GB resumable upload is never
-          // materialised in memory.
-          { body: readStream, contentLength: upload.size, contentType, filename, metadata: fileMetadata },
-        );
-        this.logger.debug(`Upload ${upload.id} migrated to S3 as ${fileInfo._id} (filename: ${filename})`);
-      } else {
-        fileInfo = await GridFSHelper.writeFileFromStream(this.files, readStream, {
-          contentType,
-          filename,
-          metadata: fileMetadata,
-        });
-        this.logger.debug(`Upload ${upload.id} migrated to GridFS as ${fileInfo._id} (filename: ${filename})`);
+      try {
+        if (this.fileStorageDriver === 'filesystem') {
+          fileInfo = await FilesystemFileHelper.writeFile(
+            this.fileStorageDir,
+            this.connection.db.collection(FILESYSTEM_FILES_COLLECTION),
+            { body: readStream, contentType, filename, metadata: fileMetadata },
+          );
+          this.logger.debug(
+            `Upload ${upload.id} migrated to the filesystem as ${fileInfo._id} (filename: ${filename})`,
+          );
+        } else if (this.s3FileStorage) {
+          fileInfo = await S3FileHelper.writeFile(
+            this.options.s3Service,
+            this.connection.db.collection(S3_FILES_COLLECTION),
+            // Streamed with the length TUS already knows, so a multi-GB resumable upload is never
+            // materialised in memory.
+            { body: readStream, contentLength: upload.size, contentType, filename, metadata: fileMetadata },
+          );
+          this.logger.debug(`Upload ${upload.id} migrated to S3 as ${fileInfo._id} (filename: ${filename})`);
+        } else {
+          fileInfo = await GridFSHelper.writeFileFromStream(this.files, readStream, {
+            contentType,
+            filename,
+            metadata: fileMetadata,
+          });
+          this.logger.debug(`Upload ${upload.id} migrated to GridFS as ${fileInfo._id} (filename: ${filename})`);
+        }
+      } finally {
+        // A store that refuses the file before reading it leaves the staged file open.
+        readStream.destroy();
       }
 
       // Clean up the staged upload
@@ -914,15 +929,39 @@ export class CoreTusService implements OnModuleDestroy, OnModuleInit {
 
     // Every caller of getServer().handle() — the core controller and any project controller — gets
     // the response normalised before @tus/server writes to it, and the request executed with its own
-    // method. See normalizeEndCallback() and ignoreMethodOverride().
+    // method, and no download from staging. See normalizeEndCallback(), ignoreMethodOverride() and refuseDownload().
     const handle = server.handle.bind(server);
     server.handle = (req, res) => {
       this.ignoreMethodOverride(req);
+      if (this.refuseDownload(req, res)) {
+        return Promise.resolve();
+      }
       this.normalizeEndCallback(res);
       return handle(req, res);
     };
 
     return server;
+  }
+
+  /**
+   * Answers a GET with 404. Stored files are served by the file module, never from staging.
+   *
+   * @tus/server offers a download for every finished upload, and one stays in staging until it has been moved into the
+   * file store, or until it expires when that fails. The download opens the file before it builds its headers from the
+   * name the client chose. Up to 2.4.18 a name with a control character leaves the file open with every request, and
+   * when the upload is removed in between, the process ends with an unhandled `ENOENT` (GHSA-8rxj-vgc8-f396). With
+   * public `tus.roles` nobody has to sign in for that.
+   *
+   * This covers handlers registered with `getServer().get(path, handler)` too. Protected, so a project that needs them
+   * can let those paths through.
+   */
+  protected refuseDownload(req: any, res: any): boolean {
+    if (req?.method !== 'GET') {
+      return false;
+    }
+    res.statusCode = 404;
+    res.end();
+    return true;
   }
 
   /**

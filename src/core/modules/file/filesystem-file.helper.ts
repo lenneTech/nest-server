@@ -87,9 +87,13 @@ export class FilesystemFileHelper {
     const _id = new Types.ObjectId();
     const target = FilesystemFileHelper.filePath(directory, _id);
 
-    await mkdir(path.dirname(target), { recursive: true });
+    // `pipeline()` listens only after the await below, and an error nobody listens to ends the process.
+    // It still reports an error that came before it.
+    options.body?.on('error', () => undefined);
 
     try {
+      await mkdir(path.dirname(target), { recursive: true });
+
       if (options.buffer) {
         await pipeline(Readable.from(options.buffer), createWriteStream(target));
       } else if (options.body) {
@@ -122,6 +126,7 @@ export class FilesystemFileHelper {
       await collection.insertOne(fileInfo as any);
       return fileInfo;
     } catch (error) {
+      options.body?.destroy();
       await rm(target, { force: true }).catch(() => undefined);
       throw error;
     }

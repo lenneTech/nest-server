@@ -120,11 +120,21 @@ auditConfig:
     # 15.0.9), so the entry hid nothing and `check:overrides` reported it as RE-TEST. Removed together with its
     # declaration and its scope guard (tests/unit/audit-suppression-scope.spec.ts); verified 2026-12-23. If the range
     # ever reaches 13.0.6 again, `pnpm audit` turns red, which is the signal to re-argue the entry.
+    # GHSA-ph72-6qx5-m2gq (glob >= 10.4.0 <= 15.0.4, moderate: ignore patterns under `includeChildMatches: false`) and
+    # GHSA-w4g8-mp59-hhc3 (glob >= 9.2.0 < 15.0.14, low: bypass of ignored children), since 11.53.1. Owner decision
+    # 2027-01-02. Fixed only in glob 15.0.5 / 15.0.14; @nestjs/cli 11.0.24 (the newest 11.x) pins 13.0.6 exactly and is
+    # the only consumer, 13.0.7 is in range as well (rimraf 6.1.7 takes glob 15.0.19). Dev tooling: the CLI calls
+    # `glob.sync(item.glob, { ignore: item.exclude })` with the asset patterns of nest-cli.json, never with
+    # `includeChildMatches` and never with request input.
+    - GHSA-ph72-6qx5-m2gq
+    - GHSA-w4g8-mp59-hhc3
   unusableFixConsumers:
     GHSA-g3hv-75wg-m249: '@swc/cli@0.8.2 + glob@13.0.6 cannot use 11.0.1'
     GHSA-3g3m-2fjr-6pw4: '@nestjs/cli@11.0.24 cannot use 13.0.7, 14.0.2'
     GHSA-qxr8-q827-836c: '@nestjs/cli@11.0.24 cannot use 14.0.6'
     GHSA-c859-jr93-m5j4: '@swc/cli@0.8.2 + glob@13.0.6 cannot use 11.0.8'
+    GHSA-ph72-6qx5-m2gq: '@nestjs/cli@11.0.24 cannot use 15.0.5'
+    GHSA-w4g8-mp59-hhc3: '@nestjs/cli@11.0.24 cannot use 15.0.14'
 
 peerDependencyRules:
   allowedVersions:

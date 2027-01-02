@@ -2194,6 +2194,61 @@
       "driverSpecific": false
     },
     {
+      "id": "tus-staged-read-error-unhandled",
+      "defect": "A finished upload removed while it is being stored ends the process: nobody listens to the error of the staged file before the store reads it.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "readStream.on('error', () => undefined);",
+      "replace": "",
+      "specs": [
+        "tests/unit/tus-staged-stream.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tus-staged-stream-left-open",
+      "defect": "A store that refuses a finished upload before reading it leaves the staged file open, one more with every repeated completion.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "        readStream.destroy();",
+      "replace": "",
+      "specs": [
+        "tests/unit/tus-staged-stream.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tus-filetype-not-a-header-value",
+      "defect": "The client's `filetype` becomes the content type unchecked, so a control character makes S3 refuse every attempt to store the upload.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "/^[\\x20-\\x7e]+$/.test(metadata.filetype || '')",
+      "replace": "metadata.filetype",
+      "specs": [
+        "tests/unit/tus-staged-stream.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filesystem-write-body-error-unhandled",
+      "defect": "A source stream that fails while the target directory is created ends the process, because nobody listens to its error yet.",
+      "file": "src/core/modules/file/filesystem-file.helper.ts",
+      "find": "options.body?.on('error', () => undefined);",
+      "replace": "",
+      "specs": [
+        "tests/unit/tus-staged-stream.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "filesystem-write-body-left-open",
+      "defect": "A failed write into the filesystem store leaves its source stream open.",
+      "file": "src/core/modules/file/filesystem-file.helper.ts",
+      "find": "      options.body?.destroy();",
+      "replace": "",
+      "specs": [
+        "tests/unit/tus-staged-stream.spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
       "id": "claude-cli-file-references-kept",
       "defect": "`claude -p` replaces `@path` in its prompt with the content of that file, even without tools, so foreign text in a conversation chooses which local file is sent to the model provider.",
       "file": "src/core/modules/ai/providers/claude-cli.provider.ts",
@@ -6024,6 +6079,17 @@
       "replace": "",
       "specs": [
         "tests/stories/password-reset-parity.e2e-spec.ts"
+      ],
+      "driverSpecific": false
+    },
+    {
+      "id": "tus-serves-staged-upload",
+      "defect": "@tus/server serves a finished upload that is still in staging. Up to 2.4.18 a file name with a control character leaves the opened file behind with every request, and ends the process when the upload is removed in between.",
+      "file": "src/core/modules/tus/core-tus.service.ts",
+      "find": "if (this.refuseDownload(req, res)) {",
+      "replace": "if (false) {",
+      "specs": [
+        "tests/unit/tus-no-download.spec.ts"
       ],
       "driverSpecific": false
     }
