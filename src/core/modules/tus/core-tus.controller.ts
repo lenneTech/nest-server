@@ -123,8 +123,8 @@ export class CoreTusController {
    * Routes like /tus/:id for HEAD, PATCH, DELETE
    */
   @All(':id')
-  // Status, resume and termination of one upload. GET answers 404 in practice (an unfinished upload
-  // fails the offset check, a finished one has left staging); PUT/SEARCH have no tus handler.
+  // Status, resume and termination of one upload. The service answers GET with 404 (refuseDownload()); PUT/SEARCH have
+  // no tus handler.
   @ApiMethods('head', 'patch', 'delete')
   @Roles(RoleEnum.S_USER)
   async handleTusWithId(@Req() req: Request, @Res() res: Response): Promise<void> {

@@ -513,6 +513,15 @@ query {
 
 **Recommendation:** Use the ID-based endpoint (`/files/id/:id`) for TUS uploads as filenames may not be unique.
 
+**The upload URL serves no file (12.25.2+):** a `GET` on a tus route answers 404. `@tus/server` offers a download for a
+finished upload as long as it is in staging, and up to 2.4.18 a file name with a control character could end the
+process there (GHSA-8rxj-vgc8-f396). `HEAD`, `POST`, `PATCH`, `DELETE` and `OPTIONS` are unchanged. The rule covers paths
+registered with `getServer().get(path, handler)` too; a project that needs one overrides the protected
+`refuseDownload(req, res)` in its `CoreTusService` subclass and returns `false` for exactly that path.
+
+**The content type of the stored file (12.25.2+)** is the client's `filetype`. A value that is not printable ASCII, which no
+header can carry, is stored as `application/octet-stream`.
+
 ### The ID of the Stored File (11.42.13+)
 
 The response that completes an upload — the last `PATCH`, or the `POST` of a creation-with-upload —
